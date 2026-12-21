@@ -622,6 +622,121 @@ async function main() {
     await expectCode(call('partnerListSupermarketOrders', {}, U9), 'PARTNER_NOT_APPROVED');
   });
 
+  // Эга 2026-12-22 (тезлик): дарвоза `users`ни қайта ўқимайди (чақирувчи ўқиган ҳужжатдан geo), config/module_defaults
+  // олдиндан параллел — натижа эски йўл (geo'сиз supermarketGate) билан АЙНАН бир хил бўлиши шарт.
+  await check('R29 эга 2026-12-22: partnerGetSmRegistration / getSupermarketAccess / placeSupermarketOrder — дарвоза ичида users ва module_defaults ўқилмайди; натижа эски йўл билан бир хил (МФЙ, фақат МФЙ, ҳужжатсиз, 9 хонали, 12+9, нотўғри шаклдаги туман)', async () => {
+    const sm = require('../supermarket');
+    const origOpenFor = moduleGate.moduleOpenFor;
+    let gateReads = null;
+    const gateCalls = [];
+    // Дарвоза ўқишларини ёзиб олувчи ўрам (supermarket.js `moduleGate.moduleOpenFor`ни чақириш пайтида олади).
+    moduleGate.moduleOpenFor = (realDb, moduleId, userId, opts) => {
+      const spy = {
+        collection: (c) => ({ doc: (id) => ({ get: async () => { if (gateReads) gateReads.push(`${c}/${id}`); return realDb.collection(c).doc(id).get(); } }) }),
+      };
+      return origOpenFor(spy, moduleId, userId, opts).then((r) => { gateCalls.push({ userId, opts, r }); return r; });
+    };
+    const run = async (fn) => {
+      moduleGate.resetCache();
+      gateReads = [];
+      gateCalls.length = 0;
+      let out = null;
+      let err = null;
+      try { out = await fn(); } catch (e) { err = (e.details && e.details.code) || e.message; }
+      const reads = gateReads;
+      gateReads = null;
+      return { out, err, reads, calls: gateCalls.slice() };
+    };
+    const noGateUserOrDefaultsRead = (r, label) => assert.deepStrictEqual(
+      r.reads.filter((x) => x.startsWith('users/') || x === 'config/module_defaults'), [], `${label}: дарвоза ичида users/module_defaults ўқилди`,
+    );
+    const UA = '998914000101'; // туман gz_open + МФЙ area_gz_hidden (supermarket hidden)
+    const UB = '998914000102'; // фақат МФЙ area_gz_open → service_areas → gz_open
+    const UC = '998914000103'; // users ҳужжати йўқ
+    const UD = '998914000104'; // фақат эски 9 хонали ҳужжат (gz_open)
+    const UE = '998914000105'; // 12 хоналиси gz_closed, 9 хоналиси gz_open — 12 хоналиси устун
+    try {
+      await db.doc(`users/${UA}`).set({ role: 'user', districtId: 'gz_open', serviceAreaId: 'area_gz_hidden' });
+      await db.doc(`users/${UB}`).set({ role: 'user', serviceAreaId: 'area_gz_open' });
+      await db.doc(`users/${UD.slice(3)}`).set({ role: 'user', districtId: 'gz_open' });
+      await db.doc(`users/${UE}`).set({ role: 'user', districtId: 'gz_closed' });
+      await db.doc(`users/${UE.slice(3)}`).set({ role: 'user', districtId: 'gz_open' });
+      await db.doc('geo_district_modules/gz_open').set({ modules: { supermarket: 'enabled' }, manualModules: ['supermarket'] });
+      await db.doc('service_area_modules/area_gz_hidden').set({ modules: { supermarket: 'hidden' }, manualModules: ['supermarket'] });
+      await db.doc('service_area_modules/area_gz_open').set({ modules: { supermarket: 'enabled' }, manualModules: ['supermarket'] });
+      await db.doc('service_areas/area_gz_open').set({ districtId: 'gz_open' });
+      await db.doc('config/module_defaults').set({ enforce: true, modules: { supermarket: 'hidden' } });
+
+      // [uid, фаол туман, кутилган]; 'gz-hy' — DISTRICT_RE ўтади, activeDistrictFrom эмас → профил тумани ишлайди.
+      const cases = [
+        [UA, 'gz_open', false], [UA, 'gz_closed', false], [UA, 'gz-hy', false],
+        [UB, 'gz_open', true], [UB, 'gz_closed', false], [UB, 'gz-hy', true],
+        [UC, 'gz_open', true], [UC, 'gz_closed', false], [UC, 'gz-hy', false],
+        [UD, 'gz-hy', true], [UD, 'gz_closed', false],
+        [UE, 'gz-hy', false], [UE, 'gz_open', true],
+      ];
+      for (const [uid, d, want] of cases) {
+        const label = `${uid.slice(-3)}/${d}`;
+        const b = await run(() => sm.supermarketGate(db, { uid, districtId: d, requireDistrict: true, nowMs: Date.now(), role: 'user' }));
+        assert.strictEqual(b.out.allowed, want, `эски йўл ${label}`);
+        assert.ok(b.reads.some((x) => x.startsWith('users/')), `${label}: эски йўл users ўқийди (ўрам ишлайди)`);
+        const r = await run(() => call('partnerGetSmRegistration', { districtId: d }, uid));
+        assert.strictEqual(r.err, null, `${label}: ${r.err}`);
+        assert.strictEqual(r.out.supermarketOpen, want, `partnerGetSmRegistration ${label}`);
+        assert.strictEqual(r.calls.length, 1);
+        assert.ok(r.calls[0].opts.geo, `${label}: geo берилган`);
+        noGateUserOrDefaultsRead(r, `partnerGetSmRegistration ${label}`);
+        const a = await run(() => call('getSupermarketAccess', { districtId: d }, uid));
+        assert.strictEqual(a.err, null, `${label}: ${a.err}`);
+        assert.strictEqual(a.out.allowed, want, `getSupermarketAccess ${label}`);
+        noGateUserOrDefaultsRead(a, `getSupermarketAccess ${label}`);
+      }
+
+      // Нега serviceAreaId ҳам берилади: фақат туман берилса UA (фаол = яшаш тумани, МФЙ hidden) НОТЎҒРИ «очиқ» бўларди.
+      moduleGate.resetCache();
+      assert.strictEqual((await origOpenFor(db, 'supermarket', UA, { activeDistrictId: 'gz_open', geo: { districtId: 'gz_open', serviceAreaId: '' } })).open, true);
+
+      // users ўқиш хатоси → geo йўқ → дарвоза аввалгидек ўзи ўқийди (натижа ўша). Фақат БИРИНЧИ users getAll (userDocRef)
+      // йиқилади: DocumentReference.get() ҳам ичида getAll — дарвозанинг ўз ўқиши ўтсин.
+      const origGetAll = db.getAll;
+      let failUsersOnce = true;
+      db.getAll = function (...refs) {
+        if (failUsersOnce && refs[0] && String(refs[0].path).startsWith('users/')) {
+          failUsersOnce = false;
+          return Promise.reject(new Error('UNAVAILABLE: test'));
+        }
+        return origGetAll.apply(this, refs);
+      };
+      try {
+        const f = await run(() => call('partnerGetSmRegistration', { districtId: 'gz_open' }, UA));
+        assert.strictEqual(f.err, null, String(f.err));
+        assert.strictEqual(f.out.supermarketOpen, false);
+        assert.strictEqual(failUsersOnce, false, 'userDocRef хатоси ҳақиқатан юз берди');
+        assert.ok(!f.calls[0].opts.geo, 'хатода geo берилмайди');
+        assert.ok(f.reads.some((x) => x.startsWith('users/')), 'дарвоза users ни ўзи ўқиди');
+      } finally { db.getAll = origGetAll; }
+
+      // prefetchDefaults хатони ютади (асосий ўқиш — moduleOpenFor ичида, FAIL-OPEN).
+      const broken = { collection: () => ({ doc: () => ({ get: async () => { throw new Error('UNAVAILABLE: test'); } }) }) };
+      assert.strictEqual(await moduleGate.prefetchDefaults(broken, Date.now()), undefined);
+
+      // Буюртма: манзил тумани = яшаш тумани (МФЙ hidden) → MODULE_CLOSED; дарвоза users ўқимайди.
+      const addr = { ...ADDR, districtId: 'gz_open' };
+      const o1 = await run(() => call('placeSupermarketOrder', order('req-geo-00001', [{ productId: 'smp_potato', qty: 1 }], addr), UA));
+      assert.strictEqual(o1.err, 'MODULE_CLOSED');
+      assert.strictEqual(o1.calls[0].r.open, false);
+      assert.ok(o1.reads.every((x) => !x.startsWith('users/')), 'буюртма: дарвоза users ўқимайди');
+      const o2 = await run(() => call('placeSupermarketOrder', order('req-geo-00002', [{ productId: 'smp_potato', qty: 1 }], addr), UB));
+      assert.notStrictEqual(o2.err, 'MODULE_CLOSED');
+      assert.strictEqual(o2.calls[0].r.open, true);
+      assert.ok(o2.reads.every((x) => !x.startsWith('users/')), 'буюртма: дарвоза users ўқимайди');
+    } finally {
+      moduleGate.moduleOpenFor = origOpenFor;
+      await db.doc('config/module_defaults').set({ enforce: true, modules: { supermarket: 'enabled' } });
+      moduleGate.resetCache();
+    }
+  });
+
   const failed = results.filter((x) => !x).length;
   console.log(`\n${results.length - failed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

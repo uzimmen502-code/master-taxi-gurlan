@@ -49,10 +49,11 @@ function fakeUs(reply, opts) {
 }
 
 (async () => {
-  await check('рўйхат: айнан 6 та бош экран callable (далил — 7 кунлик лог + илова чақирувлари)', () => {
+  await check('рўйхат: айнан 8 та callable — 6 бош экран (7 кунлик лог) + 2 ҳамкор кабинети (эга 2026-12-22)', () => {
     assert.deepStrictEqual(NAMES.slice().sort(), [
       'getCustomerPendingConfirmations', 'getHolidayCatalog', 'getMyIncentiveOffers',
-      'getSupermarketAccess', 'insuranceGetMyState', 'recordSplashImpressions',
+      'getSupermarketAccess', 'insuranceGetMyState', 'partnerGetSmRegistration', 'partnerListSupermarketOffers',
+      'recordSplashImpressions',
     ]);
     assert.ok(Object.isFrozen(H.HOME_CALLABLES_EU));
     assert.strictEqual(H.EU_REGION, 'europe-west1');
@@ -92,6 +93,24 @@ function fakeUs(reply, opts) {
       assert.strictEqual(num(fns[n].__endpoint.minInstances), null, n);
     }
     assert.strictEqual(num(fns.recordSplashImpressions.__endpoint.availableMemoryMb), null);
+  });
+
+  await check('Эга 12-22: partnerGetSmRegistration / partnerListSupermarketOffers — Америка уйғоқ ЭМАС (эски APK учун қолади), Европа уйғоқ (1, 256 MB сукут, тайм-аут сукут)', () => {
+    for (const n of ['partnerGetSmRegistration', 'partnerListSupermarketOffers']) {
+      const us = fns[n].__endpoint;
+      const eu = fns[`${n}Eu`].__endpoint;
+      assert.strictEqual(num(us.minInstances), null, `${n} US`);
+      assert.strictEqual(num(us.availableMemoryMb), null, `${n} US хотира`);
+      assert.strictEqual(num(eu.minInstances), 1, `${n}Eu`);
+      assert.strictEqual(num(eu.availableMemoryMb), null, `${n}Eu: уйғоқ функцияга 512 — бўш нарх 2× (эга қарори)`);
+      assert.strictEqual(num(eu.timeoutSeconds), null, `${n}Eu тайм-аут`);
+      assert.deepStrictEqual(eu.region, ['europe-west1']);
+    }
+    // warmHttps'да қолганлари ўзгармаган.
+    for (const n of ['partnerListSupermarketOrders', 'partnerGetSmFarmerOffer']) {
+      assert.strictEqual(num(fns[n].__endpoint.minInstances), 1, n);
+      assert.ok(!fns[`${n}Eu`], `${n}Eu йўқ`);
+    }
   });
 
   await check('listMyPendingDeviceTransfers: europe-west1, 512 MB, 30 с, minInstances йўқ', () => {

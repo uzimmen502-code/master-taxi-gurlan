@@ -31,8 +31,9 @@ const INTENTIONAL_WARM = new Set([
   'createPhoneSession',
   // Эга 2026-12-20: US getSupermarketAccess → Европа нусхаси уйғоқ.
   'getSupermarketAccessEu',
-  'partnerListSupermarketOffers',
-  'partnerGetSmRegistration',
+  // Эга 2026-12-22: US partnerListSupermarketOffers / partnerGetSmRegistration → Европа нусхалари уйғоқ.
+  'partnerListSupermarketOffersEu',
+  'partnerGetSmRegistrationEu',
   'partnerListSupermarketOrders',
   'partnerGetSmFarmerOffer',
 ]);

@@ -29,6 +29,7 @@ const EU_SUFFIX = 'Eu';
 /**
  * Ном → Европа нусхаси созламаси. Далил: 2026-12-08…15 production логи (7 кун) ва иловадаги бош экран чақирувлари.
  *   hot: true — fnCaps.hotCallable (512 MB); false — сукут (256 MB).
+ *   warm: true — minInstances 1 (эга 2026-12-20/22); Америка нусхаси шу пайтдан уйғоқ ЭМАС (иккаласи бирга эмас).
  */
 const HOME_CALLABLES_EU = Object.freeze({
   // home_markets_block.dart, home_holiday_cards → holidayAvailable, AI пуфакча. 7 кун: 86 чақирув, p50 976 мс.
@@ -45,6 +46,12 @@ const HOME_CALLABLES_EU = Object.freeze({
   getCustomerPendingConfirmations: Object.freeze({ hot: true }),
   // splash тугагач SplashAdPrefetcher (кунига ≤ 1, фонда — фойдаланувчи кутмайди). 20 чақирув.
   recordSplashImpressions: Object.freeze({ hot: false }),
+  // Эга 2026-12-22: ҳамкор кабинети (production лог: partnerGetSmRegistration 0.3–1.6 с, бўшдан кейин 4.7–5.9 с; ҳар
+  // Firestore мурожаати us-central1 → eur3 ≈+100 мс). Доим уйғоқлик (minInstances 1) Америка нусхасидан ШУ Европа
+  // нусхаларига кўчди (getSupermarketAccess 12-20 каби). Хотира 256 MB (сукут): Америка нусхалари ҳам 256 MB да ишлаган;
+  // энг оғири — partnerListSupermarketOffers (≤ 1000 таклиф, кичик майдонлар), бўш нарх 2× бўлмасин (эга қарори).
+  partnerGetSmRegistration: Object.freeze({ hot: false, warm: true }),
+  partnerListSupermarketOffers: Object.freeze({ hot: false, warm: true }),
 });
 
 const euNameOf = (name) => `${name}${EU_SUFFIX}`;

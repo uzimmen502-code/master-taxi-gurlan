@@ -469,12 +469,27 @@ function gateFromModuleStatus(status, { districtId, requireDistrict, role } = {}
   return { allowed: false, reason: 'MODULE_CLOSED', status: status || 'hidden' };
 }
 
-/** Фойдаланувчи (ва фаол/манзил тумани) учун супермаркет дарвозаси (async, модул созламаси кэши 60 с). */
-async function supermarketGate(db, { uid, districtId, requireDistrict, nowMs, role }) {
+/**
+ * Эга 2026-12-22 (тезлик): `users` ҳужжати чақирувчида АЛЛАҚАЧОН ўқилган бўлса — дарвоза учун ўша ҳудуд (module_gate
+ * `userGeo` нинг айнан нусхаси: ҳужжат йўқ → иккаласи ''; бор → String(...).trim()). ФАҚАТ `userDocRef(uid)` натижаси
+ * билан ишлатилади ва uid — `canonicalUid` (callerUidOrThrow): у ҳолда userDocRef ўқийдиган id'лар ва тартиби
+ * (12 хоналиси устун, кейин 9 хоналиси) `userGeo`/`phoneDocIds` билан бир хил — дарвоза натижаси ўзгармайди.
+ * serviceAreaId АТАЙЛАБ берилади: фаол туман = яшаш тумани бўлса МФЙ (service_area_modules) override'и ишлайди.
+ */
+function gateGeoOfUser(user) {
+  const u = (user && user.data) || {};
+  return { districtId: String(u.districtId || '').trim(), serviceAreaId: String(u.serviceAreaId || '').trim() };
+}
+
+/**
+ * Фойдаланувчи (ва фаол/манзил тумани) учун супермаркет дарвозаси (async, модул созламаси кэши 60 с).
+ * `geo` (ихтиёрий, эга 2026-12-22) — [gateGeoOfUser] натижаси: берилса module_gate `users`ни қайта ўқимайди.
+ */
+async function supermarketGate(db, { uid, districtId, requireDistrict, nowMs, role, geo }) {
   const d = String(districtId || '').trim();
   if (!d && requireDistrict) return gateFromModuleStatus('hidden', { districtId: d, requireDistrict });
   if (ADMIN_ROLES.includes(String(role || ''))) return gateFromModuleStatus('admin', { districtId: d, requireDistrict, role });
-  const r = await moduleGate.moduleOpenFor(db, 'supermarket', uid, { activeDistrictId: d, nowMs });
+  const r = await moduleGate.moduleOpenFor(db, 'supermarket', uid, { activeDistrictId: d, nowMs, ...(geo ? { geo } : {}) });
   return gateFromModuleStatus(r.open ? (r.status === 'enabled' ? 'enabled' : 'unknown') : r.status, { districtId: d, requireDistrict, role });
 }
 
@@ -1460,6 +1475,8 @@ function attachSupermarket(exportsObj, deps) {
    * Совуқ стартсиз callable (эга 2026-12-04, «1-йўл»): логда кабинет очилишида функциялар орасида 2.6–3.7 с совуқ старт
    * кўринди. Фақат супермаркет ва ҳамкор кабинетини очадиган 5 та функция доим битта иссиқ нусхада (ойлик доимий нарх).
    * Қолган созламалар — сукут (60 с, 256 MB, us-central1).
+   * Эга 2026-12-22: getSupermarketAccess (12-20), partnerGetSmRegistration ва partnerListSupermarketOffers'нинг уйғоқлиги
+   * Европа нусхаларига (`…Eu`, home_callables_eu.js) кўчди — бу builder'да энди фақат 2 таси қолди.
    */
   const warmHttps = functions.runWith({ minInstances: 1 }).https;
 
@@ -1467,14 +1484,18 @@ function attachSupermarket(exportsObj, deps) {
   // энди уйғоқ эмас (фақат эски APK'лар, 5 кунда 9 чақирув).
   exportsObj.getSupermarketAccess = functions.https.onCall(async (data, context) => {
     const uid = callerUidOrThrow(context);
-    const [{ settings, feeConfig, user }, farmerSettings, partnerDoc] = await Promise.all([loadGateContext(uid), loadFarmerSettings(), partnerDocOf(uid)]);
+    // Эга 2026-12-22 (тезлик): config/module_defaults бошқа ўқишлар билан параллел кэшга (дарвоза кейин кэшдан олади).
+    const [{ settings, feeConfig, user }, farmerSettings, partnerDoc] = await Promise.all([
+      loadGateContext(uid), loadFarmerSettings(), partnerDocOf(uid), moduleGate.prefetchDefaults(db, now()),
+    ]);
     const reqDistrict = typeof (data && data.districtId) === 'string' ? data.districtId.trim() : '';
     const districtId = reqDistrict || String((user && user.data.districtId) || '').trim();
     // Вилоят бўйича каталог (эга 2026-12-03): харидор хизмат вилояти — туман ҳужжати + админ бириктириши.
     // Вилоят ва туман текшируви бир-бирига боғлиқ эмас — параллел (эга 2026-12-04 «секин очилади»).
+    // Эга 2026-12-22: `user` — шу uid учун userDocRef (loadGateContext) → дарвоза `users`ни қайта ўқимайди ([gateGeoOfUser]).
     const [regionId, g] = await Promise.all([
       serviceRegionOfDistrict(districtId),
-      supermarketGate(db, { uid, districtId, requireDistrict: true, nowMs: now(), role: String((user && user.data.role) || 'user') }),
+      supermarketGate(db, { uid, districtId, requireDistrict: true, nowMs: now(), role: String((user && user.data.role) || 'user'), geo: gateGeoOfUser(user) }),
     ]);
     // Эга 2026-11-28: оддий буюртма — имкон қадар тез (вақт оралиғи йўқ). Эски клиент учун settings.slots бўлса — берилади.
     const slots = g.allowed ? availableSlots(settings, now()) : { today: [], tomorrow: [] };
@@ -1828,7 +1849,8 @@ function attachSupermarket(exportsObj, deps) {
     if (!user) throw fail('not-found', 'USER_NOT_FOUND');
     // Совға олувчи — фақат AVA фойдаланувчиси (эга 2026-12-03): топшириш кодини ўз иловасида кўради.
     if (gift && !(await userDocRef(canonicalUid(gift.recipientPhone)))) throw fail('failed-precondition', 'GIFT_RECIPIENT_NOT_USER');
-    const gate = await supermarketGate(db, { uid, districtId: address.districtId, requireDistrict: true, nowMs: now(), role: String(user.data.role || 'user') });
+    // Эга 2026-12-22 (тезлик): `user` — шу uid учун userDocRef → дарвоза `users`ни қайта ўқимайди ([gateGeoOfUser]).
+    const gate = await supermarketGate(db, { uid, districtId: address.districtId, requireDistrict: true, nowMs: now(), role: String(user.data.role || 'user'), geo: gateGeoOfUser(user) });
     if (!gate.allowed) {
       log({ action: 'placeSupermarketOrder', result: 'refused', errorCode: gate.reason, userTail: uid.slice(-4) });
       throw fail('failed-precondition', gate.reason);
@@ -3363,7 +3385,9 @@ function attachSupermarket(exportsObj, deps) {
   });
 
   /** Ҳамкорнинг ўз таклифлари (модерация ҳолати билан). */
-  exportsObj.partnerListSupermarketOffers = warmHttps.onCall(async (data, context) => {
+  // Эга 2026-12-22: доим уйғоқлик Европа нусхасига (`partnerListSupermarketOffersEu`, home_callables_eu.js) кўчди —
+  // Америка нусхаси эски APK'лар учун қолади, энди уйғоқ эмас.
+  exportsObj.partnerListSupermarketOffers = functions.https.onCall(async (data, context) => {
     const partner = await requirePartner(context);
     const snap = await db.collection(PRODUCTS).where('smPartnerKey', '==', partner.key).limit(1000).get();
     const prefix = `${PARTNER_PREFIX}${partner.key}_`;
@@ -3589,10 +3613,19 @@ function attachSupermarket(exportsObj, deps) {
     return { id: doc.id, prefill: smPartners.prefillFromBusiness(doc.data()) };
   }
 
-  exportsObj.partnerGetSmRegistration = warmHttps.onCall(async (data, context) => {
+  // Эга 2026-12-22: доим уйғоқлик Европа нусхасига (`partnerGetSmRegistrationEu`, home_callables_eu.js) кўчди —
+  // Америка нусхаси эски APK'лар учун қолади, энди уйғоқ эмас.
+  exportsObj.partnerGetSmRegistration = functions.https.onCall(async (data, context) => {
     const uid = callerUidOrThrow(context);
     const askedBusiness = typeof (data && data.businessId) === 'string' ? data.businessId.trim() : '';
-    const [p, w, rates] = await Promise.all([partnerDocOf(uid), wholesaleDocOf(uid), loadCommissionRates()]);
+    // Эга 2026-12-22 (тезлик; лог: 0.3–1.6 с, бўшдан кейин 4.7–5.9 с): дарвоза учун `users` (12/9 хонали битта getAll) ва
+    // config/module_defaults — ҳамкор/Улгуржи/ставкалар билан ПАРАЛЛЕЛ (аввал дарвоза ичида кетма-кет эди).
+    // users ўқиш хатоси → geo йўқ → дарвоза аввалгидек `users`ни ўзи ўқийди (FAIL-OPEN ўзгармайди).
+    const [p, w, rates, gateGeo] = await Promise.all([
+      partnerDocOf(uid), wholesaleDocOf(uid), loadCommissionRates(),
+      userDocRef(uid).then(gateGeoOfUser, () => null),
+      moduleGate.prefetchDefaults(db, now()),
+    ]);
     const view = p ? partnerView(p.id, p.data) : null;
     // Эга 2026-12-03 «жиддий хато»: янги фойдаланувчида туман йўқ эди → ҳамма учун «очилмаган» чиқарди. Энди: формада танланган
     // туман (districtId) ёки профиль тумани; туман номаълум — null (клиент ёзув кўрсатмайди).
@@ -3602,7 +3635,7 @@ function attachSupermarket(exportsObj, deps) {
     const [biz, supermarketOpen] = await Promise.all([
       p ? null : businessPrefillOf(uid, askedBusiness),
       districtId
-        ? supermarketGate(db, { uid, districtId, requireDistrict: true, nowMs: now(), role: 'user' }).then((g) => g.allowed === true)
+        ? supermarketGate(db, { uid, districtId, requireDistrict: true, nowMs: now(), role: 'user', geo: gateGeo }).then((g) => g.allowed === true)
         : null,
     ]);
     return {
@@ -4745,7 +4778,7 @@ module.exports = {
   attachSupermarket,
   // тоза (тестлар)
   toMilli, fromMilli, lineTotalOf, holdExtraOf, holdBpsOf, holdSpecOfSettings, holdSpecOfOrder, HOLD_ROUNDING, HOLD_LEGACY_ROUNDING, feeBpOf, feeOf, feeConfigFromApp, computeCharge,
-  tashkentParts, availableSlots, gateFromModuleStatus, supermarketGate, removedGroupIds,
+  tashkentParts, availableSlots, gateFromModuleStatus, supermarketGate, gateGeoOfUser, removedGroupIds,
   partnerKeyOf, partnerProductId, effectiveSmStatus, nextModeration, ownStorageUrl, OFFER_CONTENT_KEYS, PARTNER_PREFIX, MODERATION, validateSupermarketTaxonomy, validateSupermarketSettings,
   feeSpecOfOrder, validateOffer, validateCost, offerHasPhoto, checkOfferAttrs, validateGroupAttrs, ATTR_TYPES, validateSupermarketDepartments, keepDepartments, DEPARTMENT_FIELDS, findGroup, offerSearchTokens, priceSupermarketOrder, applyWeights, adjustment,
   buildTaxonomyVersionDocs, isCancelled, trimDeep, messagesOf,

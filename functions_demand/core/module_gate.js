@@ -249,6 +249,21 @@ async function moduleOpenFor(db, moduleId, userId, opts = {}) {
   }
 }
 
+/**
+ * `config/module_defaults` ни инстанс кэшига ОЛДИНДАН ўқиш (эга 2026-12-22, тезлик): чақирувчи уни ўзининг бошқа
+ * ўқишлари билан ПАРАЛЛЕЛ бошлайди, кейинги [moduleOpenFor] ҳужжатни шу кэшдан олади — Firestore'га кетма-кет
+ * бир марта кам. Натижа ўзгармайди: ўша ҳужжат, ўша [cachedDoc], ўша 60 с TTL; кэш иссиқ бўлса ўқиш йўқ.
+ * Хато ЮТИЛАДИ: кэш тўлмайди, [moduleOpenFor] ҳужжатни ўзи ўқийди ва FAIL-OPEN қоидаси ўзгармайди.
+ * @returns {Promise<void>}
+ */
+async function prefetchDefaults(db, nowMs) {
+  try {
+    await cachedDoc(db, 'config', 'module_defaults', typeof nowMs === 'number' ? nowMs : Date.now(), null);
+  } catch (_) {
+    // эга 2026-12-22: атайлаб — асосий ўқиш moduleOpenFor ичида (ўз огоҳлантириши билан).
+  }
+}
+
 const DISTRICT_UNKNOWN = 'DISTRICT_UNKNOWN';
 const FAIL_CLOSED_REASONS = new Set(['CONFIG_MISSING', 'CONFIG_READ_FAILED']);
 
@@ -297,5 +312,6 @@ module.exports = {
   activeDistrictFrom,
   moduleOpenFor,
   moduleOpenInDistricts,
+  prefetchDefaults,
   resetCache,
 };

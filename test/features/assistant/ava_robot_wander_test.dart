@@ -139,7 +139,8 @@ Offset _at(WidgetTester t) => t.getCenter(_robot) - const Offset(kAvaBubbleSize 
 ({double top, double bottom}) _lane(WidgetTester t) =>
     avaPatrolLane(_size, EdgeInsets.zero, searchBottom: t.getRect(find.byKey(_searchKey)).bottom);
 
-Future<void> _until(WidgetTester t, bool Function() ok, {int maxMs = 15000}) async {
+// Давра 20 с (эга 2026-12-22): биринчи сакраш ≈19 с дан кейин — кутиш чегараси давранинг 1,5 баравари.
+Future<void> _until(WidgetTester t, bool Function() ok, {int maxMs = 30000}) async {
   var spent = 0;
   while (!ok() && spent < maxMs) {
     await t.pump(const Duration(milliseconds: 50));
@@ -312,11 +313,12 @@ void main() {
         expect(h, isNotNull, reason: 'итарилишда кафтлар бор');
         expect(h!.rightWall, c.rightWall);
         expect(avaClimbHandsAt(c, kAvaWanderWallSeconds + 0.5), isNull, reason: 'учишда кафтлар йўқ');
-        final land = avaClimbHandsAt(c, 9.95);
+        final cyc = kAvaWanderCycleSeconds;
+        final land = avaClimbHandsAt(c, cyc - 0.05);
         expect(land, isNotNull, reason: 'қўнишда деворни ушлайди');
         expect(land!.rightWall, !c.rightWall);
         // Қўниш юмшоқ: охирги кадрларда тезлик камайиб нолга яқинлашади.
-        final a = avaWanderPose(c, 9.90).at, b = avaWanderPose(c, 9.95).at, e = avaWanderPose(c, 10).at;
+        final a = avaWanderPose(c, cyc - 0.10).at, b = avaWanderPose(c, cyc - 0.05).at, e = avaWanderPose(c, cyc).at;
         expect((e - b).distance, lessThan((b - a).distance + 1e-9));
         expect((e - Offset(c.rightWall ? w.left : w.right, c.jumpToY)).distance, lessThan(1e-9));
       }
@@ -353,7 +355,7 @@ void main() {
     test('хавфсиз оралиқ: ҳамма пайтда тепа/паст чегара ичида (ёй ҳам тепадан чиқмайди)', () {
       final w = walls0();
       for (final c in chain(11, 40)) {
-        for (var s = 0.0; s <= 10; s += 0.01) {
+        for (var s = 0.0; s <= kAvaWanderCycleSeconds; s += 0.01) {
           final p = avaWanderPose(c, s).at;
           expect(p.dy, inInclusiveRange(lane.top - 1e-6, lane.bottom + 1e-6), reason: '$s');
           expect(p.dx, inInclusiveRange(w.left - kAvaWanderPushDepth - 1e-6, w.right + kAvaWanderPushDepth + 1e-6));
@@ -367,7 +369,7 @@ void main() {
       for (var i = 0; i < cs.length; i++) {
         final c = cs[i];
         if (i > 0) expect((avaWanderPose(c, 0).at - prev.at).distance, lessThan(1e-6), reason: 'давра чегараси');
-        for (var s = 1 / 60; s <= 10 + 1e-9; s += 1 / 60) {
+        for (var s = 1 / 60; s <= kAvaWanderCycleSeconds + 1e-9; s += 1 / 60) {
           final p = avaWanderPose(c, s);
           expect((p.at - prev.at).distance, lessThan(30), reason: 'i=$i s=$s');
           prev = p;
@@ -511,7 +513,7 @@ void main() {
         spent += 0.05;
         expect(_at(t).dx, closeTo(wallX, 0.5), reason: 'фақат деворда (тепа/паст бўйлаб юриш йўқ)');
       }
-      expect(spent, closeTo(9, 0.15), reason: '9 с деворда');
+      expect(spent, closeTo(kAvaWanderWallSeconds, 0.15), reason: '19 с деворда');
       await t.pump(const Duration(milliseconds: 500));
       expect(find.byKey(const ValueKey('ava_bubble_grip_a')), findsNothing, reason: 'учишда кафтлар йўқ');
       spent = 0.5;
@@ -523,7 +525,7 @@ void main() {
       expect((_at(t).dx - wallX).abs(), greaterThan(_size.width / 2), reason: 'бошқа деворга ўтди');
       const hidden = (1 - kAvaWanderEdgeVisible) * kAvaBubbleSize;
       final ys = <double>{};
-      for (var i = 0; i < 250; i++) {
+      for (var i = 0; i < 450; i++) {
         await t.pump(const Duration(milliseconds: 100));
         final at = _at(t);
         ys.add(at.dy.roundToDouble());
@@ -532,7 +534,7 @@ void main() {
         expect(at.dx, greaterThanOrEqualTo(-hidden - kAvaWanderPushDepth - 0.5));
         expect(at.dx + kAvaBubbleSize, lessThanOrEqualTo(_size.width + hidden + kAvaWanderPushDepth + 0.5));
       }
-      expect(_count('wander:jump'), greaterThanOrEqualTo(3), reason: '25 с да ≥ 2 давра; $_events');
+      expect(_count('wander:jump'), greaterThanOrEqualTo(3), reason: '45 с да ≥ 2 давра (давра 20 с); $_events');
       expect(ys.length, greaterThan(10), reason: 'деворда тепа/паст юради');
     });
 

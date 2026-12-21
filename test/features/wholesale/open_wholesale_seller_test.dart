@@ -1,6 +1,8 @@
 // «＋» → «Улгуржи/Ишлаб чиқарувчи маҳсулотлари» (эга, 2026-11-13): тасдиқланган
 // сотувчига форма дарҳол (орқага — ўз маҳсулотлари, яна орқага — чақирган экран);
 // бошқа ҳолатда — сотувчи экрани (рўйхатдан ўтиш / ҳолат).
+import 'dart:async';
+
 import 'package:ava_gurlan/features/wholesale/models/wholesale_seller.dart';
 import 'package:ava_gurlan/features/wholesale/open_wholesale_seller.dart';
 import 'package:flutter/material.dart';
@@ -69,6 +71,43 @@ void main() {
       expect(find.text('SELLER_AREA'), findsOneWidget);
     });
   }
+
+  // Эга 2026-12-22: сотувчи ўқилгунча белги; иккинчи босиш эътиборсиз (иккита экран очилмасин).
+  testWidgets('босилиши билан белги; икки марта босилса — битта ўқиш ва битта форма; белги формада қолмайди', (t) async {
+    final gate = Completer<WholesaleSeller?>();
+    var loads = 0;
+    await t.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: ElevatedButton(
+              onPressed: () => openWholesaleSeller(
+                context,
+                phone: '998901234567',
+                loadSeller: (_) {
+                  loads++;
+                  return gate.future;
+                },
+                screenBuilder: () => const WholesaleSellerScreen(phone: '998901234567', body: Text('SELLER_AREA')),
+                formBuilder: (s) => Scaffold(body: Text('FORM ${s.companyName}')),
+              ),
+              child: const Text('HOME'),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await t.tap(find.text('HOME'));
+    await t.pump();
+    await t.tap(find.text('HOME'), warnIfMissed: false);
+    await t.pump();
+    expect(find.byKey(const ValueKey('new_product_opening')), findsOneWidget);
+    expect(loads, 1);
+    gate.complete(_seller(status: WholesaleSeller.statusApproved));
+    await t.pumpAndSettle();
+    expect(find.text('FORM Zavod'), findsOneWidget);
+    expect(find.byKey(const ValueKey('new_product_opening')), findsNothing);
+  });
 
   testWidgets('сотувчини ўқиб бўлмади — форма эмас, сотувчи экрани (ўзи қайта уланади)', (t) async {
     await run(t, (_) async => throw StateError('offline'));

@@ -4,14 +4,14 @@ import 'dart:convert' show jsonEncode;
 import 'package:cloud_functions/cloud_functions.dart' show FirebaseFunctionsException;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:flutter/foundation.dart' show Uint8List;
+import 'package:flutter/foundation.dart' show Uint8List, listEquals;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../chat/screens/chat_screen.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
-import '../../../core/utils/formatters.dart' show formatMoney, phoneDigits;
+import '../../../core/utils/formatters.dart' show canonicalPhoneId, formatMoney, phoneDigits;
 import '../../tv_market/repositories/tv_shop_repository.dart';
 import '../../tv_market/services/tv_clip_link.dart';
 import '../../wholesale/models/wholesale_product.dart';
@@ -1840,6 +1840,11 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
 /// Бозор «+»и (эга 2026-12-13, 2b): [market] ва [marketForm] берилса — ҳамкор шу бозорда Супермаркет шаклини олмаса
 /// ([SmPartnerRegInfo.usesSmFormFor]: фаол эмас, йўналиш танланмаган, тумани ёпиқ) кабинет эмас, бозорнинг ўз шакли
 /// очилади; Супермаркет шаклида ҳам «Бозор шаклида қўшиш» йўли бор (катта техника Супермаркетда йўқ).
+///
+/// Stale-while-revalidate (эга 2026-12-22, «маҳсулот қўшиш секин очилади»): дискдаги охирги ҳолат ([SmPartnerRegDisk])
+/// «фаол» ва шу бозорда Супермаркет шакли бўлса — шакл сервер жавобини КУТМАЙ очилади; сервер ҳолати фонда текширилади
+/// ва қарор ўзгарса (фаол эмас — кабинет, йўналиш/туман мос эмас — бозор шакли) саҳифа аввалгидек алмаштирилади.
+/// Кеш йўқ — аввалгидек тўлиқ кутилади (спиннер). Деҳқон гуруҳлари шаклни тўсмайди (кабинетдаги каби, кейин келади).
 class SmPartnerQuickAddScreen extends StatefulWidget {
   const SmPartnerQuickAddScreen(
       {super.key,
@@ -1853,11 +1858,19 @@ class SmPartnerQuickAddScreen extends StatefulWidget {
       this.loadCatalog,
       this.addPhotos,
       this.addVideo,
-      this.registration});
+      this.registration,
+      this.loadCachedRegistration,
+      this.saveCachedRegistration});
 
   /// Бозор «+»и аллақачон бошлаган ҳолат сўрови (2-тўлқин, эга 2026-12-15): биринчи юклашда шу кутилади —
   /// `partnerGetSmRegistration` иккинчи марта чақирилмайди. «Қайта уриниш» — сервердан янгиси.
   final Future<SmPartnerRegInfo>? registration;
+
+  /// Охирги маълум ҳолат (эга 2026-12-22; сукут — [SmPartnerRegDisk], профиль телефони бўйича). `null` — кеш йўқ.
+  final Future<SmPartnerRegInfo?> Function()? loadCachedRegistration;
+
+  /// Сервер жавобини кешга ёзиш (сукут — [SmPartnerRegDisk]).
+  final Future<void> Function(SmPartnerRegInfo reg)? saveCachedRegistration;
 
   final SmOfferPrefill? prefill;
 
@@ -1885,16 +1898,66 @@ class SmPartnerQuickAddScreen extends StatefulWidget {
 
 class _SmPartnerQuickAddScreenState extends State<SmPartnerQuickAddScreen> {
   late final SmPartnerService _svc = widget.service ?? SmPartnerService();
-  ({SmTaxonomy tx, List<String>? dirs, Set<String> farmer})? _ready;
+  ({SmTaxonomy tx, List<String>? dirs})? _ready;
   String? _error;
   // Каталог (навлар) шакл билан параллел бошланади, лекин шакл уни кутмайди.
   late final Future<List<(String, SmVarietyRef)>> _usedF = _loadUsed();
+
+  /// Деҳқон гуруҳлари — шаклни тўсмайди (эга 2026-12-22; кабинетдаги [SmPartnerOfferDialog.farmerGroupIdsLater] каби).
+  late final Future<Set<String>> _farmerF = _farmer();
 
   @override
   void initState() {
     super.initState();
     _usedF;
+    _farmerF;
     _load();
+  }
+
+  static Future<String> _ownPhone() async =>
+      canonicalPhoneId((await SharedPreferences.getInstance()).getString('user_phone') ?? '');
+
+  /// Охирги маълум ҳолат (диск) — хато бўлса `null` (аввалгидек сервер кутилади).
+  Future<SmPartnerRegInfo?> _cachedRegistration() async {
+    try {
+      final hook = widget.loadCachedRegistration;
+      return hook != null ? await hook() : await SmPartnerRegDisk.read(await _ownPhone());
+    } catch (e) {
+      debugPrint('[SmPartnerQuickAdd] SMP_REG_CACHE_READ_FAILED: $e');
+      return null;
+    }
+  }
+
+  void _saveCached(SmPartnerRegInfo reg) {
+    final hook = widget.saveCachedRegistration;
+    unawaited((hook != null ? hook(reg) : _ownPhone().then((p) => SmPartnerRegDisk.write(p, reg))).catchError(
+        (Object e) => debugPrint('[SmPartnerQuickAdd] SMP_REG_CACHE_WRITE_FAILED: $e')));
+  }
+
+  /// Шу ҳолат билан Супермаркет шакли очиладими (бозор «+»и — шу бозорда; бошқа йўллар — фаол ҳамкор).
+  bool _usesSmForm(SmPartnerRegInfo reg, SmTaxonomy tx) {
+    final market = widget.market;
+    return market != null && widget.marketForm != null ? reg.usesSmFormFor(market, tx) : reg.isActive;
+  }
+
+  /// Сервер ҳолати Супермаркет шаклини бермаса — саҳифа алмаштирилади (`true`): бозор шакли ёки кабинет.
+  bool _routeAway(SmPartnerRegInfo reg, SmTaxonomy tx) {
+    final market = widget.market, marketForm = widget.marketForm;
+    if (market != null && marketForm != null && !reg.usesSmFormFor(market, tx)) {
+      debugPrint('[SmPartnerQuickAdd] market=$market → market form (state=${reg.state} open=${reg.supermarketOpen})');
+      _openMarketForm('');
+      return true;
+    }
+    if (!reg.isActive) {
+      // Кеш «фаол» деган, сервер эмас — кабинет (ҳолат ва сабаб ўша ерда); таксономия ва ҳолат қайта юкланмайди.
+      unawaited(Navigator.pushReplacement(
+          context,
+          MaterialPageRoute<void>(
+              builder: (_) => SmPartnerScreen(
+                  service: _svc, loadTaxonomy: () async => tx, partnerStateHint: reg.state, initialRegistration: reg))));
+      return true;
+    }
+    return false;
   }
 
   Future<List<(String, SmVarietyRef)>> _loadUsed() async {
@@ -1924,31 +1987,56 @@ class _SmPartnerQuickAddScreenState extends State<SmPartnerQuickAddScreen> {
     final sw = Stopwatch()..start();
     final regF = _givenReg ?? _svc.registration();
     _givenReg = null;
+    // Тез йўл хатога чиқса ҳам сервер жавоби «ушланмаган» бўлиб қолмасин (пастда барибир кутилади).
+    regF.ignore();
     try {
-      final r = await Future.wait<Object>([(widget.loadTaxonomy ?? smTaxonomyCachedOrLoad)(), regF, _farmer()]);
+      final txF = (widget.loadTaxonomy ?? smTaxonomyCachedOrLoad)()..ignore();
+      // Кешдаги ҳолат «фаол» ва шу бозорда Супермаркет шакли — шакл ДАРҲОЛ, сервер фонда (эга 2026-12-22).
+      final cached = await _cachedRegistration();
+      if (cached != null && cached.isActive) {
+        final tx = await txF;
+        if (!mounted) return;
+        if (_usesSmForm(cached, tx)) {
+          debugPrint('[SmPartnerQuickAdd] ready from cache state=${cached.state} ms=${sw.elapsedMilliseconds}');
+          setState(() => _ready = (tx: tx, dirs: cached.directions));
+          unawaited(_check(regF, tx, sw));
+          return;
+        }
+      }
+      final r = await Future.wait<Object>([txF, regF]);
       if (!mounted) return;
       final reg = r[1] as SmPartnerRegInfo;
+      _saveCached(reg);
       debugPrint('[SmPartnerQuickAdd] ready state=${reg.state} ms=${sw.elapsedMilliseconds}');
       final tx = r[0] as SmTaxonomy;
-      final market = widget.market, marketForm = widget.marketForm;
-      if (market != null && marketForm != null && !reg.usesSmFormFor(market, tx)) {
-        debugPrint('[SmPartnerQuickAdd] market=$market → market form (state=${reg.state} open=${reg.supermarketOpen})');
-        _openMarketForm('');
-        return;
-      }
-      if (!reg.isActive) {
-        // Кеш «фаол» деган, сервер эмас — кабинет (ҳолат ва сабаб ўша ерда); таксономия ва ҳолат қайта юкланмайди.
-        await Navigator.pushReplacement(
-            context,
-            MaterialPageRoute<void>(
-                builder: (_) => SmPartnerScreen(
-                    service: _svc, loadTaxonomy: () async => tx, partnerStateHint: reg.state, initialRegistration: reg)));
-        return;
-      }
-      setState(() => _ready = (tx: tx, dirs: reg.directions, farmer: r[2] as Set<String>));
+      if (_routeAway(reg, tx)) return;
+      setState(() => _ready = (tx: tx, dirs: reg.directions));
     } catch (e) {
       debugPrint('[SmPartnerQuickAdd] SMP_QUICK_ADD_LOAD_FAILED ms=${sw.elapsedMilliseconds}: $e');
       if (mounted) setState(() => _error = smpErrorText(context, e));
+    }
+  }
+
+  /// Кешдан очилган шакл учун сервер ҳолати (фонда): қарор ўзгарса — саҳифа алмаштирилади (аввалги каби); йўналишлар
+  /// ўзгарса — шакл янгиланади. Сервер жавоб бермаса — шакл қолади (сақлашни сервер барибир текширади: `requirePartner`).
+  /// Устида бошқа ойна очиқ бўлса (расм танлаш ва ҳ.к.) саҳифа алмаштирилмайди — ўша ойна ёпиқ саҳифага боғланиб
+  /// қолмасин; бу ҳолда ҳам сақлашни сервер ҳал қилади.
+  Future<void> _check(Future<SmPartnerRegInfo> regF, SmTaxonomy tx, Stopwatch sw) async {
+    try {
+      final reg = await regF;
+      _saveCached(reg);
+      if (!mounted) return;
+      debugPrint('[SmPartnerQuickAdd] checked state=${reg.state} ms=${sw.elapsedMilliseconds}');
+      if (!_usesSmForm(reg, tx) || !reg.isActive) {
+        if (ModalRoute.of(context)?.isCurrent == false) {
+          debugPrint('[SmPartnerQuickAdd] SMP_QUICK_ADD_SWAP_SKIPPED state=${reg.state} (route not current)');
+          return;
+        }
+        if (_routeAway(reg, tx)) return;
+      }
+      if (!listEquals(reg.directions, _ready?.dirs)) setState(() => _ready = (tx: tx, dirs: reg.directions));
+    } catch (e) {
+      debugPrint('[SmPartnerQuickAdd] SMP_QUICK_ADD_CHECK_FAILED ms=${sw.elapsedMilliseconds}: $e');
     }
   }
 
@@ -1979,7 +2067,7 @@ class _SmPartnerQuickAddScreenState extends State<SmPartnerQuickAddScreen> {
         addVideo: widget.addVideo,
         usedVarietiesLater: _usedF,
         directions: ready.dirs,
-        farmerGroupIds: ready.farmer,
+        farmerGroupIdsLater: _farmerF,
         prefill: widget.prefill,
         onMarketForm: widget.marketForm == null ? null : _openMarketForm,
         afterSave: widget.marketCopyForm == null ? null : _offerMarketCopy,

@@ -94,25 +94,37 @@ class FirebaseSupermarketApi implements SupermarketApi, SmRawCatalogApi {
     return out;
   }
 
+  // Бир вақтдаги ўқишлар битта сўровга (эга 2026-12-22, «таксономия икки марта юкланмасин»): бозор «+» тез йўлида
+  // таксономия кеши ва каталог кеши параллел бошланади — белги ва 158 KB таксономия ҳужжати бир марта ўқилади.
+  // Фақат жавоб келгунча бўлишилади (кеш эмас — кешлар ўз қоидаси билан).
+  Future<Map<String, dynamic>?>? _taxonomyWireInflight;
+  Future<int?>? _versionInflight;
+
+  Future<Map<String, dynamic>?> _taxonomyWire() => _taxonomyWireInflight ??=
+      _taxonomyDoc.get().then((s) => smTaxonomyWire(s.data())).whenComplete(() => _taxonomyWireInflight = null);
+
   /// 158 KB ҳужжат парси — isolate'да (2-тўлқин, эга 2026-12-15).
   @override
-  Future<SmTaxonomy> loadTaxonomy() async =>
-      smOffThread(smTaxonomyFromWire, smTaxonomyWire((await _taxonomyDoc.get()).data()), 'sm_taxonomy_parse');
+  Future<SmTaxonomy> loadTaxonomy() async => smOffThread(smTaxonomyFromWire, await _taxonomyWire(), 'sm_taxonomy_parse');
 
   @override
   Future<List<SmOffer>> loadOffers(SmTaxonomy taxonomy) async => _offersOf(await _offersQuery.get(), taxonomy);
 
   @override
-  Future<int?> loadCatalogVersion() async =>
-      smCatalogVersionOf((await _db.collection('settings').doc('sm_catalog_version').get()).data());
+  Future<int?> loadCatalogVersion() => _versionInflight ??= _db
+      .collection('settings')
+      .doc('sm_catalog_version')
+      .get()
+      .then((s) => smCatalogVersionOf(s.data()))
+      .whenComplete(() => _versionInflight = null);
 
   /// Таксономия ва таклифлар параллел; UI thread'да фақат керакли майдонлар саёз нусхаланади, парс — [SmCatalogCache]
   /// ёки [loadCatalog] да isolate'да (2-тўлқин, эга 2026-12-15).
   @override
   Future<SmRawCatalog> loadRawCatalog() async {
-    final r = await Future.wait<Object>([_taxonomyDoc.get(), _offersQuery.get()]);
+    final r = await Future.wait<Object?>([_taxonomyWire(), _offersQuery.get()]);
     return (
-      taxonomy: smTaxonomyWire((r[0] as DocumentSnapshot<Map<String, dynamic>>).data()),
+      taxonomy: r[0] as Map<String, dynamic>?,
       offers: [for (final d in (r[1] as QuerySnapshot<Map<String, dynamic>>).docs) (d.id, smOfferWire(d.data()))],
     );
   }
@@ -409,30 +421,48 @@ class SmCatalogCache {
 /// билан БИР ХИЛ ([SmCatalogCache]): аввал белги (1 ҳужжат), кейин керак бўлса таксономия; белги кешдагиси билан бир
 /// хил ва [SmCatalogCache.maxAge] ичида — тармоқсиз; белги йўқ/ўқилмади — [SmCatalogCache.freshFor] вақт қоидаси.
 /// Сервер trigger'и таксономия ўзгаришида ҳам белгини оширади (functions/sm_catalog_version.js, `reason: 'taxonomy'`).
+///
+/// Stale-while-revalidate (эга 2026-12-22, «маҳсулот қўшиш секин очилади»): хотирадаги ёки дискдаги ([SmCatalogDiskStore]
+/// охирги каталог файли) нусха ДАРҲОЛ қайтарилади, белги эса ФОНДА текширилади — фарқ қилса ёки қоида талаб қилса,
+/// таксономия фонда қайта юкланади (кейинги очилиш учун). Ҳеч нарса йўқ — аввалгидек (белги, кейин таксономия).
+/// Таксономия бу ерда фақат номлар/йўналишлар учун; сақлашни сервер текширади.
 class SmTaxonomyCache {
   SmTaxonomyCache._();
+
+  /// Шундан эски (сервердан ўқилганидан) нусха дарҳол ишлатилмайди — PROPOSED (2026-12-22): одатда фондаги текширув уни
+  /// аллақачон янгилаган бўлади; бу — узоқ ёпиқ турган илова учун чегара.
+  static const staleMax = Duration(days: 7);
 
   static SupermarketApi? _owner;
   static ({SmTaxonomy tx, DateTime at, DateTime fetched, int? version})? _value;
   static SupermarketApi? _inflightOwner;
   static Future<SmTaxonomy>? _inflight;
+  static Future<void>? _revalidating;
 
   static Future<SmTaxonomy> get(SupermarketApi api) {
+    final v = identical(_owner, api) ? _value : null;
+    if (v != null && DateTime.now().difference(v.fetched) < staleMax) {
+      _revalidate(api);
+      return Future.value(v.tx);
+    }
     final running = _inflight;
     if (running != null && identical(_inflightOwner, api)) return running;
     _inflightOwner = api;
     final f = _inflight = () async {
       try {
-        final v = identical(_owner, api) ? _value : null;
-        final mark = await SmCatalogCache._readMark(api);
-        final now = DateTime.now();
-        if (v != null && now.difference(v.fetched) < SmCatalogCache.maxAge) {
-          if (mark != null && v.version == mark) {
-            _value = (tx: v.tx, at: now, fetched: v.fetched, version: mark);
-            return v.tx;
+        // Диск (илова қайта очилганда): каталог кешининг охирги файлидаги таксономия — белги кутилмайди.
+        final disk = api is SmRawCatalogApi ? SmCatalogCache._disk : null;
+        if (disk != null) {
+          final d = await disk.readLatestTaxonomy(now: DateTime.now(), maxAge: staleMax);
+          if (d != null) {
+            debugPrint('[Supermarket] SM_TAXONOMY_DISK_HIT version=${d.version}');
+            _owner = api;
+            _value = (tx: d.taxonomy, at: d.fetched, fetched: d.fetched, version: d.version);
+            _revalidate(api);
+            return d.taxonomy;
           }
-          if (mark == null && SmCatalogCache.isFresh(v.at, now: now)) return v.tx;
         }
+        final mark = await SmCatalogCache._readMark(api);
         final tx = await api.loadTaxonomy();
         final at = DateTime.now();
         _owner = api;
@@ -448,12 +478,47 @@ class SmTaxonomyCache {
     return f;
   }
 
+  /// Фондаги текширув (бир вақтда битта): аввалги блокловчи қоида билан бир хил — белги бир хил ва [SmCatalogCache.maxAge]
+  /// ичида ёки белгисиз ва [SmCatalogCache.freshFor] ичида — тегилмайди; акс ҳолда таксономия қайта юкланади.
+  /// Хато — жимгина (кешдаги нусха қолади).
+  static void _revalidate(SupermarketApi api) {
+    if (_revalidating != null) return;
+    _revalidating = () async {
+      try {
+        final mark = await SmCatalogCache._readMark(api);
+        final v = identical(_owner, api) ? _value : null;
+        if (v == null) return;
+        final now = DateTime.now();
+        if (now.difference(v.fetched) < SmCatalogCache.maxAge) {
+          if (mark != null && v.version == mark) {
+            _value = (tx: v.tx, at: now, fetched: v.fetched, version: mark);
+            return;
+          }
+          if (mark == null && SmCatalogCache.isFresh(v.at, now: now)) return;
+        }
+        final tx = await api.loadTaxonomy();
+        final at = DateTime.now();
+        if (!identical(_owner, api)) return;
+        _value = (tx: tx, at: at, fetched: at, version: mark);
+      } catch (e) {
+        debugPrint('[Supermarket] SM_TAXONOMY_REVALIDATE_FAILED: $e');
+      } finally {
+        _revalidating = null;
+      }
+    }();
+  }
+
+  /// Тест учун: фондаги текширув тугашини кутиш.
+  @visibleForTesting
+  static Future<void> get idle => _revalidating ?? Future.value();
+
   @visibleForTesting
   static void resetForTest() {
     _owner = null;
     _value = null;
     _inflight = null;
     _inflightOwner = null;
+    _revalidating = null;
   }
 }
 

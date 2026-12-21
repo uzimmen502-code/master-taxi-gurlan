@@ -8,6 +8,7 @@ import 'package:ava_gurlan/features/car_insurance/car_insurance_service.dart';
 import 'package:ava_gurlan/features/incentives/incentive_service.dart';
 import 'package:ava_gurlan/features/supermarket/data/holiday_repository.dart';
 import 'package:ava_gurlan/features/supermarket/data/supermarket_repository.dart';
+import 'package:ava_gurlan/features/supermarket/partner/sm_partner_service.dart';
 import 'package:ava_gurlan/models/customer_confirm.dart';
 import 'package:ava_gurlan/services/customer_confirm_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -74,7 +75,7 @@ void main() {
   });
 
   group('рўйхат ва номлар', () {
-    test('Европа минтақаси, 6 та бош экран callable, ном `<ном>Eu`', () {
+    test('Европа минтақаси, 6 та бош экран + 2 та ҳамкор callable (эга 2026-12-22), ном `<ном>Eu`', () {
       expect(AvaFunctions.homeRegion, 'europe-west1');
       expect(AvaFunctions.homeCallables, {
         'getSupermarketAccess',
@@ -83,6 +84,8 @@ void main() {
         'getMyIncentiveOffers',
         'getCustomerPendingConfirmations',
         'recordSplashImpressions',
+        'partnerGetSmRegistration',
+        'partnerListSupermarketOffers',
       });
       for (final n in AvaFunctions.homeCallables) {
         expect(AvaFunctions.isHome(n), isTrue);
@@ -182,6 +185,25 @@ void main() {
       await api.getAccess(districtId: 'gurlan', withDates: true);
       expect(fns.calls.single.$1, 'getSupermarketAccessEu');
       expect(fns.calls.single.$2, {'districtId': 'gurlan', 'withDates': true});
+    });
+
+    test('SmPartnerService: ҳолат ва маҳсулотлар → `<ном>Eu` (эга 2026-12-22); сақлаш ва буюртмалар — Америка номи', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues({});
+      final fns = _FakeFunctions()..reply = const {'ok': true, 'state': 'active', 'offers': <Object>[], 'orders': <Object>[]};
+      final svc = SmPartnerService(functions: fns);
+      expect((await svc.registration(districtId: 'gurlan')).state, 'active');
+      await svc.myOffers();
+      await svc.myOrders();
+      await svc.deleteOffer('s1');
+      expect(fns.calls.map((c) => c.$1),
+          ['partnerGetSmRegistrationEu', 'partnerListSupermarketOffersEu', 'partnerListSupermarketOrders', 'partnerDeleteSupermarketOffer']);
+      expect(fns.calls.first.$2, {'districtId': 'gurlan'}, reason: 'маълумот ўзгармайди');
+      fns.calls.clear();
+      fns.errors['partnerGetSmRegistrationEu'] = _err('not-found');
+      await svc.registration();
+      expect(fns.calls.map((c) => c.$1), ['partnerGetSmRegistrationEu', 'partnerGetSmRegistration'],
+          reason: 'Европа нусхаси ҳали деплой қилинмаган — Америка нусхаси');
     });
 
     test('FirebaseHolidayApi.loadCatalog → getHolidayCatalogEu; claimRelativesBonus — Америка номи', () async {

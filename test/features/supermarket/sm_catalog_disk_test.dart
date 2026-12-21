@@ -1,6 +1,7 @@
 // 2-тўлқин (эга 2026-12-15 «2-тўлқинни бошла»; тезлик аудити 12-14, P0 7-банд): Супермаркет каталогининг диск нусхаси
 // (белги билан), парс isolate'да, таксономия сессия кеши. Белги ҳал қилади: бошқа белги / белги ўқилмаса — диск
 // ишлатилмайди; maxAge (сервердан ўқилганидан) — хотирадагидек.
+import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
 
@@ -103,12 +104,19 @@ class _RawApi extends FakeSupermarketApi implements SmRawCatalogApi {
   }
 
   int rawLoads = 0;
+  int taxLoads = 0;
   List<(String, Map<String, dynamic>)> docs = [('a1', _doc('a1')), ('a2', _doc('a2', price: 7000))];
 
   @override
   Future<SmRawCatalog> loadRawCatalog() async {
     rawLoads++;
     return _raw(docs);
+  }
+
+  @override
+  Future<SmTaxonomy> loadTaxonomy() async {
+    taxLoads++;
+    return super.loadTaxonomy();
   }
 }
 
@@ -118,6 +126,18 @@ class _TaxApi extends FakeSupermarketApi {
   Future<SmTaxonomy> loadTaxonomy() async {
     taxLoads++;
     return smTaxonomyFixture;
+  }
+}
+
+/// Белги жавоби [gate] очилгунча кутади (секин тармоқ).
+class _GatedMarkApi extends _TaxApi {
+  Completer<void> gate = Completer<void>();
+  @override
+  Future<int?> loadCatalogVersion() async {
+    final g = gate;
+    versionReads++;
+    await g.future;
+    return catalogVersion;
   }
 }
 
@@ -290,18 +310,73 @@ void main() {
   });
 
   group('таксономия сессия кеши (белги бўйича)', () {
-    test('белги бир хил — 158 KB қайта ўқилмайди; белги ўзгарса — қайта; белгисиз — 10 дақиқа қоидаси', () async {
+    // Эга 2026-12-22: stale-while-revalidate — кешдаги нусха дарҳол, белги ва қайта юклаш ФОНДА ([SmTaxonomyCache.idle]).
+    test('белги бир хил — 158 KB қайта ўқилмайди; белги ўзгарса — қайта (фонда); белгисиз — 10 дақиқа қоидаси', () async {
       final api = _TaxApi()..catalogVersion = 3;
       await smTaxonomyCachedOrLoad(api);
       expect(api.taxLoads, 1);
       await smTaxonomyCachedOrLoad(api);
+      await SmTaxonomyCache.idle;
       expect([api.taxLoads, api.versionReads], [1, 2], reason: 'фақат белги');
       api.catalogVersion = 4;
-      await smTaxonomyCachedOrLoad(api);
-      expect(api.taxLoads, 2, reason: 'таксономия ўзгарди (trigger белгини оширди)');
+      final stale = await smTaxonomyCachedOrLoad(api);
+      expect(identical(stale, smTaxonomyFixture), isTrue, reason: 'эски нусха дарҳол (кутилмади)');
+      await SmTaxonomyCache.idle;
+      expect(api.taxLoads, 2, reason: 'таксономия ўзгарди (trigger белгини оширди) — фонда қайта юкланди');
       api.catalogVersionError = Exception('offline');
       await smTaxonomyCachedOrLoad(api);
+      await SmTaxonomyCache.idle;
       expect(api.taxLoads, 2, reason: 'белги ўқилмади — 10 дақиқа ичида кешдан');
+    });
+
+    test('кешдаги нусха белгини КУТМАЙДИ; фондаги текширув бир вақтда битта', () async {
+      final api = _GatedMarkApi()..catalogVersion = 3;
+      api.gate.complete();
+      await smTaxonomyCachedOrLoad(api);
+      api.gate = Completer<void>();
+      final reads = api.versionReads;
+      await smTaxonomyCachedOrLoad(api).timeout(const Duration(seconds: 1));
+      await smTaxonomyCachedOrLoad(api).timeout(const Duration(seconds: 1));
+      expect(api.versionReads - reads, 1, reason: 'иккинчи текширув биринчиси тугагунча бошланмайди');
+      api.gate.complete();
+      await SmTaxonomyCache.idle;
+      expect(api.taxLoads, 1);
+    });
+
+    test('илова қайта очилди (хотира бўш): таксономия ДИСКДАН белгини кутмай; белги фонда, бир хил — тармоқ йўқ', () async {
+      await SmCatalogCache.get(_RawApi(version: 5));
+      await _waitFor(() => file(5).existsSync());
+      SmCatalogCache.resetForTest();
+      final api = _RawApi(version: 5);
+      final tx = await smTaxonomyCachedOrLoad(api);
+      expect(_txSig(tx), _txSig(SmTaxonomy.fromMap(smTaxonomyWire(_txDoc()))));
+      await SmTaxonomyCache.idle;
+      expect(api.taxLoads, 0, reason: '158 KB тармоқдан ўқилмади');
+      expect(api.rawLoads, 0);
+      expect(api.versionReads, 1, reason: 'фақат белги (фонда)');
+      api.catalogVersion = 6;
+      await smTaxonomyCachedOrLoad(api);
+      await SmTaxonomyCache.idle;
+      expect(api.taxLoads, 1, reason: 'белги ўзгарди — фонда қайта юкланди');
+    });
+
+    test('диск файли йўқ ёки эски — аввалгидек (белги, кейин таксономия)', () async {
+      final api = _RawApi(version: 5);
+      await smTaxonomyCachedOrLoad(api);
+      expect([api.versionReads, api.taxLoads], [1, 1]);
+      final store = SmCatalogDiskStore(() async => dir);
+      final now = DateTime.now();
+      final old = smDecodeRawCatalog((
+        raw: _raw([('o1', _doc('o1'))]),
+        version: 5,
+        fetchedMs: now.subtract(SmTaxonomyCache.staleMax + const Duration(hours: 1)).millisecondsSinceEpoch,
+      ));
+      await store.write(5, old.bytes!);
+      expect(await store.readLatestTaxonomy(now: now, maxAge: SmTaxonomyCache.staleMax), isNull);
+      final fresh = smDecodeRawCatalog((raw: _raw([('o1', _doc('o1'))]), version: 7, fetchedMs: now.millisecondsSinceEpoch));
+      await store.write(7, fresh.bytes!);
+      final d = await store.readLatestTaxonomy(now: now, maxAge: SmTaxonomyCache.staleMax);
+      expect(d?.version, 7);
     });
 
     test('бир вақтдаги сўровлар — битта юклаш; бошқа API — ўз кеши', () async {

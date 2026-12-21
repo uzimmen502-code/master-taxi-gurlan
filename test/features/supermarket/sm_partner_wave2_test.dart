@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:ava_gurlan/features/business_map/screens/business_product_form_screen.dart';
 import 'package:ava_gurlan/features/my_shop/my_shop_entry.dart';
 import 'package:ava_gurlan/features/supermarket/data/supermarket_repository.dart' show SupermarketAccessCache;
 import 'package:ava_gurlan/features/supermarket/domain/sm_offer.dart';
@@ -406,7 +407,8 @@ void main() {
   });
 
   group('бозор «+» (Деҳқон, Гўшт, Маиший)', () {
-    testWidgets('ном ва ҳолат параллел; «фаол» — ҳолат сўрови ном билан бирга бошланади ва тез йўлга узатилади; '
+    // Эга 2026-12-22: шакл дўкон номини КУТМАЙДИ (аввал: ном ва ҳолат иккаласи кутиларди).
+    testWidgets('ном ва ҳолат параллел; «фаол» — ҳолат сўрови шу заҳоти ва тез йўлга узатилади; шакл номни кутмайди; '
         'дарров белги; икки марта босилса — битта', (t) async {
       final log = <String>[];
       final nameC = Completer<String>();
@@ -450,19 +452,96 @@ void main() {
       expect(_k('new_product_opening'), findsOneWidget, reason: 'босилиши билан белги');
       stateC.complete('active');
       await t.pump();
+      await t.pump();
       expect(log, ['name', 'state', 'reg'], reason: 'ҳолат сўрови ном кутилмай бошланди');
-      expect(pushed, isEmpty);
-      nameC.complete('Дўкон');
-      await t.pump();
-      await t.pump();
-      expect(pushed, hasLength(1));
+      expect(pushed, hasLength(1), reason: 'шакл номни кутмайди (эга 2026-12-22)');
       final q = pushed.single as SmPartnerQuickAddScreen;
       expect(q.registration, isNotNull, reason: 'тез йўл ҳолатни қайта сўрамайди');
       expect(_k('new_product_opening'), findsNothing);
+      nameC.complete('Дўкон');
+      expect(await (q.marketForm!('') as BusinessProductFormScreen).shopNameLater, 'Дўкон', reason: 'ном сақлашда олинади');
       regC.complete(await FakeSmPartnerService(state: 'active').registration());
       await t.tap(find.text('go'));
       await t.pump();
       expect(log.where((x) => x == 'name').length, 2, reason: 'шакл очилгач ҳимоя бўшайди');
+    });
+
+    testWidgets('дискдаги ҳолат «фаол» — сервер ҳолати сўрови белгини КУТМАЙ бошланади; диск ҳолати тез йўлга узатилади',
+        (t) async {
+      final log = <String>[];
+      final stateC = Completer<String>();
+      final pushed = <Widget>[];
+      final cached = await FakeSmPartnerService(state: 'active').registration();
+      await t.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: ElevatedButton(
+              onPressed: () => openNewProduct(
+                context,
+                market: 'farm',
+                ownPhone: () async => '998901111111',
+                loadName: (_) async => 'Дўкон',
+                smCachedRegistration: (_) async => cached,
+                smPartnerState: () {
+                  log.add('state');
+                  return stateC.future;
+                },
+                smRegistration: (_) {
+                  log.add('reg');
+                  return Completer<SmPartnerRegInfo>().future;
+                },
+                push: (s) async => pushed.add(s),
+              ),
+              child: const Text('go'),
+            ),
+          ),
+        ),
+      ));
+      await t.tap(find.text('go'));
+      await t.pump();
+      expect(log, ['state', 'reg'], reason: 'белги ҳали келмаган — сервер сўрови аллақачон кетди');
+      stateC.complete('active');
+      await t.pump();
+      await t.pump();
+      expect(log.where((x) => x == 'reg').length, 1, reason: 'бир марта');
+      final q = pushed.single as SmPartnerQuickAddScreen;
+      expect(await q.loadCachedRegistration!(), same(cached));
+    });
+
+    testWidgets('дискда ҳолат йўқ ёки «фаол» эмас — сервер сўрови белгидан кейин (ҳамкор бўлмаганга ортиқча чақирув йўқ)',
+        (t) async {
+      for (final disk in <String?>[null, 'suspended']) {
+        final log = <String>[];
+        final cached = disk == null ? null : await FakeSmPartnerService(state: disk).registration();
+        await t.pumpWidget(MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: ElevatedButton(
+                onPressed: () => openNewProduct(
+                  context,
+                  market: 'farm',
+                  ownPhone: () async => '998901111111',
+                  loadName: (_) async => 'Дўкон',
+                  smCachedRegistration: (_) async => cached,
+                  smPartnerState: () async {
+                    log.add('state');
+                    return 'none';
+                  },
+                  smRegistration: (_) {
+                    log.add('reg');
+                    return Completer<SmPartnerRegInfo>().future;
+                  },
+                  push: (s) async {},
+                ),
+                child: const Text('go'),
+              ),
+            ),
+          ),
+        ));
+        await t.tap(find.text('go'));
+        await t.pumpAndSettle();
+        expect(log, ['state'], reason: '$disk');
+      }
     });
 
     testWidgets('тез йўл берилган ҳолатни кутади — partnerGetSmRegistration иккинчи марта чақирилмайди', (t) async {

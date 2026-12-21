@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/l10n/l10n_extension.dart';
 import '../../core/service_config_holder.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/widgets/opening_indicator.dart';
 import '../business_map/domain/business.dart';
 import '../business_map/domain/business_type_profile.dart';
 import '../business_map/screens/business_product_form_screen.dart';
@@ -13,7 +14,7 @@ import '../supermarket/data/supermarket_repository.dart' show FirebaseSupermarke
 import '../supermarket/domain/sm_taxonomy.dart' show kSmMarketDirections;
 import '../supermarket/partner/sm_partner_registration.dart' show SmPartnerRegInfo;
 import '../supermarket/partner/sm_partner_screen.dart' show SmPartnerQuickAddScreen;
-import '../supermarket/partner/sm_partner_service.dart' show SmPartnerRegCache, SmPartnerService;
+import '../supermarket/partner/sm_partner_service.dart' show SmPartnerRegCache, SmPartnerRegDisk, SmPartnerService;
 import 'my_shop_presence.dart';
 import 'open_my_shop.dart';
 import 'screens/main_shop_screen.dart';
@@ -50,28 +51,6 @@ Future<String> _smPartnerStateHint() async {
 /// «+» босилгандан шакл очилгунча (2-тўлқин, эга 2026-12-15): иккинчи босиш эътиборсиз (иккита шакл очилмасин).
 bool _newProductOpening = false;
 
-/// Босилиши билан белги (2-тўлқин; аудит 12.2 «босишда белги йўқ»): шакл очилгунча экран устида кичик лоадер ва
-/// тегинишни ушловчи парда. Overlay йўқ (тест) — ҳеч нарса.
-OverlayEntry? _showOpeningIndicator(BuildContext context) {
-  final overlay = Overlay.maybeOf(context, rootOverlay: true);
-  if (overlay == null) return null;
-  final entry = OverlayEntry(
-    builder: (_) => const Stack(children: [
-      ModalBarrier(dismissible: false, color: Color(0x14000000)),
-      Center(
-        child: SizedBox(
-          key: ValueKey('new_product_opening'),
-          width: 36,
-          height: 36,
-          child: CircularProgressIndicator(strokeWidth: 3),
-        ),
-      ),
-    ]),
-  );
-  overlay.insert(entry);
-  return entry;
-}
-
 /// Янги маҳсулот формаси (эганинг ўз дўкони). Телефон йўқ бўлса — содда хабар.
 /// «Бозорлар» (эга 2026-11-15): [market] берилса (бозор ичидаги қизил «+») — бозор ва [category] олдиндан
 /// танланган; бўлмаса (Аралаш «+») форма «Қаерда сотасиз?» чиплари билан, Аралаш танланган ҳолда очилади.
@@ -80,7 +59,10 @@ OverlayEntry? _showOpeningIndicator(BuildContext context) {
 /// 2-тўлқин (эга 2026-12-15; аудит 12.2: 0,6–1,45 с, ҳаммаси кетма-кет): дўкон номи ва ҳамкор ҳолати ПАРАЛЛЕЛ;
 /// «фаол» белгиси бўлса `partnerGetSmRegistration` ҳам шу заҳоти (30 с кеш, [SmPartnerRegCache]) бошланиб, тез йўлга
 /// узатилади (иккинчи марта чақирилмайди); босилиши билан белги; қайта босишдан ҳимоя.
-/// `ownPhone`, `loadName`, `push`, `smPartnerState`, `smRegistration` — тест учун.
+/// Эга 2026-12-22 («маҳсулот қўшиш секин очилади»): дўкон номи КУТИЛМАЙДИ — шакл «Менинг дўконим» номи билан очилади,
+/// ном эса сақлашда олинади ([BusinessProductFormScreen.shopNameLater]); дискдаги ҳолат ([SmPartnerRegDisk]) «фаол»
+/// бўлса `partnerGetSmRegistration` белги билан ПАРАЛЛЕЛ бошланади (ҳамкор бўлмаганга ортиқча чақирув йўқ — аввалгидек).
+/// `ownPhone`, `loadName`, `push`, `smPartnerState`, `smRegistration`, `smCachedRegistration` — тест учун.
 Future<void> openNewProduct(
   BuildContext context, {
   String? market,
@@ -90,6 +72,7 @@ Future<void> openNewProduct(
   MyShopPush? push,
   Future<String> Function()? smPartnerState,
   Future<SmPartnerRegInfo> Function(String phone)? smRegistration,
+  Future<SmPartnerRegInfo?> Function(String phone)? smCachedRegistration,
 }) async {
   if (_newProductOpening) return;
   // «Тилла бозори» (эга 2026-12-18): ўз босқичли формаси (бир хил телефон текшируви, дўкон номи формада).
@@ -111,7 +94,7 @@ Future<void> openNewProduct(
     return;
   }
   _newProductOpening = true;
-  var indicator = _showOpeningIndicator(context);
+  var indicator = showOpeningIndicator(context);
   void release() {
     indicator?.remove();
     indicator = null;
@@ -129,7 +112,7 @@ Future<void> openNewProduct(
     }
     final m = (market ?? '').trim();
     final smDirection = kSmMarketDirections.containsKey(m);
-    // Ном ҳамроҳ маълумот: ўқилмаса форма «Менинг дўконим» номи билан очилади.
+    // Ном ҳамроҳ маълумот ва КУТИЛМАЙДИ (эга 2026-12-22): сақлашда олинади; ўқилмаса — «Менинг дўконим».
     final nameF = () async {
       try {
         return await (loadName ?? loadMainShopName)(phone);
@@ -139,44 +122,50 @@ Future<void> openNewProduct(
       }
     }();
     Future<SmPartnerRegInfo>? regF;
+    void startReg() => regF ??= (smRegistration ?? _smRegistrationCached)(phone)..ignore();
+    final cachedF = smDirection ? (smCachedRegistration ?? SmPartnerRegDisk.read)(phone) : Future<SmPartnerRegInfo?>.value();
     final stateF = !smDirection
         ? Future.value('none')
         : (smPartnerState ?? _smPartnerStateHint)().then((s) {
-            // «Фаол» белгиси — сервер ҳолати шу заҳоти (ном билан параллел); қарор барибир сервердан.
-            if (s == 'active') {
-              regF = (smRegistration ?? _smRegistrationCached)(phone)..ignore();
-            }
+            // «Фаол» белгиси — сервер ҳолати шу заҳоти; қарор барибир сервердан.
+            if (s == 'active') startReg();
             return s;
           });
-    final r = await Future.wait<String>([nameF, stateF]);
+    // Дискдаги ҳолат «фаол» — сервер ҳолати белгини кутмай (эга 2026-12-22).
+    final cached = await cachedF.catchError((Object _) => null);
+    if (cached != null && cached.isActive) startReg();
+    final state = await stateF;
     if (!context.mounted) return;
-    final name = r[0];
     final business = Business.ownShop(
       ownerId: phone,
-      name: name.isNotEmpty ? name : context.tr('my_shop_title'),
+      name: context.tr('my_shop_title'),
       districtId: ServiceConfigHolder.districtId.trim(),
     );
     // [title] — Супермаркет шаклида ёзилган ном (ўша ердан «Бозор шаклида қўшиш»); бирлик — дўкон бошланғичи.
     Widget form([String title = '']) => BusinessProductFormScreen(
           business: business,
+          shopNameLater: nameF,
           initialMarket: market,
           initialCategory: category,
           initialOffer: title.isEmpty
               ? null
               : (title: title, kind: 'product', priceUnitWire: BusinessTypeProfile.forBusiness(business).defaultPriceUnit.wire),
         );
-    screen = smDirection && r[1] == 'active'
+    screen = smDirection && state == 'active'
         ? SmPartnerQuickAddScreen(
             market: m,
             marketForm: form,
             // 2c (эга 2026-12-13): Супермаркетга сақлангач «Бозорга ҳам эълон бериш» — шу бозор шакли тўлдирилган ҳолда.
             marketCopyForm: (copy) => BusinessProductFormScreen(
               business: business,
+              shopNameLater: nameF,
               initialMarket: market,
               initialCategory: category,
               copyFrom: copy,
             ),
             registration: regF,
+            // Шу ерда ўқилган диск ҳолати — қайта ўқилмайди.
+            loadCachedRegistration: () async => cached,
           )
         : form();
   } finally {

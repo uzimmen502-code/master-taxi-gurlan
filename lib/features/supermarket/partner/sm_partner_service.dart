@@ -4,7 +4,11 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/firebase_functions_client.dart';
+import '../../../core/utils/formatters.dart' show canonicalPhoneId;
 import '../../admin_web/services/admin_supermarket_service.dart' show SmImportPreview, SmImportResult;
 import '../domain/sm_offer.dart' show kSmPackKinds, kSmPackUnits;
 import '../domain/sm_taxonomy.dart' show SmGroupAttr, SmTaxonomy;
@@ -537,6 +541,71 @@ class SmPartnerRegCache {
     _at = null;
     _inflight = null;
     _inflightKey = null;
+    // Рўйхатдан ўтиш/чиқиш — дискдаги эски ҳолат ҳам (эга 2026-12-22): тез йўл эски «фаол» билан очилмасин.
+    unawaited(SmPartnerRegDisk.clearAll());
+  }
+}
+
+/// Ҳамкор ҳолатининг ДИСК нусхаси (эга 2026-12-22, «маҳсулот қўшиш секин очилади» — stale-while-revalidate): бозор «+»и
+/// ва тез йўл шаклни `partnerGetSmRegistration` жавобини КУТМАЙ очиши учун. Фақат қарор майдонлари: ҳолат, туманда
+/// Супермаркет очиқлиги, йўналишлар (40-банд: ном, СТИР, манзил, телефон ёзилмайди), телефон бўйича. Қарор барибир
+/// сервердан — фонда текширилади ([SmPartnerQuickAddScreen]); сақлаш — сервер `requirePartner`.
+class SmPartnerRegDisk {
+  SmPartnerRegDisk._();
+
+  static const _prefix = 'sm_partner_reg_v1_';
+
+  /// Шундан эски нусха ишлатилмайди (PROPOSED, 2026-12-22): сервер ҳар очилишда фонда текширади, бу — фақат чегара.
+  static const maxAge = Duration(days: 7);
+
+  static String keyFor(String phone) => '$_prefix${canonicalPhoneId(phone)}';
+
+  static bool _phoneOk(String phone) => canonicalPhoneId(phone).length >= 9;
+
+  /// [maxAge] ичидаги охирги ҳолат ёки `null` (йўқ, эски, бузилган, телефонсиз). Тармоққа чиқмайди.
+  static Future<SmPartnerRegInfo?> read(String phone, {DateTime? now}) async {
+    if (!_phoneOk(phone)) return null;
+    try {
+      final raw = (await SharedPreferences.getInstance()).getString(keyFor(phone));
+      if (raw == null || raw.isEmpty) return null;
+      final m = jsonDecode(raw);
+      if (m is! Map || m['at'] is! int) return null;
+      final age = (now ?? DateTime.now()).difference(DateTime.fromMillisecondsSinceEpoch(m['at'] as int));
+      if (age.isNegative || age >= maxAge) return null;
+      return SmPartnerRegInfo.fromMap(m);
+    } catch (e) {
+      debugPrint('[SmPartner] SMP_REG_DISK_READ_FAILED: $e');
+      return null;
+    }
+  }
+
+  /// Сервер жавобини ёзади (кутиш шарт эмас); хато — жимгина (диск фақат тезлик учун).
+  static Future<void> write(String phone, SmPartnerRegInfo info, {DateTime? now}) async {
+    if (!_phoneOk(phone)) return;
+    try {
+      final dirs = info.directions;
+      await (await SharedPreferences.getInstance()).setString(
+          keyFor(phone),
+          jsonEncode({
+            'at': (now ?? DateTime.now()).millisecondsSinceEpoch,
+            'state': info.state,
+            'supermarketOpen': info.supermarketOpen,
+            'partner': info.partner == null ? null : {if (dirs != null) 'directions': dirs},
+          }));
+    } catch (e) {
+      debugPrint('[SmPartner] SMP_REG_DISK_WRITE_FAILED: $e');
+    }
+  }
+
+  static Future<void> clearAll() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      for (final k in prefs.getKeys().where((k) => k.startsWith(_prefix)).toList()) {
+        await prefs.remove(k);
+      }
+    } catch (e) {
+      debugPrint('[SmPartner] SMP_REG_DISK_CLEAR_FAILED: $e');
+    }
   }
 }
 
@@ -546,9 +615,13 @@ class SmPartnerService {
   FirebaseFunctions get _fns => _functions ?? FirebaseFunctions.instance;
 
   Future<Map> _call(String name, Map<String, dynamic> data, {Duration? timeout}) async {
-    final res = await _fns
-        .httpsCallable(name, options: timeout == null ? null : HttpsCallableOptions(timeout: timeout))
-        .call<Object?>(data);
+    // Ҳамкор ҳолати ва маҳсулотлари рўйхати — Европа нусхаси `<ном>Eu` (эга 2026-12-22; Firestore eur3 га яқин).
+    // Нусха ҳали йўқ (not-found) — Америка асл номи ([AvaFunctions.callHome]). Тест нусхаси берилса — шу нусхада.
+    final res = AvaFunctions.isHome(name) && timeout == null
+        ? await AvaFunctions.callHome<Object?>(name, data, _functions)
+        : await _fns
+            .httpsCallable(name, options: timeout == null ? null : HttpsCallableOptions(timeout: timeout))
+            .call<Object?>(data);
     return res.data is Map ? res.data as Map : const {};
   }
 

@@ -76,9 +76,19 @@ class _MainShopScreenState extends State<MainShopScreen>
   late final TabController _tabCtrl;
   String _name = '';
 
-  /// Ном ўқиб бўлингач (ёки ўқилмади) — Аҳоли каталоги шундан кейин қурилади: маҳсулотга
-  /// дўкон номи ёзилади ([Business.ownShop]).
+  /// Ном ўқиб бўлинди (ёки ўқилмади). Эга 2026-12-22 («маҳсулот қўшиш секин очилади»): каталог ва «Маҳсулот қўшиш»
+  /// номни КУТМАЙДИ — ном келгунча очилган шакл уни сақлашда олади ([BusinessProductsScreen.shopNameLater]).
   bool _nameLoaded = false;
+
+  /// Дўкон номи — бир марта ўқилади; хато — бўш (сарлавҳа «Менинг дўконим»).
+  late final Future<String> _nameF = () async {
+    try {
+      return await (widget.loadName ?? () => loadMainShopName(widget.phone))();
+    } catch (e) {
+      debugPrint('[MainShop] loadName failed: $e');
+      return '';
+    }
+  }();
 
   @override
   void initState() {
@@ -248,19 +258,13 @@ class _MainShopScreenState extends State<MainShopScreen>
   }
 
   Future<void> _loadName() async {
-    try {
-      final load = widget.loadName ?? () => loadMainShopName(widget.phone);
-      final name = await load();
-      if (mounted) {
-        setState(() {
-          _name = name;
-          _nameLoaded = true;
-        });
-      }
-    } catch (e) {
-      // Ном ҳамроҳ маълумот: ўқилмаса сарлавҳа «Менинг дўконим» бўлиб қолади, каталог барибир очилади.
-      debugPrint('[MainShop] loadName failed: $e');
-      if (mounted) setState(() => _nameLoaded = true);
+    // Ном ҳамроҳ маълумот: ўқилмаса сарлавҳа «Менинг дўконим» бўлиб қолади, каталог барибир очилади.
+    final name = await _nameF;
+    if (mounted) {
+      setState(() {
+        _name = name;
+        _nameLoaded = true;
+      });
     }
   }
 
@@ -269,13 +273,13 @@ class _MainShopScreenState extends State<MainShopScreen>
   Widget _retail(BuildContext context) {
     final custom = widget.retailView;
     if (custom != null) return custom(context);
-    if (!_nameLoaded) return const Center(child: CircularProgressIndicator());
     return BusinessProductsScreen(
       business: Business.ownShop(
         ownerId: widget.phone,
         name: _name.isNotEmpty ? _name : context.tr('my_shop_title'),
         districtId: ServiceConfigHolder.districtId.trim(),
       ),
+      shopNameLater: _nameLoaded ? null : _nameF,
       embedded: true,
       openFormOnStart: widget.openAddOnStart && widget.initialSegment == 0,
     );

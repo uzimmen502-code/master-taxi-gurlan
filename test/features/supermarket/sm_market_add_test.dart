@@ -4,6 +4,8 @@
 // - Аралаш «+» — ўз шаклида (эга: «қолсин»); унда Деҳқон/Гўшт/Маиший техника танланса — «Супермаркет шаклида қўшиш»
 //   картаси: ном, нарх, расм битта босишда ўтади (эга: «розиман»).
 // - Супермаркетда йўқ маҳсулот (музлаткич) — «Бозор шаклида қўшиш» йўли.
+import 'dart:async';
+
 import 'package:ava_gurlan/core/service_config_holder.dart';
 import 'package:ava_gurlan/features/business_map/domain/business.dart';
 import 'package:ava_gurlan/features/business_map/screens/business_product_form_screen.dart';
@@ -274,6 +276,112 @@ void main() {
       await t.pumpAndSettle();
       expect(svc.upserts, hasLength(1));
       expect(result, isTrue);
+    });
+  });
+
+  // Эга 2026-12-22 («маҳсулот қўшиш секин очилади»): дискдаги охирги ҳолат «фаол» — шакл сервер жавобини кутмай очилади,
+  // сервер фонда текширади ва қарор ўзгарса саҳифа аввалгидек алмаштирилади; кеш йўқ — спиннер (аввалгидек).
+  group('тез йўл: кешдан дарров, сервер фонда', () {
+    Future<({Completer<SmPartnerRegInfo> reg, List<SmPartnerRegInfo> saved})> open(WidgetTester t,
+        {SmPartnerRegInfo? cached, String market = 'farm', Future<Set<String>> Function()? farmer}) async {
+      await t.binding.setSurfaceSize(const Size(800, 2400));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final reg = Completer<SmPartnerRegInfo>();
+      final saved = <SmPartnerRegInfo>[];
+      await t.pumpWidget(const SizedBox()); // циклда — ҳар сафар янги навигатор
+      await t.pumpWidget(l10nApp(
+        delegate: JsonL10nDelegate(),
+        home: Builder(
+          builder: (ctx) => Scaffold(
+            body: Center(
+              child: TextButton(
+                key: const ValueKey('go'),
+                onPressed: () => Navigator.push<bool>(
+                  ctx,
+                  MaterialPageRoute(
+                    builder: (_) => SmPartnerQuickAddScreen(
+                      market: market,
+                      marketForm: _MarketFormMarker.new,
+                      service: _Svc(),
+                      registration: reg.future,
+                      loadCachedRegistration: () async => cached,
+                      saveCachedRegistration: (r) async => saved.add(r),
+                      loadTaxonomy: () async => _tx(),
+                      loadFarmerGroups: farmer ?? () async => const {},
+                      loadCatalog: () async => const [],
+                    ),
+                  ),
+                ),
+                child: const Text('go'),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await t.tap(_k('go'));
+      // Спиннер айланиб туради (сервер кутилмоқда) — pumpAndSettle эмас.
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
+      return (reg: reg, saved: saved);
+    }
+
+    testWidgets('кеш «фаол» + шу йўналиш — шакл сервер жавобисиз; сервер ҳам «фаол» — шакл қолади, кеш янгиланади', (t) async {
+      final r = await open(t, cached: _reg());
+      expect(find.byType(SmPartnerOfferDialog), findsOneWidget, reason: 'partnerGetSmRegistration кутилмади');
+      expect(_k('smp_quick_loading'), findsNothing);
+      final server = _reg();
+      r.reg.complete(server);
+      await t.pumpAndSettle();
+      expect(find.byType(SmPartnerOfferDialog), findsOneWidget);
+      expect(r.saved, [same(server)]);
+    });
+
+    testWidgets('кеш «фаол», сервер «тўхтатилган» — бозор шаклига алмаштирилади', (t) async {
+      final r = await open(t, cached: _reg());
+      expect(find.byType(SmPartnerOfferDialog), findsOneWidget);
+      r.reg.complete(_reg(state: 'suspended'));
+      await t.pumpAndSettle();
+      expect(find.text('market_form:'), findsOneWidget);
+      expect(find.byType(SmPartnerOfferDialog), findsNothing);
+      expect(find.byType(SmPartnerScreen), findsNothing);
+    });
+
+    testWidgets('кеш «фаол», серверда йўналиш бошқа / туман ёпиқ — бозор шакли', (t) async {
+      for (final server in [_reg(dirs: ['home_goods']), _reg(open: false)]) {
+        final r = await open(t, cached: _reg());
+        r.reg.complete(server);
+        await t.pumpAndSettle();
+        expect(find.text('market_form:'), findsOneWidget);
+      }
+    });
+
+    testWidgets('кеш «фаол», сервер жавоб бермади — шакл қолади (сақлашни сервер текширади)', (t) async {
+      final r = await open(t, cached: _reg());
+      r.reg.completeError(Exception('offline'));
+      await t.pumpAndSettle();
+      expect(find.byType(SmPartnerOfferDialog), findsOneWidget);
+      expect(_k('smp_quick_error'), findsNothing);
+      expect(r.saved, isEmpty, reason: 'хато кешланмайди');
+    });
+
+    testWidgets('кеш йўқ / «фаол» эмас / бу бозорда Супермаркет шакли йўқ — аввалгидек сервер кутилади (спиннер)', (t) async {
+      for (final cached in [null, _reg(state: 'suspended'), _reg(dirs: ['home_goods'])]) {
+        final r = await open(t, cached: cached);
+        expect(_k('smp_quick_loading'), findsOneWidget, reason: '$cached');
+        expect(find.byType(SmPartnerOfferDialog), findsNothing);
+        r.reg.complete(_reg());
+        await t.pumpAndSettle();
+        expect(find.byType(SmPartnerOfferDialog), findsOneWidget);
+        expect(r.saved, hasLength(1));
+      }
+    });
+
+    testWidgets('деҳқон гуруҳлари шаклни тўсмайди (кейин келади)', (t) async {
+      final farmer = Completer<Set<String>>();
+      final r = await open(t, farmer: () => farmer.future);
+      r.reg.complete(_reg());
+      await t.pumpAndSettle();
+      expect(find.byType(SmPartnerOfferDialog), findsOneWidget, reason: 'деҳқон гуруҳлари ҳали келмаган');
     });
   });
 

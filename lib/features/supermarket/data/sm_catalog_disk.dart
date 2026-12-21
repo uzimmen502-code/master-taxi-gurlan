@@ -101,6 +101,24 @@ typedef SmRawDecodeJob = ({SmRawCatalog raw, int? version, int fetchedMs});
   }
 }
 
+/// Диск файлидан ФАҚАТ таксономия ва белги (эга 2026-12-22, таксономия stale-while-revalidate): таклифлар моделга
+/// айлантирилмайди. Соф функция — isolate'да. Бузилган ёки бошқа шакл — `null`.
+({SmTaxonomy taxonomy, int version, int fetchedMs})? smReadCatalogTaxonomyFile(String path) {
+  try {
+    final j = jsonDecode(File(path).readAsStringSync(), reviver: _revive);
+    if (j is! Map || j['f'] != _kFormat || j['version'] is! int || j['fetchedMs'] is! int) return null;
+    final tx = j['taxonomy'];
+    if (tx is! Map) return null;
+    return (
+      taxonomy: SmTaxonomy.fromMap(Map<String, dynamic>.from(tx)),
+      version: j['version'] as int,
+      fetchedMs: j['fetchedMs'] as int,
+    );
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Таксономия ҳужжати ([smTaxonomyWire]) → модел. Соф — isolate учун.
 SmTaxonomy smTaxonomyFromWire(Map<String, dynamic>? wire) => SmTaxonomy.fromMap(wire);
 
@@ -148,6 +166,37 @@ class SmCatalogDiskStore {
       return (data: (taxonomy: r.taxonomy, offers: r.offers), fetched: fetched);
     } catch (e) {
       debugPrint('[Supermarket] SM_CATALOG_DISK_READ_FAILED version=$version: $e');
+      return null;
+    }
+  }
+
+  /// Дискдаги охирги нусханинг ТАКСОНОМИЯСИ ва белгиси — белгини КУТМАЙ (эга 2026-12-22, stale-while-revalidate:
+  /// [SmTaxonomyCache] белгини фонда текширади). Сервердан ўқилганидан [maxAge] ўтган, йўқ ёки бузилган — `null`.
+  Future<({SmTaxonomy taxonomy, int version, DateTime fetched})?> readLatestTaxonomy(
+      {required DateTime now, required Duration maxAge}) async {
+    try {
+      final dir = await _resolved;
+      if (!await dir.exists()) return null;
+      File? file;
+      int? version;
+      await for (final e in dir.list()) {
+        final m = RegExp(r'^(\d{1,15})\.json$').firstMatch(p.basename(e.path));
+        final v = m == null ? null : int.tryParse(m.group(1)!);
+        if (e is File && v != null && (version == null || v > version)) {
+          file = e;
+          version = v;
+        }
+      }
+      if (file == null || version == null) return null;
+      if (now.difference(await file.lastModified()) >= maxAge) return null;
+      final r = await smOffThread(smReadCatalogTaxonomyFile, file.path, 'sm_taxonomy_disk');
+      if (r == null || r.version != version) return null;
+      final fetched = DateTime.fromMillisecondsSinceEpoch(r.fetchedMs);
+      final age = now.difference(fetched);
+      if (age.isNegative || age >= maxAge) return null;
+      return (taxonomy: r.taxonomy, version: r.version, fetched: fetched);
+    } catch (e) {
+      debugPrint('[Supermarket] SM_TAXONOMY_DISK_READ_FAILED: $e');
       return null;
     }
   }

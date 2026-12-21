@@ -22,6 +22,8 @@ class AvaFunctions {
   static const homeEuSuffix = 'Eu';
 
   /// Далил: 2026-12-08…15 production логи + бош экран/ишга тушиш чақирув жойлари.
+  /// Эга 2026-12-22 («маҳсулот қўшиш секин очилади» аудити): ҳамкор ҳолати ва ҳамкор маҳсулотлари рўйхати ҳам шу йўлда —
+  /// бозор «+» тез йўли ва кабинет шуларни кутади; Америкадан eur3 га 2–5 кетма-кет Firestore мурожаати эди.
   static const homeCallables = <String>{
     'getSupermarketAccess',
     'getHolidayCatalog',
@@ -29,6 +31,8 @@ class AvaFunctions {
     'getMyIncentiveOffers',
     'getCustomerPendingConfirmations',
     'recordSplashImpressions',
+    'partnerGetSmRegistration',
+    'partnerListSupermarketOffers',
   };
 
   static bool isHome(String name) => homeCallables.contains(name);
@@ -39,12 +43,15 @@ class AvaFunctions {
   /// `callerKey`), getMyIncentiveOffers (incentives.js `requireUser`), getCustomerPendingConfirmations
   /// (customer_confirm.js `requirePhoneUid`). `recordSplashImpressions` аноним калит (`a_<uid>`) билан ишлайди —
   /// бу рўйхатда ЙЎҚ (чақирилаверади). Янги бош экран callable'и сукут бўйича чақирилади (аввалги хатти-ҳаракат).
+  /// Эга 2026-12-22: ҳамкор callable'лари ҳам телефон шарт (supermarket.js `callerUidOrThrow` / `requirePartner`).
   static const phoneOnlyHomeCallables = <String>{
     'getSupermarketAccess',
     'getHolidayCatalog',
     'insuranceGetMyState',
     'getMyIncentiveOffers',
     'getCustomerPendingConfirmations',
+    'partnerGetSmRegistration',
+    'partnerListSupermarketOffers',
   };
 
   /// Ўтказиб юборилган чақирувнинг хатоси — сервер 401 и билан бир хил код (`unauthenticated`, details.code

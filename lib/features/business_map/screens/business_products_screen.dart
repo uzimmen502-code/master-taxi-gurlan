@@ -46,7 +46,12 @@ class BusinessProductsScreen extends StatefulWidget {
     this.renewService,
     this.openBulk,
     this.openGoldForm,
+    this.shopNameLater,
   }) : _repo = repository;
+
+  /// Ўз дўкони номи ҳали ўқилаётган бўлса (эга 2026-12-22): каталог ва шакл уни кутмайди — шакл сақлашда олади
+  /// ([BusinessProductFormScreen.shopNameLater]).
+  final Future<String>? shopNameLater;
 
   /// Тест учун: тилла эълонини таҳрирлаш (бўлмаса [openGoldListingForm]); `true` — сақланди.
   final Future<bool> Function(BuildContext context, TvShopItem item)? openGoldForm;
@@ -142,7 +147,8 @@ class _BusinessProductsScreenState extends State<BusinessProductsScreen> {
       MaterialPageRoute<bool>(
         builder: (_) =>
             custom?.call(widget.business, item, prefill) ??
-            BusinessProductFormScreen(business: widget.business, existing: item, initialOffer: prefill),
+            BusinessProductFormScreen(
+                business: widget.business, existing: item, initialOffer: prefill, shopNameLater: widget.shopNameLater),
       ),
     );
     if (changed == true && mounted) _reload();

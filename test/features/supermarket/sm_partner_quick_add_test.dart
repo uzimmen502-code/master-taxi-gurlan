@@ -200,6 +200,72 @@ void main() {
     expect(find.byType(SmPartnerQuickAddScreen), findsNothing, reason: 'алмаштирилди');
   });
 
+  // Эга 2026-12-22: дискдаги ҳолат «фаол» — шакл дарров, сервер фонда; сервер «фаол эмас» деса — кабинетга алмаштирилади.
+  testWidgets('кеш «фаол»: шакл сервер жавобисиз; сервер «тўхтатилган» — кабинет', (t) async {
+    await t.binding.setSurfaceSize(const Size(800, 2400));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    final reg = Completer<SmPartnerRegInfo>();
+    final cached = await _Svc().registration();
+    await t.pumpWidget(l10nApp(
+      delegate: JsonL10nDelegate(),
+      home: Builder(
+        builder: (ctx) => Scaffold(
+          body: TextButton(
+            key: const ValueKey('go'),
+            onPressed: () => Navigator.push<bool>(
+              ctx,
+              MaterialPageRoute(
+                builder: (_) => SmPartnerQuickAddScreen(
+                  prefill: const SmOfferPrefill(name: 'Гуруч'),
+                  service: _Svc(state: 'suspended'),
+                  registration: reg.future,
+                  loadCachedRegistration: () async => cached,
+                  saveCachedRegistration: (_) async {},
+                  loadTaxonomy: () async => _tx,
+                  loadFarmerGroups: () async => const {},
+                  loadCatalog: () async => const [],
+                ),
+              ),
+            ),
+            child: const Text('go'),
+          ),
+        ),
+      ),
+    ));
+    await t.tap(_k('go'));
+    await t.pumpAndSettle();
+    expect(find.byType(SmPartnerOfferDialog), findsOneWidget, reason: 'сервер жавоби кутилмади');
+    reg.complete(await _Svc(state: 'suspended').registration());
+    await t.pumpAndSettle();
+    expect(find.byType(SmPartnerOfferDialog), findsNothing);
+    expect(find.byType(SmPartnerScreen), findsOneWidget);
+    expect(find.byType(SmPartnerQuickAddScreen), findsNothing, reason: 'алмаштирилди');
+  });
+
+  test('SmPartnerRegDisk: фақат қарор майдонлари (PII йўқ), телефон бўйича, 7 кун, тозалаш', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    final full = SmPartnerRegInfo.fromMap({
+      'offerVersion': 'v1',
+      'state': 'active',
+      'supermarketOpen': true,
+      'partner': {'companyName': 'Олтин', 'stir': '123456789', 'address': 'Гурлан', 'directions': ['food']},
+    });
+    final t0 = DateTime(2026, 12, 22, 10);
+    await SmPartnerRegDisk.write('+998 90 111 11 11', full, now: t0);
+    final raw = (await SharedPreferences.getInstance()).getString(SmPartnerRegDisk.keyFor('998901111111'))!;
+    expect(raw.contains('Олтин') || raw.contains('123456789') || raw.contains('Гурлан'), isFalse, reason: '40-банд');
+    final back = (await SmPartnerRegDisk.read('901111111', now: t0.add(const Duration(days: 6))))!;
+    expect((back.state, back.supermarketOpen), ('active', true));
+    expect(back.directions, ['food']);
+    expect(back.usesSmFormFor('farm', _tx), isTrue);
+    expect(await SmPartnerRegDisk.read('998901111111', now: t0.add(const Duration(days: 8))), isNull, reason: 'эски');
+    expect(await SmPartnerRegDisk.read('998902222222', now: t0), isNull, reason: 'бошқа телефон');
+    expect(await SmPartnerRegDisk.read('', now: t0), isNull);
+    await SmPartnerRegDisk.clearAll();
+    expect(await SmPartnerRegDisk.read('998901111111', now: t0), isNull);
+  });
+
   testWidgets('ҳолат юкланмаса — хабар ва «Қайта уриниш»', (t) async {
     final svc = _Svc(failReg: Exception('network'));
     await _open(t, svc, const SmOfferPrefill(name: 'Гуруч'));

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/l10n/l10n_extension.dart';
+import '../../core/widgets/opening_indicator.dart';
 import '../home/home_market_nav.dart';
 import 'models/wholesale_product.dart';
 import 'models/wholesale_seller.dart';
@@ -41,6 +42,9 @@ class WholesaleSellerScreen extends StatelessWidget {
   }
 }
 
+/// «+» босилгандан экран очилгунча (эга 2026-12-22): иккинчи босиш эътиборсиз.
+bool _wholesaleOpening = false;
+
 /// Тасдиқланган ва жўнатиш манзили бор сотувчи — [market] бозори маҳсулот формаси ДАРҲОЛ
 /// (rules ҳам шуни талаб қилади: `wholesaleProductCreateOk`). Форма [WholesaleSellerScreen]
 /// устида очилади: ёпилгач ёки сақлангач — ўз маҳсулотлари рўйхати, яна орқага —
@@ -48,6 +52,9 @@ class WholesaleSellerScreen extends StatelessWidget {
 /// манзилсиз) — шу экраннинг ўзи (ўша ҳолат кўрсатилади).
 ///
 /// Сотувчини ўқиб бўлмаса — форма эмас, экран (у ўз оқимини ўзи қайта уланади).
+///
+/// Эга 2026-12-22 («маҳсулот қўшиш секин очилади»): сотувчи ўқилгунча — бозор «+»идаги каби белги ва қайта босишдан
+/// ҳимоя (иккита экран очилмасин).
 Future<void> openWholesaleSeller(
   BuildContext context, {
   required String phone,
@@ -56,11 +63,18 @@ Future<void> openWholesaleSeller(
   @visibleForTesting WholesaleSellerScreen Function()? screenBuilder,
   @visibleForTesting Widget Function(WholesaleSeller seller)? formBuilder,
 }) async {
+  if (_wholesaleOpening) return;
+  _wholesaleOpening = true;
+  final indicator = showOpeningIndicator(context);
   WholesaleSeller? seller;
   try {
     seller = await (loadSeller ?? WholesaleSellersRepository().fetchByPhone)(phone);
   } catch (e) {
     debugPrint('[WholesaleSeller] load failed: $e');
+  } finally {
+    // Экран очилишидан ОЛДИН (белги янги саҳифа устида қолмасин).
+    indicator?.remove();
+    _wholesaleOpening = false;
   }
   if (!context.mounted) return;
   final screen = screenBuilder?.call() ?? WholesaleSellerScreen(phone: phone, market: market);

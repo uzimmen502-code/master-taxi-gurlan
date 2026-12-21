@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:ava_gurlan/core/theme/app_theme.dart';
 import 'package:ava_gurlan/features/business_map/domain/business.dart';
 import 'package:ava_gurlan/features/business_map/domain/business_category.dart';
@@ -170,6 +172,33 @@ void main() {
       expect(c.districtId, 'gurlan');
       expect(shop.calls, containsAllInOrder(['ensureShop:$_phone:Barakat', 'create']));
     });
+
+    // Эга 2026-12-22 («маҳсулот қўшиш секин очилади»): шакл дўкон номини кутмай очилади — ном сақлашда олинади.
+    for (final c in [('Barakat kiyim', 'Barakat kiyim'), ('', 'my_shop_title')]) {
+      testWidgets('кейин келган дўкон номи «${c.$1}» — сақлашда шу ишлатилади (бўш — бизнес номи)', (tester) async {
+        final shop = _FakeShop();
+        await _pump(
+          tester,
+          BusinessProductFormScreen(
+            business: _own(name: 'my_shop_title'),
+            shopNameLater: Future.value(c.$1),
+            repository: shop,
+            ownerPhone: _phone,
+            pickPhotos: (room) async => ['a.jpg'],
+            uploadPhotos: (phone, paths) async => [for (final p in paths) 'https://cdn/$p'],
+            addVideo: (ctx, id) async {},
+          ),
+        );
+        await tester.enterText(find.byKey(const ValueKey('bizprod_name')), 'Куртка');
+        await tester.enterText(find.byKey(const ValueKey('bizprod_price')), '1000');
+        await tester.tap(find.byKey(const ValueKey('bizprod_add_photos')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('bizprod_save')));
+        await tester.pumpAndSettle();
+        expect(shop.created!.ownerName, c.$2);
+        expect(shop.calls, containsAllInOrder(['ensureShop:$_phone:${c.$2}', 'create']));
+      });
+    }
   });
 
   group('MainShopScreen — Аҳоли бозори сегменти ягона каталог', () {
@@ -214,36 +243,41 @@ void main() {
       expect(find.text('need_phone_profile'), findsOneWidget);
     });
 
-    testWidgets('«＋»: форма ўз дўкони номи билан очилади', (tester) async {
+    // Эга 2026-12-22 («маҳсулот қўшиш секин очилади»): форма дўкон номини КУТМАЙДИ — ном сақлашда олинади.
+    testWidgets('«＋»: форма номни кутмай очилади; ўз дўкони номи кейин (сақлашда) олинади', (tester) async {
       final pushed = <Widget>[];
       await host(
         tester,
         (c) => openNewProduct(
           c,
           ownPhone: () async => _phone,
-          loadName: (_) async => 'Barakat kiyim',
+          loadName: (_) => Completer<String>().future,
           push: (s) async => pushed.add(s),
         ),
       );
       final form = pushed.single as BusinessProductFormScreen;
       expect(form.business.isOwnShop, isTrue);
-      expect(form.business.name, 'Barakat kiyim');
+      expect(form.business.name, 'my_shop_title', reason: 'ном ҳали келмаган — шакл кутмади');
       expect(form.business.ownerId, _phone);
+      expect(form.shopNameLater, isNotNull);
     });
 
-    testWidgets('«＋»: ном ўқилмаса — «Менинг дўконим» номи билан очилади (форма тўхтамайди)', (tester) async {
-      final pushed = <Widget>[];
-      await host(
-        tester,
-        (c) => openNewProduct(
-          c,
-          ownPhone: () async => _phone,
-          loadName: (_) async => throw StateError('offline'),
-          push: (s) async => pushed.add(s),
-        ),
-      );
-      final form = pushed.single as BusinessProductFormScreen;
-      expect(form.business.name, 'my_shop_title');
+    testWidgets('«＋»: ном келса — шаклга кейин узатилади; ўқилмаса — бўш («Менинг дўконим»)', (tester) async {
+      for (final c in [('Barakat kiyim', 'Barakat kiyim'), (null, '')]) {
+        final pushed = <Widget>[];
+        await host(
+          tester,
+          (ctx) => openNewProduct(
+            ctx,
+            ownPhone: () async => _phone,
+            loadName: (_) async => c.$1 ?? (throw StateError('offline')),
+            push: (s) async => pushed.add(s),
+          ),
+        );
+        final form = pushed.single as BusinessProductFormScreen;
+        expect(form.business.name, 'my_shop_title');
+        expect(await form.shopNameLater, c.$2);
+      }
     });
     testWidgets('«Менинг дўконим» тугмаси: дўкони бор эгага рўйхат; телефонсиз — хабар', (tester) async {
       final pushed = <Widget>[];

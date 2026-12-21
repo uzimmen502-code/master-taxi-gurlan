@@ -87,7 +87,12 @@ class BusinessProductFormScreen extends StatefulWidget {
     this.openSmForm,
     this.copyFrom,
     this.openGoldForm,
+    this.shopNameLater,
   }) : _repo = repository;
+
+  /// Ўз дўкони номи шакл очилгандан КЕЙИН (эга 2026-12-22, «маҳсулот қўшиш секин очилади»): шакл уни кутмай очилади,
+  /// сақлашда (дўкон ҳужжати ва маҳсулотдаги сотувчи номи) шу ишлатилади. Бўш ёки хато — [business] номи.
+  final Future<String>? shopNameLater;
 
   /// Тест учун: «Тилла» чипи босилганда (бўлмаса [openGoldListingForm]); `true` — тилла эълони сақланди.
   final Future<bool> Function(BuildContext context)? openGoldForm;
@@ -407,6 +412,19 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
       ProductVideoAccessService.get().then((v) {
         if (mounted && v.enabled != _pv) setState(() => _pv = v.enabled);
       });
+    }
+  }
+
+  /// Сақлашдаги дўкон номи ([BusinessProductFormScreen.shopNameLater] → бўлмаса бизнес номи).
+  Future<String> _shopName() async {
+    final later = widget.shopNameLater;
+    if (later == null) return widget.business.name;
+    try {
+      final n = (await later).trim();
+      return n.isNotEmpty ? n : widget.business.name;
+    } catch (e) {
+      debugPrint('[BusinessProductForm] BIZPROD_SHOP_NAME_FAILED: $e');
+      return widget.business.name;
     }
   }
 
@@ -774,7 +792,8 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
         final urls = await _photoUrls();
         if (urls.isEmpty) throw StateError('no photos uploaded');
         copyPrefill = SmOfferPrefill(name: name, description: _desc.text.trim(), price: _smCopyPrice(price), imageUrls: urls);
-        await _repo.ensureShop(ownerPhone: _phone, name: widget.business.name);
+        final shopName = await _shopName();
+        await _repo.ensureShop(ownerPhone: _phone, name: shopName);
         // Ҳалқалар ва нисбий жой учун эълон туманининг вилояти (фақат бозор эълонида).
         final regionId = market == null
             ? ''
@@ -785,7 +804,7 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
           // Форма очилгандаги ID — қайта уриниш иккинчи маҳсулот яратмайди.
           id: _newItemId,
           ownerPhone: _phone,
-          ownerName: widget.business.name,
+          ownerName: shopName,
           title: name,
           price: price,
           photoUrl: urls.first,

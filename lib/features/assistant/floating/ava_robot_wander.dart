@@ -12,22 +12,22 @@ import '../../supermarket/domain/sm_holiday.dart' show HolidayOccasion, nextOcca
 /// Бош экранда эркин юриш (эга 2026-12-20, релиз 154: «ўнг ва чап деворларда мўралаб тепа/паст юрса етарли, тепа-паст
 /// юрганида секинроқ ҳаракатлансин ва … қўлларининг деворда ушлаб юргани …, экран устидан чапдан ўнгга (ўнгдан чапга)
 /// сузиб ўтиш тезроқ бўлсин, гўёки сакраб ўтса ҳам майли») — вақт бўйича давра [kAvaWanderCycle]:
-/// * [kAvaWanderWallSeconds] (≈9 с) — ФАҚАТ чап ёки ўнг деворда ([AvaWanderWalls]) секин тепага/пастга юради, мўралаш
+/// * [kAvaWanderWallSeconds] (≈19 с; эга 2026-12-22, аввал 9 с) — ФАҚАТ чап ёки ўнг деворда ([AvaWanderWalls]) секин тепага/пастга юради, мўралаш
 ///   ҳолатида (75 % кўринади, 25 % экран четида яширин, ичкарига қия), оралиқ учларида орқага қайтади; иккита кафт деворни навбат билан ушлаб
 ///   туради ([avaClimbHands]). Тепа ва пастки томон бўйлаб юриш ЙЎҚ.
 /// * [kAvaWanderJumpSeconds] (≈1 с) — бошқа деворга ёй бўйлаб тез сакраб ўтади (кафтлар йўқ), кейин ўша деворда
 ///   давом этади. Тепа 120 px ва пастки 150 px (хавфсиз оралиқ) — ўзгармайди: ёй ҳам оралиқ тепасидан юқорига
 ///   чиқмайди.
 
-/// Давра.
-const kAvaWanderCycle = Duration(seconds: 10);
+/// Давра. Эга 2026-12-22: «сакраб ўтишлар сони 50 % га камайтир» — 10 с → 20 с (сакраш 20 сонияда бир марта).
+const kAvaWanderCycle = Duration(seconds: 20);
 
-/// Даврнинг деворда юриш улуши (қолгани — бошқа деворга сакраш).
-const kAvaWanderWallShare = 0.9;
+/// Даврнинг деворда юриш улуши (қолгани — бошқа деворга сакраш): 19 с деворда, сакраш аввалгидек 1 с.
+const kAvaWanderWallShare = 0.95;
 
 double get kAvaWanderCycleSeconds => kAvaWanderCycle.inMicroseconds / 1e6;
 
-/// Деворда юриш (≈9 с) ва сакраш (≈1 с), сонияларда.
+/// Деворда юриш (≈19 с) ва сакраш (≈1 с), сонияларда.
 double get kAvaWanderWallSeconds => kAvaWanderCycleSeconds * kAvaWanderWallShare;
 double get kAvaWanderJumpSeconds => kAvaWanderCycleSeconds - kAvaWanderWallSeconds;
 
@@ -128,9 +128,10 @@ class AvaWanderCycle {
   double get takeoffY => segs.last.y1;
 }
 
-/// Деворда ҳаракат тезлиги оралиғи (px/с) — секин, ҳар бўлакда тасодифий.
-const kAvaWanderClimbSpeedMin = 26.0;
-const kAvaWanderClimbSpeedMax = 42.0;
+/// Деворда ҳаракат тезлиги оралиғи (px/с) — секин, ҳар бўлакда тасодифий. Эга 2026-12-22: «30 % секин» —
+/// аввалги 26…42 нинг 70 %и.
+const kAvaWanderClimbSpeedMin = 18.2;
+const kAvaWanderClimbSpeedMax = 29.4;
 
 /// Бир бўлакдаги масофа (px) ва тўхташ (с) оралиқлари.
 const kAvaWanderClimbMin = 24.0;

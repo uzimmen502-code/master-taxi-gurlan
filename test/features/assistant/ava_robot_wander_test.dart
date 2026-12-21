@@ -200,25 +200,40 @@ void main() {
       return out;
     }
 
-    test('ном берилган константалар: давра 10 с, девор 9 с / сакраш 1 с', () {
-      expect(kAvaWanderCycle, const Duration(seconds: 10));
-      expect(kAvaWanderWallShare, 0.9);
-      expect(kAvaWanderWallSeconds, closeTo(9, 1e-9));
+    test('ном берилган константалар (эга 2026-12-22): давра 20 с, девор 19 с / сакраш 1 с — сакраш аввалгидан 2× кам',
+        () {
+      expect(kAvaWanderCycle, const Duration(seconds: 20));
+      expect(kAvaWanderWallShare, 0.95);
+      expect(kAvaWanderWallSeconds, closeTo(19, 1e-9));
       expect(kAvaWanderJumpSeconds, closeTo(1, 1e-9));
+      // Дақиқасига сакрашлар: аввал 6 (10 с давра), энди 3.
+      expect(60 / kAvaWanderCycleSeconds, closeTo(3, 1e-9));
       expect(kAvaWanderPushShare + kAvaWanderLandShare, lessThan(0.5));
     });
 
-    test('вақт тақсимоти: 90 % деворда, 10 % сакраш; сакраш ичида итарилиш → учиш → қўниш', () {
+    test('деворда юриш тезлиги аввалгидан 30 % секин (эга 2026-12-22): 26…42 → 18,2…29,4 px/с', () {
+      expect(kAvaWanderClimbSpeedMin, closeTo(26 * 0.7, 1e-9));
+      expect(kAvaWanderClimbSpeedMax, closeTo(42 * 0.7, 1e-9));
+      // Ҳақиқий ҳаракат ҳам шу чегарадан ошмайди (силлиқ бошланиш/тўхташда ўртача тезлик ≤ энг катта).
+      for (final c in chain(5, 20)) {
+        for (final s in c.segs.where((s) => !s.pause && s.t1 > s.t0)) {
+          final v = (s.y1 - s.y0).abs() / (s.t1 - s.t0);
+          expect(v, lessThanOrEqualTo(kAvaWanderClimbSpeedMax + 1e-9));
+        }
+      }
+    });
+
+    test('вақт тақсимоти: 95 % деворда, 5 % сакраш; сакраш ичида итарилиш → учиш → қўниш', () {
       var wall = 0, all = 0;
-      for (var s = 0.0; s < 10; s += 0.001) {
+      for (var s = 0.0; s < 20; s += 0.001) {
         all++;
         if (avaJumpPhase(s) == null) wall++;
       }
-      expect(wall / all, closeTo(0.9, 0.002));
-      expect(avaJumpPhase(8.99), isNull);
-      expect(avaJumpPhase(9.05), AvaJumpPhase.push);
-      expect(avaJumpPhase(9.5), AvaJumpPhase.flight);
-      expect(avaJumpPhase(9.95), AvaJumpPhase.land);
+      expect(wall / all, closeTo(0.95, 0.002));
+      expect(avaJumpPhase(18.99), isNull);
+      expect(avaJumpPhase(19.05), AvaJumpPhase.push);
+      expect(avaJumpPhase(19.5), AvaJumpPhase.flight);
+      expect(avaJumpPhase(19.95), AvaJumpPhase.land);
     });
 
     test('деворда 75 % кўринади, 25 % экран четида яширин (эга 2026-12-20) — иккала деворда ва четдан чиқиб келишда',

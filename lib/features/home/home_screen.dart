@@ -66,7 +66,7 @@ import '../../services/user_audience.dart';
 import '../driver_hub/open_driver_work.dart' show openDriverWork, runDriverWorkChoice;
 import '../assistant/assistant_entry.dart';
 import '../assistant/floating/ava_bubble_controller.dart' show AvaBubbleController, AvaBubbleModules, AvaBubbleScope;
-import '../assistant/floating/ava_bubble_messages.dart' show AvaBubbleHello;
+import '../assistant/floating/ava_bubble_messages.dart' show AvaBubbleHello, AvaHelloStore;
 import '../assistant/floating/ava_bubble_overlay.dart' show avaBubbleRestRect;
 import '../assistant/floating/ava_quick_sheet.dart' show openAvaBubbleAssistant;
 import '../assistant/digest/ava_digest_hub.dart';
@@ -442,8 +442,15 @@ class _HomeViewState extends State<_HomeView> {
     if (!AvaBubbleController.instance.robotEnabled) return;
     final viewer = _digestViewer();
     final news = await AvaDigestRepository().cachedNewsTotal(districtId: GeoContext.active.districtId);
+    // Эга 2026-12-23: шу куни қайта очилганда тўлиқ салом такрорланмайди (қурилмадаги ёзув, [avaHelloPlan]).
+    final plan = await const AvaHelloStore().planAndRecord(newsNow: news);
     if (!mounted) return;
-    AvaBubbleHello.request(firstName: viewer.registered ? viewer.firstName : '', news: news);
+    AvaBubbleHello.request(
+      firstName: viewer.registered ? viewer.firstName : '',
+      news: news,
+      kind: plan.kind,
+      since: plan.since,
+    );
   }
 
   AvaDigestViewer _digestViewer() {

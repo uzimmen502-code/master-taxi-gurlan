@@ -106,30 +106,104 @@ String avaHelloKey(DateTime now) {
   return 'ava_hello_night';
 }
 
-/// Салом сўрови: исм (меҳмон — бўш), бугунги янгиликлар сони (дайжест кэшидан; 0 — «Бугун нима арзон…»), пайти.
+/// Салом тури (эга 2026-12-23): кунинг биринчи очилиши — тўлиқ салом; шу куни қайта очилганда — тўлиқ салом
+/// такрорланмайди: охирги очилишдан бери янгилик қўшилган бўлса «Сиз йўқлигингизда {n} та янгилик бор», бўлмаса
+/// қисқа «Яна кўришганимиздан хурсандман! 👋».
+enum AvaHelloKind { full, since, again }
+
+/// Салом сўрови: исм (меҳмон — бўш), бугунги янгиликлар сони (дайжест кэшидан; 0 — «Бугун нима арзон…»), пайти;
+/// [kind]/[since] — [avaHelloPlan] қарори (эга 2026-12-23; [since] — охирги очилишдан бери қўшилган янгиликлар).
 @immutable
 class AvaHelloRequest {
-  const AvaHelloRequest({required this.firstName, required this.news, required this.at});
+  const AvaHelloRequest({
+    required this.firstName,
+    required this.news,
+    required this.at,
+    this.kind = AvaHelloKind.full,
+    this.since = 0,
+  });
 
   final String firstName;
   final int news;
   final DateTime at;
+  final AvaHelloKind kind;
+  final int since;
 }
 
-/// Салом матни: 1-қатор — соатга қараб, исм билан (меҳмонда исмсиз); 2-қатор — янгилик бор: «Бугун туманингизда
-/// {n} та янгилик бор. Кўрасизми ёки бошқа ёрдам керакми?» (батч 153 7-банд, эга 2026-12-20; сон — бугунги туман
-/// дайжести кэшидан, «охирги очилишдан бери» эмас: кэшда фақат кунлик йиғинди бор), йўқ — «Бугун нима арзонлигини
-/// кўрасизми?».
-({String title, String line2}) avaHelloText(String Function(String key) tr, AvaHelloRequest r) {
-  final key = avaHelloKey(r.at);
-  final name = r.firstName.trim();
-  final title = name.isEmpty ? tr('${key}_guest') : tr(key).replaceAll('{name}', name);
-  final line2 = avaHelloHasActions(r) ? tr('ava_hello_news_q').replaceAll('{n}', '${r.news}') : tr('ava_hello_cheap');
-  return (title: title, line2: line2);
+/// Салом матни: [AvaHelloKind.full] — 1-қатор соатга қараб, исм билан (меҳмонда исмсиз); 2-қатор — янгилик бор:
+/// «Туманингизда {n} та янгилик бор. Кўрасизми?» (эга 2026-12-23; сон — бугунги туман дайжести кэшидан), йўқ —
+/// «Бугун нима арзонлигини кўрасизми?». [AvaHelloKind.since] / [AvaHelloKind.again] — битта қатор (2-қатор бўш).
+/// [emphasis] — 2-қаторда урғули қисм (сон; эга 2026-12-23), йўқ — бўш.
+({String title, String line2, String emphasis}) avaHelloText(String Function(String key) tr, AvaHelloRequest r) {
+  switch (r.kind) {
+    case AvaHelloKind.since:
+      return (title: tr('ava_hello_since').replaceAll('{n}', '${r.since}'), line2: '', emphasis: '');
+    case AvaHelloKind.again:
+      return (title: tr('ava_hello_again'), line2: '', emphasis: '');
+    case AvaHelloKind.full:
+      final key = avaHelloKey(r.at);
+      final name = r.firstName.trim();
+      final title = name.isEmpty ? tr('${key}_guest') : tr(key).replaceAll('{name}', name);
+      final news = avaHelloHasActions(r);
+      final line2 = news ? tr('ava_hello_news_q').replaceAll('{n}', '${r.news}') : tr('ava_hello_cheap');
+      return (title: title, line2: line2, emphasis: news ? '${r.news}' : '');
+  }
 }
 
-/// Саломда [Кўриш] (туман янгиликлари) ва [Бошқа ёрдам] (робот варағи) тугмалари — фақат янгилик сони > 0 бўлса.
-bool avaHelloHasActions(AvaHelloRequest r) => r.news > 0;
+/// Саломда [Кўриш] (туман янгиликлари) ва [Кейин] (ёпиш) тугмалари (эга 2026-12-23): тўлиқ саломда янгилик сони > 0,
+/// «Сиз йўқлигингизда…» саломида — доим (қўшилган сон > 0).
+bool avaHelloHasActions(AvaHelloRequest r) => switch (r.kind) {
+      AvaHelloKind.full => r.news > 0,
+      AvaHelloKind.since => r.since > 0,
+      AvaHelloKind.again => false,
+    };
+
+/// Шу куни қайта очилиш қарори (эга 2026-12-23; тоза, тестланади). [today] — Тошкент санаси (`YYYY-MM-DD`,
+/// [avaHelloKey] каби UTC+5); [lastDay]/[lastSeenNews] — қурилмадаги охирги ёзув (бузуқ тур — йўқ деб олинади).
+/// Бошқа кун ёки ёзув йўқ — тўлиқ салом. Шу кун: қўшилган (ҳозирги − охирги кўрилган) > 0 — «Сиз йўқлигингизда»,
+/// акс ҳолда қисқа ибора. Шу кун, лекин охирги сон бузуқ — қисқа ибора (сон ўйлаб топилмайди).
+({AvaHelloKind kind, int since}) avaHelloPlan({
+  required String today,
+  required int newsNow,
+  Object? lastDay,
+  Object? lastSeenNews,
+}) {
+  if (lastDay is! String || lastDay != today) return (kind: AvaHelloKind.full, since: 0);
+  if (lastSeenNews is! int || lastSeenNews < 0) return (kind: AvaHelloKind.again, since: 0);
+  final delta = newsNow - lastSeenNews;
+  return delta > 0 ? (kind: AvaHelloKind.since, since: delta) : (kind: AvaHelloKind.again, since: 0);
+}
+
+/// Қурилмадаги салом ёзуви (эга 2026-12-23): охирги салом куни (Тошкент) ва ўшанда кўрилган янгиликлар сони. Ҳар
+/// совуқ очилиш саломида ўқилади ва янгиланади; хато — тўлиқ салом (ёзилмаса — кейинги очилиш ҳам тўлиқ).
+class AvaHelloStore {
+  const AvaHelloStore();
+
+  static const kPrefDay = 'ava_hello_seen_day';
+  static const kPrefNews = 'ava_hello_seen_news';
+
+  /// Қарор ([avaHelloPlan]) + ёзувни янгилаш ([newsNow] — шу очилишдаги сон).
+  Future<({AvaHelloKind kind, int since})> planAndRecord({required int newsNow, DateTime? now}) async {
+    final today = smTashkentDateKey(now ?? DateTime.now());
+    var plan = (kind: AvaHelloKind.full, since: 0);
+    SharedPreferences? prefs;
+    try {
+      prefs = await SharedPreferences.getInstance();
+      plan = avaHelloPlan(today: today, newsNow: newsNow, lastDay: prefs.get(kPrefDay), lastSeenNews: prefs.get(kPrefNews));
+    } catch (e) {
+      debugPrint('[AvaHello] HELLO_PREFS_READ_FAILED: $e');
+    }
+    try {
+      if (prefs != null) {
+        await prefs.setString(kPrefDay, today);
+        await prefs.setInt(kPrefNews, newsNow < 0 ? 0 : newsNow);
+      }
+    } catch (e) {
+      debugPrint('[AvaHello] HELLO_PREFS_WRITE_FAILED: $e');
+    }
+    return plan;
+  }
+}
 
 /// Совуқ очилишдаги робот саломи: бош саҳифа фақат тур ҳам, «Бугун AVA'да» карточкаси ҳам чиқмаган очилишда сўрайди
 /// ([request]); пуфакча ([AvaBubbleOverlay]) робот кўринган ва бўш пайтда БИР марта кўрсатади (гап — 6 с). Робот ўчиқ
@@ -139,8 +213,15 @@ abstract final class AvaBubbleHello {
 
   static const ttl = Duration(seconds: 60);
 
-  static void request({required String firstName, required int news, DateTime? now}) =>
-      pending.value = AvaHelloRequest(firstName: firstName, news: news, at: now ?? DateTime.now());
+  static void request({
+    required String firstName,
+    required int news,
+    DateTime? now,
+    AvaHelloKind kind = AvaHelloKind.full,
+    int since = 0,
+  }) =>
+      pending.value =
+          AvaHelloRequest(firstName: firstName, news: news, at: now ?? DateTime.now(), kind: kind, since: since);
 
   /// Кўрсатиш учун олади (навбатдан чиқаради); эскирган — `null`.
   static AvaHelloRequest? take(DateTime now) {

@@ -75,6 +75,9 @@ const kAvaBalloonShow = Duration(seconds: 6);
 /// Тугмали совуқ очилиш саломи ([avaHelloHasActions]) кўриниш вақти (батч 153 7-банд): савол + 2 тугма.
 const kAvaHelloActionsShow = Duration(seconds: 10);
 
+/// Шу куни қайта очилгандаги қисқа ибора («Яна кўришганимиздан хурсандман! 👋», тугмасиз) — эга 2026-12-23: 3 с.
+const kAvaHelloAgainShow = Duration(seconds: 3);
+
 /// Илова фонда шундан узоқ турса — «илова қайта очилди»: хабарлар қайта ўқилади ва кўрсатилади.
 const kAvaReopenAfter = Duration(minutes: 30);
 
@@ -787,7 +790,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
       g,
       tailOnRight: right,
       tailAtBottom: true,
-      maxWidth: math.min(kAvaGuideBalloonMaxWidth, size.width - 2 * _margin - avatar - 4 - 7),
+      maxWidth: math.min(kAvaBalloonMaxWidth, size.width - 2 * _margin - avatar - 4 - 7),
       maxHeight: math.max(120.0, size.height - bottom - top),
     );
     return Positioned(
@@ -1176,7 +1179,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     final m = b.message;
     if (m != null) debugPrint('[AvaBubble] message shown kind=${m.kind.name}');
     final h = b.hello;
-    if (h != null) debugPrint('[AvaBubble] hello shown key=${avaHelloKey(h.at)} news=${h.news > 0}');
+    if (h != null) debugPrint('[AvaBubble] hello shown key=${avaHelloKey(h.at)} kind=${h.kind.name} news=${h.news > 0}');
     final g = b.guide;
     _emit(g != null
         ? 'guide:${g.logId}'
@@ -1194,8 +1197,13 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
       _balloonTimer = d == null ? null : Timer(d, _hideBalloon);
       return;
     }
-    // Тугмали салом (савол + 2 тугма) — ўқиб, танлашга улгуриш учун узоқроқ.
-    _balloonTimer = Timer(h != null && avaHelloHasActions(h) ? kAvaHelloActionsShow : kAvaBalloonShow, _hideBalloon);
+    // Тугмали салом (савол + 2 тугма) — ўқиб, танлашга улгуриш учун узоқроқ; қисқа «Яна кўришганимиздан…» — 3 с.
+    final show = h == null
+        ? kAvaBalloonShow
+        : (avaHelloHasActions(h)
+            ? kAvaHelloActionsShow
+            : (h.kind == AvaHelloKind.again ? kAvaHelloAgainShow : kAvaBalloonShow));
+    _balloonTimer = Timer(show, _hideBalloon);
   }
 
   /// Саломдаги [Кўриш]: туман янгиликлари (дайжест экрани, янгиликлар бўлимига айлантирилган).
@@ -1212,12 +1220,12 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     }
   }
 
-  /// Саломдаги [Бошқа ёрдам]: робот варағи (салом босилгандагидек).
-  Future<void> _onHelloHelp() async {
+  /// Саломдаги [Кейин] ва [×] (эга 2026-12-23): фақат ёпади ([how] — `later` / `close`, журнал учун).
+  void _onHelloDismiss(String how) {
+    if (_balloon?.hello == null) return;
     _interaction();
+    _emit('hello_$how');
     _hideBalloon(animate: false);
-    _emit('hello_help');
-    await _open();
   }
 
   /// [requeue] — кўрсатилиши узилди (яширилди, фон, айлантириш): хабар навбат бошига қайтади.
@@ -1736,7 +1744,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
                   tailOnRight: right,
                   tailAtBottom: up,
                   maxWidth: math.min(
-                    kAvaGuideBalloonMaxWidth,
+                    kAvaBalloonMaxWidth,
                     (right ? outLeft - 6 : size.width - outLeft - kAvaBubbleSize - 6) - 16 - 7,
                   ),
                   maxHeight: math.max(120.0, maxH),
@@ -1745,52 +1753,68 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
             );
           }
           final hello = b.hello;
-          final ask = hello != null && avaHelloHasActions(hello);
           final rest = _restTop();
-          // Тугмали салом баланд: робот экраннинг пастки ярмида бўлса — гап роботнинг пастки четига тенглашиб юқорига
-          // ўсади (пастки меню ва экран четидан чиқиб кетмайди, катта шрифтда ҳам).
-          final up = ask && rest + kAvaBubbleSize / 2 > size.height / 2;
+          final room = (right ? outLeft - 6 : size.width - outLeft - kAvaBubbleSize - 6) - 16 - 7;
+          if (hello != null) {
+            // Совуқ очилиш саломи — ёруғ балон (эга 2026-12-23): сарлавҳа + 2-қатор (сон урғули) + [Кўриш] [Кейин] ва
+            // [×]; янгилик йўқ — 2-қатор «Бугун нима арзон…», тугмасиз; шу куни қайта — битта қатор.
+            final t = avaHelloText(context.tr, hello);
+            final ask = avaHelloHasActions(hello);
+            // Баланд салом: робот экраннинг пастки ярмида бўлса — гап роботнинг пастки четига тенглашиб юқорига ўсади
+            // (пастки меню ва экран четидан чиқиб кетмайди, катта шрифтда ҳам).
+            final up = hello.kind != AvaHelloKind.again && rest + kAvaBubbleSize / 2 > size.height / 2;
+            return Positioned(
+              key: const ValueKey('ava_bubble_balloon_slot'),
+              top: up ? null : rest + 6,
+              bottom: up ? size.height - (rest + kAvaBubbleSize) : null,
+              left: right ? null : outLeft + kAvaBubbleSize + 6,
+              right: right ? size.width - outLeft + 6 : null,
+              child: FadeTransition(
+                opacity: _fade,
+                child: AvaBubbleBalloon(
+                  text: t.title,
+                  body: t.line2.isEmpty ? null : t.line2,
+                  bodyEmphasis: t.emphasis.isEmpty ? null : t.emphasis,
+                  buttons: ask
+                      ? [
+                          AvaBalloonButton(
+                            key: const ValueKey('ava_hello_view'),
+                            label: context.tr('ava_hello_view'),
+                            primary: true,
+                            onTap: () => unawaited(_onHelloNews()),
+                          ),
+                          AvaBalloonButton(
+                            key: const ValueKey('ava_hello_later'),
+                            label: context.tr('ava_hello_later'),
+                            onTap: () => _onHelloDismiss('later'),
+                          ),
+                        ]
+                      : const [],
+                  onClose: ask ? () => _onHelloDismiss('close') : null,
+                  closeLabel: context.tr('guide_close'),
+                  tailAtBottom: up,
+                  maxLines: 3,
+                  onTap: () => unawaited(_onBalloonTap()),
+                  tailOnRight: right,
+                  maxWidth: math.min(kAvaBalloonMaxWidth, room),
+                ),
+              ),
+            );
+          }
           return Positioned(
             key: const ValueKey('ava_bubble_balloon_slot'),
             // Патрулда гап пайтида робот жойида туради — гап ўша жойда.
-            top: up ? null : rest + 6,
-            bottom: up ? size.height - (rest + kAvaBubbleSize) : null,
+            top: rest + 6,
             left: right ? null : outLeft + kAvaBubbleSize + 6,
             right: right ? size.width - outLeft + 6 : null,
             child: FadeTransition(
               opacity: _fade,
               child: AvaBubbleBalloon(
-                text: b.message?.text(context) ??
-                    (hello != null ? avaHelloText(context.tr, hello).title : context.tr(b.greetingKey!)),
-                // Совуқ очилиш саломи: янгилик бор — савол + [Кўриш] [Бошқа ёрдам] (батч 153 7-банд); йўқ — 2-қатор
-                // «Бугун нима арзон…» (амал ёзуви ўрнида).
-                body: ask ? avaHelloText(context.tr, hello).line2 : null,
-                buttons: ask
-                    ? [
-                        AvaBalloonButton(
-                          key: const ValueKey('ava_hello_view'),
-                          label: context.tr('ava_hello_view'),
-                          primary: true,
-                          onTap: () => unawaited(_onHelloNews()),
-                        ),
-                        AvaBalloonButton(
-                          key: const ValueKey('ava_hello_help'),
-                          label: context.tr('ava_hello_help'),
-                          onTap: () => unawaited(_onHelloHelp()),
-                        ),
-                      ]
-                    : const [],
-                tailAtBottom: up,
-                action: b.message != null
-                    ? context.tr('ava_msg_view')
-                    : (hello != null && !ask ? avaHelloText(context.tr, hello).line2 : null),
-                maxLines: hello != null ? 3 : 2,
+                text: b.message?.text(context) ?? context.tr(b.greetingKey!),
+                action: b.message != null ? context.tr('ava_msg_view') : null,
                 onTap: () => unawaited(_onBalloonTap()),
                 tailOnRight: right,
-                maxWidth: math.min(
-                  kAvaBalloonMaxWidth,
-                  (right ? outLeft - 6 : size.width - outLeft - kAvaBubbleSize - 6) - 16 - 7,
-                ),
+                maxWidth: math.min(kAvaBalloonMaxWidth, room),
               ),
             ),
           );

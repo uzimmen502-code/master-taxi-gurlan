@@ -148,15 +148,24 @@ void main() {
       final namedReq = AvaHelloRequest(firstName: 'Дилноза', news: 5, at: tash(23, 30));
       final named = avaHelloText(tr, namedReq);
       expect(named.title, 'Хайрли тун, Дилноза! Уйқунгиз келмаяптими? 🙂');
-      // Батч 153 7-банд (эга 2026-12-20): «охирги очилишдан бери» ҳисоблаб бўлмайди (кэшда кунлик йиғинди) —
-      // «Бугун туманингизда {N} та янгилик» варианти + савол; тугмалар фақат N > 0.
-      expect(named.line2, 'Бугун туманингизда 5 та янгилик бор. Кўрасизми ёки бошқа ёрдам керакми?');
+      // Эга 2026-12-23: «Туманингизда {N} та янгилик бор. Кўрасизми?» — сон урғули; тугмалар фақат N > 0.
+      expect(named.line2, 'Туманингизда 5 та янгилик бор. Кўрасизми?');
+      expect(named.emphasis, '5');
       expect(avaHelloHasActions(namedReq), isTrue);
       final guestReq = AvaHelloRequest(firstName: ' ', news: 0, at: tash(8, 0));
       final guest = avaHelloText(tr, guestReq);
       expect(guest.title, 'Хайрли тонг!');
       expect(guest.line2, 'Бугун нима арзонлигини кўрасизми?', reason: 'N = 0 — савол матни чиқмайди');
+      expect(guest.emphasis, isEmpty);
       expect(avaHelloHasActions(guestReq), isFalse);
+      // Шу куни қайта очилиш (эга 2026-12-23): битта қатор; «Сиз йўқлигингизда» — тугмали, қисқа ибора — тугмасиз.
+      final since = AvaHelloRequest(firstName: 'Ali', news: 7, at: tash(12, 0), kind: AvaHelloKind.since, since: 2);
+      expect(avaHelloText(tr, since).title, 'Сиз йўқлигингизда 2 та янгилик бор');
+      expect(avaHelloText(tr, since).line2, isEmpty);
+      expect(avaHelloHasActions(since), isTrue);
+      final again = AvaHelloRequest(firstName: 'Ali', news: 7, at: tash(12, 0), kind: AvaHelloKind.again);
+      expect(avaHelloText(tr, again).title, 'Яна кўришганимиздан хурсандман! 👋');
+      expect(avaHelloHasActions(again), isFalse);
       expect(avaHelloText(tr, AvaHelloRequest(firstName: 'Ali', news: 0, at: tash(12, 0))).title, 'Хайрли кун, Ali!');
       expect(avaHelloText(tr, AvaHelloRequest(firstName: '', news: 1, at: tash(19, 0))).title, 'Хайрли кеч!');
       for (final l in ['uz_Cyrl', 'uz_Latn', 'ru']) {
@@ -168,9 +177,64 @@ void main() {
         }
         expect(m['ava_hello_news_q'], contains('{n}'), reason: l);
         expect(m['ava_hello_view']?.trim(), isNotEmpty, reason: l);
-        expect(m['ava_hello_help']?.trim(), isNotEmpty, reason: l);
+        expect(m['ava_hello_later']?.trim(), isNotEmpty, reason: l);
+        expect(m['ava_hello_since'], contains('{n}'), reason: l);
+        expect(m['ava_hello_again']?.trim(), isNotEmpty, reason: l);
         expect(m['ava_hello_cheap']?.trim(), isNotEmpty, reason: l);
+        expect(m.containsKey('ava_hello_help'), isFalse, reason: '$l: «Бошқа ёрдам» саломдан олинди');
       }
+    });
+
+    // Эга 2026-12-23: шу куни қайта очилганда тўлиқ салом такрорланмайди (Тошкент санаси, қурилмадаги ёзув).
+    group('avaHelloPlan', () {
+      test('кунинг биринчи очилиши (ёзув йўқ) — тўлиқ салом', () {
+        final p = avaHelloPlan(today: '2026-12-23', newsNow: 5);
+        expect(p.kind, AvaHelloKind.full);
+        expect(p.since, 0);
+      });
+      test('шу кун, янги янгилик йўқ (тенг ёки камайган) — қисқа ибора', () {
+        expect(avaHelloPlan(today: '2026-12-23', newsNow: 5, lastDay: '2026-12-23', lastSeenNews: 5).kind,
+            AvaHelloKind.again);
+        expect(avaHelloPlan(today: '2026-12-23', newsNow: 3, lastDay: '2026-12-23', lastSeenNews: 5).kind,
+            AvaHelloKind.again);
+        expect(avaHelloPlan(today: '2026-12-23', newsNow: 0, lastDay: '2026-12-23', lastSeenNews: 0).kind,
+            AvaHelloKind.again);
+      });
+      test('шу кун, янги янгилик бор — «Сиз йўқлигингизда {фарқ}»', () {
+        final p = avaHelloPlan(today: '2026-12-23', newsNow: 7, lastDay: '2026-12-23', lastSeenNews: 5);
+        expect(p.kind, AvaHelloKind.since);
+        expect(p.since, 2);
+        expect(avaHelloPlan(today: '2026-12-23', newsNow: 1, lastDay: '2026-12-23', lastSeenNews: 0).since, 1);
+      });
+      test('кун алмашди — яна тўлиқ салом', () {
+        final p = avaHelloPlan(today: '2026-12-24', newsNow: 9, lastDay: '2026-12-23', lastSeenNews: 2);
+        expect(p.kind, AvaHelloKind.full);
+      });
+      test('бузуқ ёзув: кун бузуқ — тўлиқ; кун шу, сон бузуқ/йўқ — қисқа ибора (сон ўйлаб топилмайди)', () {
+        expect(avaHelloPlan(today: '2026-12-23', newsNow: 4, lastDay: 20261223, lastSeenNews: 1).kind, AvaHelloKind.full);
+        expect(avaHelloPlan(today: '2026-12-23', newsNow: 4, lastDay: 'x', lastSeenNews: 1).kind, AvaHelloKind.full);
+        expect(avaHelloPlan(today: '2026-12-23', newsNow: 4, lastDay: '2026-12-23').kind, AvaHelloKind.again);
+        expect(avaHelloPlan(today: '2026-12-23', newsNow: 4, lastDay: '2026-12-23', lastSeenNews: '2').kind,
+            AvaHelloKind.again);
+        expect(avaHelloPlan(today: '2026-12-23', newsNow: 4, lastDay: '2026-12-23', lastSeenNews: -3).kind,
+            AvaHelloKind.again);
+      });
+      test('AvaHelloStore: биринчи — тўлиқ, қайта — қисқа, қўшилса — фарқ; эртасига — тўлиқ; бузуқ prefs — тўлиқ', () async {
+        SharedPreferences.setMockInitialValues({});
+        const s = AvaHelloStore();
+        // Тошкент 2026-12-23 10:00 = 05:00 UTC; 23:30 Тошкент = 18:30 UTC (ўша сана).
+        final d1 = DateTime.utc(2026, 12, 23, 5);
+        expect((await s.planAndRecord(newsNow: 3, now: d1)).kind, AvaHelloKind.full);
+        expect((await s.planAndRecord(newsNow: 3, now: d1.add(const Duration(hours: 1)))).kind, AvaHelloKind.again);
+        final p = await s.planAndRecord(newsNow: 6, now: DateTime.utc(2026, 12, 23, 18, 30));
+        expect((p.kind, p.since), (AvaHelloKind.since, 3));
+        expect((await s.planAndRecord(newsNow: 6, now: DateTime.utc(2026, 12, 23, 18, 40))).kind, AvaHelloKind.again);
+        // 19:05 UTC = Тошкент 00:05 эртаси кун.
+        expect((await s.planAndRecord(newsNow: 6, now: DateTime.utc(2026, 12, 23, 19, 5))).kind, AvaHelloKind.full);
+        SharedPreferences.setMockInitialValues({AvaHelloStore.kPrefDay: 7, AvaHelloStore.kPrefNews: 'bad'});
+        expect((await s.planAndRecord(newsNow: 2, now: d1)).kind, AvaHelloKind.full);
+        expect((await s.planAndRecord(newsNow: 2, now: d1)).kind, AvaHelloKind.again, reason: 'ёзув тикланди');
+      });
     });
     test('сўров бир марта олинади; эскирган (> 60 с) — ташланади', () {
       AvaBubbleHello.resetForTest();

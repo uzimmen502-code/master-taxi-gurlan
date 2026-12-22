@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:ava_gurlan/core/service_config_holder.dart';
 import 'package:ava_gurlan/features/assistant/assistant_entry.dart';
+import 'package:ava_gurlan/features/assistant/floating/ava_bubble_balloon.dart';
 import 'package:ava_gurlan/features/assistant/floating/ava_bubble_controller.dart';
 import 'package:ava_gurlan/features/assistant/floating/ava_bubble_messages.dart';
 import 'package:ava_gurlan/features/assistant/floating/ava_bubble_overlay.dart';
@@ -765,15 +766,18 @@ void main() {
     setUp(AvaBubbleHello.resetForTest);
     tearDown(AvaBubbleHello.resetForTest);
 
-    testWidgets('янгилик йўқ — дарҳол, ~6 с, 2-қатор амал ўрнида, тугмасиз; босилса — робот варағи', (tester) async {
+    testWidgets('янгилик йўқ — дарҳол, ~6 с, 2-қатор (ёруғ балон), тугмасиз; босилса — робот варағи', (tester) async {
       await _pumpApp(tester);
       AvaBubbleHello.request(firstName: 'Ali', news: 0, now: DateTime.now());
       await tester.pump();
       expect(_events.where((e) => e.startsWith('hello:')), hasLength(1));
       expect(_balloonF, findsOneWidget);
-      expect(find.byKey(const ValueKey('ava_bubble_balloon_action')), findsOneWidget, reason: '2-қатор');
+      // Эга 2026-12-23: ёруғ балонда 2-қатор — оддий матн (амал ёзуви эмас).
+      expect(find.byKey(const ValueKey('ava_bubble_balloon_body')), findsOneWidget, reason: '2-қатор');
+      expect(find.text('ava_hello_cheap'), findsOneWidget);
       expect(find.byKey(const ValueKey('ava_hello_view')), findsNothing, reason: 'N = 0 — тугмалар йўқ');
-      expect(find.byKey(const ValueKey('ava_bubble_balloon_body')), findsNothing);
+      expect(find.byKey(const ValueKey('ava_bubble_balloon_action')), findsNothing);
+      expect(find.byKey(const ValueKey('ava_bubble_balloon_close')), findsNothing);
       expect(AvaBubbleHello.pending.value, isNull, reason: 'бир марта');
       await _advance(tester, _s(5.8));
       expect(_balloonF, findsOneWidget);
@@ -786,16 +790,20 @@ void main() {
       expect(_opened, [AvaBubbleModules.home]);
     });
 
-    // Батч 153 7-банд (эга 2026-12-20): «Бугун туманингизда {N} та янгилик бор. Кўрасизми ёки бошқа ёрдам керакми?»
-    // [Кўриш] [Бошқа ёрдам]; ўқиб улгуриш учун ~10 с.
-    testWidgets('янгилик бор — савол + [Кўриш] (туман янгиликлари) ва [Бошқа ёрдам] (робот варағи), ~10 с', (tester) async {
+    // Эга 2026-12-23: «Туманингизда {N} та янгилик бор. Кўрасизми?» [Кўриш] [Кейин] + [×]; ўқиб улгуриш учун ~10 с.
+    testWidgets('янгилик бор — савол + [Кўриш] (туман янгиликлари), [Кейин] ва [×] (ёпади), ~10 с', (tester) async {
       await _pumpApp(tester);
       AvaBubbleHello.request(firstName: 'Ali', news: 3, now: DateTime.now());
       await tester.pump();
       expect(find.byKey(const ValueKey('ava_bubble_balloon_body')), findsOneWidget);
       expect(find.byKey(const ValueKey('ava_bubble_balloon_action')), findsNothing, reason: 'савол — матн, амал ёзуви эмас');
       expect(find.byKey(const ValueKey('ava_hello_view')), findsOneWidget);
-      expect(find.byKey(const ValueKey('ava_hello_help')), findsOneWidget);
+      expect(find.byKey(const ValueKey('ava_hello_later')), findsOneWidget);
+      expect(find.text('ava_hello_later'), findsOneWidget);
+      expect(find.byKey(const ValueKey('ava_hello_help')), findsNothing, reason: '«Бошқа ёрдам» олинди');
+      expect(find.byKey(const ValueKey('ava_bubble_balloon_close')), findsOneWidget);
+      // Балон эни 262 дан ошмайди (+ дум).
+      expect(tester.getSize(_balloonF).width, lessThanOrEqualTo(kAvaBalloonMaxWidth + 8.5));
       await _advance(tester, _s(9.5));
       expect(_balloonF, findsOneWidget, reason: '6 с да йўқолмайди');
       await _until(tester, () => _balloonF.evaluate().isEmpty, max: _s(1.5));
@@ -807,28 +815,149 @@ void main() {
       expect(_newsOpened, ['news']);
       expect(_opened, isEmpty);
       expect(_balloonF, findsNothing);
-      // [Бошқа ёрдам] → робот варағи.
+      // [Кейин] → фақат ёпади (варақ ҳам, янгиликлар ҳам очилмайди).
       AvaBubbleHello.request(firstName: 'Ali', news: 3, now: DateTime.now());
-      await _until(tester, () => find.byKey(const ValueKey('ava_hello_help')).evaluate().isNotEmpty, max: _s(12));
-      await tester.tap(find.byKey(const ValueKey('ava_hello_help')));
+      await _until(tester, () => find.byKey(const ValueKey('ava_hello_later')).evaluate().isNotEmpty, max: _s(12));
+      await tester.tap(find.byKey(const ValueKey('ava_hello_later')));
       await tester.pump();
-      expect(_opened, [AvaBubbleModules.home]);
+      expect(_balloonF, findsNothing);
+      expect(_events, contains('hello_later'));
+      // [×] → фақат ёпади.
+      AvaBubbleHello.request(firstName: 'Ali', news: 3, now: DateTime.now());
+      await _until(tester, () => find.byKey(const ValueKey('ava_bubble_balloon_close')).evaluate().isNotEmpty,
+          max: _s(12));
+      await tester.tap(find.byKey(const ValueKey('ava_bubble_balloon_close')));
+      await tester.pump();
+      expect(_balloonF, findsNothing);
+      expect(_events, contains('hello_close'));
+      expect(_opened, isEmpty);
       expect(_newsOpened, ['news']);
     });
 
-    testWidgets('тугмали салом катта шрифтда (1,3×) ва робот пастда — экрандан чиқмайди, тугмалар кўринади', (tester) async {
-      SharedPreferences.setMockInitialValues({AvaBubbleController.kPrefSide: 'r', AvaBubbleController.kPrefDy: 1.0});
-      AvaBubbleController.instance.debugReset();
-      await _pumpApp(tester, textScale: 1.3);
+    // Эга 2026-12-23: шу куни қайта очилганда — тўлиқ салом эмас.
+    testWidgets('«Сиз йўқлигингизда» — [Кўриш] [Кейин], ~10 с; қисқа ибора — тугмасиз, ~3 с', (tester) async {
+      await _pumpApp(tester);
+      AvaBubbleHello.request(firstName: 'Ali', news: 5, since: 2, kind: AvaHelloKind.since, now: DateTime.now());
       await tester.pump();
-      AvaBubbleHello.request(firstName: 'Дилноза', news: 12, now: DateTime.now());
-      await tester.pump();
-      final card = tester.getRect(_balloonF);
-      final screen = tester.getRect(find.byType(MaterialApp));
-      expect(card.bottom, lessThanOrEqualTo(screen.bottom));
-      expect(card.top, greaterThanOrEqualTo(screen.top));
-      expect(tester.getRect(find.byKey(const ValueKey('ava_hello_help'))).bottom, lessThanOrEqualTo(screen.bottom));
+      expect(find.text('ava_hello_since'), findsOneWidget);
+      expect(find.byKey(const ValueKey('ava_hello_view')), findsOneWidget);
+      expect(find.byKey(const ValueKey('ava_hello_later')), findsOneWidget);
+      await _advance(tester, _s(9.5));
+      expect(_balloonF, findsOneWidget);
+      await _until(tester, () => _balloonF.evaluate().isEmpty, max: _s(1.5));
+      AvaBubbleHello.request(firstName: 'Ali', news: 5, kind: AvaHelloKind.again, now: DateTime.now());
+      await _until(tester, () => find.text('ava_hello_again').evaluate().isNotEmpty, max: _s(12));
+      expect(find.byKey(const ValueKey('ava_hello_view')), findsNothing);
+      expect(find.byKey(const ValueKey('ava_bubble_balloon_body')), findsNothing);
+      await _advance(tester, _s(2.7));
+      expect(_balloonF, findsOneWidget);
+      await _until(tester, () => _balloonF.evaluate().isEmpty, max: _s(1));
+    });
+
+    for (final scale in [1.3, 2.0]) {
+      testWidgets('тугмали салом катта шрифтда ($scale×) ва робот пастда — экрандан чиқмайди, тугмалар кўринади',
+          (tester) async {
+        SharedPreferences.setMockInitialValues({AvaBubbleController.kPrefSide: 'r', AvaBubbleController.kPrefDy: 1.0});
+        AvaBubbleController.instance.debugReset();
+        await _pumpApp(tester, textScale: scale);
+        await tester.pump();
+        AvaBubbleHello.request(firstName: 'Дилноза', news: 12, now: DateTime.now());
+        await tester.pump();
+        final card = tester.getRect(_balloonF);
+        final screen = tester.getRect(find.byType(MaterialApp));
+        expect(card.bottom, lessThanOrEqualTo(screen.bottom));
+        expect(card.top, greaterThanOrEqualTo(screen.top));
+        expect(tester.getRect(find.byKey(const ValueKey('ava_hello_later'))).bottom, lessThanOrEqualTo(screen.bottom));
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    // Ҳақиқий матн (uz_Cyrl), тор жой ва 2,0× шрифт — ёруғ балон тошмайди (эга 2026-12-23).
+    for (final scale in [1.0, 1.3, 2.0]) {
+      testWidgets('ёруғ салом балони ҳақиқий матн билан $scale× — тошмайди, [Кўриш] [Кейин] [×] бор', (tester) async {
+        tester.view.physicalSize = const Size(360 * 2, 800 * 2);
+        tester.view.devicePixelRatio = 2;
+        addTearDown(tester.view.reset);
+        var later = 0;
+        var closed = 0;
+        await tester.pumpWidget(MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(size: const Size(360, 800), textScaler: TextScaler.linear(scale)),
+            child: Stack(children: [
+              Positioned(
+                right: 70,
+                bottom: 100,
+                child: AvaBubbleBalloon(
+                  text: 'Хайрли тун, Дилноза! Уйқунгиз келмаяптими? 🙂',
+                  body: 'Туманингизда 12 та янгилик бор. Кўрасизми?',
+                  bodyEmphasis: '12',
+                  buttons: [
+                    AvaBalloonButton(key: const ValueKey('v'), label: 'Кўриш', primary: true, onTap: () {}),
+                    AvaBalloonButton(key: const ValueKey('l'), label: 'Кейин', onTap: () => later++),
+                  ],
+                  onClose: () => closed++,
+                  tailOnRight: true,
+                  tailAtBottom: true,
+                  maxLines: 3,
+                  onTap: () {},
+                  maxWidth: 262,
+                ),
+              ),
+            ]),
+          ),
+        ));
+        expect(tester.takeException(), isNull, reason: 'RenderFlex overflow йўқ');
+        expect(find.text('Кўриш'), findsOneWidget);
+        expect(find.text('Кейин'), findsOneWidget);
+        expect(tester.getSize(_balloonF).width, lessThanOrEqualTo(262 + 8.5));
+        expect(tester.getRect(_balloonF).top, greaterThanOrEqualTo(0));
+        if (scale == 1.0) {
+          // Оддий шрифтда тугмалар бир қаторда.
+          expect((tester.getRect(find.byKey(const ValueKey('v'))).top - tester.getRect(find.byKey(const ValueKey('l'))).top)
+              .abs(), lessThan(4));
+        }
+        await tester.tap(find.byKey(const ValueKey('l')));
+        await tester.tap(find.byKey(const ValueKey('ava_bubble_balloon_close')));
+        expect((later, closed), (1, 1));
+      });
+    }
+
+    // Йўриқнома балони ҳам шу ёруғ кўринишда (эга 2026-12-23): узун матн 2,0× — карточка ичида айланади, тошмайди.
+    testWidgets('ёруғ йўриқнома балони: узун матн, 3 тугма, 2,0× — тошмайди, баландлик чекланган, × жойида',
+        (tester) async {
+      tester.view.physicalSize = const Size(360 * 2, 640 * 2);
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(size: Size(360, 640), textScaler: TextScaler.linear(2.0)),
+          child: Stack(children: [
+            Positioned(
+              left: 70,
+              top: 80,
+              child: AvaBubbleBalloon(
+                text: '① Қидирув',
+                body: List.filled(12, 'Бу ерда керакли эълонни номи ёки тури бўйича топасиз.').join(' '),
+                buttons: [
+                  AvaBalloonButton(key: const ValueKey('g1'), label: 'Кейинги', primary: true, onTap: () {}),
+                  AvaBalloonButton(key: const ValueKey('g2'), label: 'Кўрсат', onTap: () {}),
+                  AvaBalloonButton(key: const ValueKey('g3'), label: 'Тушунарли', onTap: () {}),
+                ],
+                onClose: () {},
+                tailOnRight: false,
+                maxLines: 20,
+                maxHeight: 300,
+                onTap: () {},
+                maxWidth: 262,
+              ),
+            ),
+          ]),
+        ),
+      ));
       expect(tester.takeException(), isNull);
+      expect(tester.getSize(_balloonF).height, lessThanOrEqualTo(300 + 0.5));
+      expect(find.byKey(const ValueKey('ava_bubble_balloon_scroll')), findsOneWidget);
+      expect(find.byKey(const ValueKey('ava_bubble_balloon_close')).hitTestable(), findsOneWidget);
     });
 
     testWidgets('хабар кўриниб турганда — кутади, кейинги бўш пайтда (хабардан олдин навбатда)', (tester) async {

@@ -273,9 +273,6 @@ const kAvaGuideIntroMaxOffers = 3;
 const kAvaGuideTipsPerDay = 2;
 const kAvaGuideCartFilledMin = 3;
 
-/// Йўриқнома балони эни (узун матн; роботли салом балонидан кенгроқ, экранга сиғади).
-const kAvaGuideBalloonMaxWidth = 300.0;
-
 /// Кўриниш вақти: таклиф — 15 с, маслаҳат — 12 с (ўқиб, танлашга улгуриш учун); қадам — тугма босилгунча.
 Duration? avaGuideShowFor(AvaGuideKind kind) => switch (kind) {
       AvaGuideKind.offer => const Duration(seconds: 15),

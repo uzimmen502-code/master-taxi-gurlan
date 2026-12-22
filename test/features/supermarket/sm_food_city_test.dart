@@ -22,6 +22,7 @@ import 'package:ava_gurlan/features/supermarket/screens/sm_food_city_screen.dart
 import 'package:ava_gurlan/features/supermarket/screens/sm_order_history_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/supermarket_home_screen.dart';
 import 'package:ava_gurlan/features/supermarket/supermarket_controller.dart';
+import 'package:ava_gurlan/features/supermarket/widgets/sm_bazaar_widgets.dart';
 import 'package:ava_gurlan/features/supermarket/widgets/sm_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -174,14 +175,15 @@ void main() {
       await t.tap(_k('home_lite_card_foodcity'));
       await t.pumpAndSettle();
       expect(find.byType(SmFoodCityScreen), findsOneWidget);
-      expect(find.byType(SmDepartmentScreen), findsOneWidget);
+      // Эга 2026-12-22: сукут — «Бозор» режими (категориялар вертикал, гуруҳлар каруселда).
+      expect(find.byType(SmBazaarView), findsOneWidget);
       expect(find.byType(SupermarketHomeScreen), findsNothing, reason: 'Супермаркет бош саҳифаси ўтказиб юборилади');
       expect(textOf(t, 'sm_dept_screen_title'), 'FOOD City');
-      // Озиқ-овқат категориялари — мавжуд йўналиш экрани.
-      expect(_k('sm_dept_cat_vegetables'), findsOneWidget);
-      expect(_k('sm_dept_cat_dairy'), findsOneWidget);
+      // Озиқ-овқат категориялари — бозор бўлимлари.
+      expect(_k('sm_bz_section_vegetables'), findsOneWidget);
+      expect(_k('sm_bz_section_dairy'), findsOneWidget);
       // Илдиз маршрут — Супермаркетники («Асосий» таби ва буюртмадан кейин шу экранга қайтади).
-      expect(ModalRoute.of(t.element(find.byType(SmDepartmentScreen)))!.settings.name, kSmHomeRouteName);
+      expect(ModalRoute.of(t.element(find.byType(SmBazaarView)))!.settings.name, kSmHomeRouteName);
       expect(find.text('Ҳафталик саватчам'), findsOneWidget);
       expect(find.text('Қайта харид'), findsOneWidget);
       expect(_k('foodcity_birthday_banner'), findsNothing);
@@ -206,7 +208,7 @@ void main() {
       await t.pumpWidget(screen(c));
       await t.pumpAndSettle();
       // Чиплар тепада: категориялардан олдин.
-      expect(t.getTopLeft(_k('foodcity_chips')).dy, lessThan(t.getTopLeft(_k('sm_dept_cat_vegetables')).dy));
+      expect(t.getTopLeft(_k('foodcity_chips')).dy, lessThan(t.getTopLeft(_k('sm_bz_section_vegetables')).dy));
 
       await t.tap(_k('foodcity_chip_weekly'));
       await t.pumpAndSettle();
@@ -235,7 +237,7 @@ void main() {
       await tall(t);
       await t.pumpWidget(screen(_controller(), birthday: true));
       await t.pumpAndSettle();
-      expect(find.byType(SmDepartmentScreen), findsOneWidget);
+      expect(find.byType(SmBazaarView), findsOneWidget);
       expect(textOf(t, 'sm_dept_screen_title'), 'Туғилган кун саватчаси');
       expect(find.text('FOOD City'), findsNothing);
       expect(_k('foodcity_chip_weekly'), findsOneWidget);
@@ -249,7 +251,7 @@ void main() {
       await t.pumpWidget(screen(c, birthday: true));
       await t.pumpAndSettle();
       expect(find.text('🎂 Туғилган кун саватчасини йиғинг ›'), findsOneWidget);
-      expect(t.getTopLeft(_k('foodcity_birthday_banner')).dy, lessThan(t.getTopLeft(_k('sm_dept_cat_vegetables')).dy));
+      expect(t.getTopLeft(_k('foodcity_birthday_banner')).dy, lessThan(t.getTopLeft(_k('sm_bz_section_vegetables')).dy));
       await t.tap(_k('foodcity_birthday_banner'));
       await t.pumpAndSettle();
       final basket = t.widget<SmBasketScreen>(find.byType(SmBasketScreen));
@@ -269,7 +271,7 @@ void main() {
         ..loading = false
         ..setCatalogForTest(smTaxonomyFixture, smOffersFixture(), access: smAccessFixture);
       await t.pumpAndSettle();
-      expect(find.byType(SmDepartmentScreen), findsOneWidget);
+      expect(find.byType(SmBazaarView), findsOneWidget);
       expect(_k('foodcity_loading'), findsNothing);
     });
 

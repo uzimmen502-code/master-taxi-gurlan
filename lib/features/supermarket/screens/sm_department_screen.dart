@@ -19,7 +19,11 @@ class SmDepartmentScreen extends StatelessWidget {
     required this.department,
     this.title,
     this.header = const [],
+    this.actions = const [],
   });
+
+  /// Сарлавҳадаги қўшимча тугмалар (FOOD City «Бозор | Каталог», эга 2026-12-22) — саватча иконкасидан олдин.
+  final List<Widget> actions;
 
   final SupermarketController controller;
   final SmDepartment department;
@@ -39,7 +43,7 @@ class SmDepartmentScreen extends StatelessWidget {
       backgroundColor: t.bg,
       appBar: AppBar(
         title: Text(title ?? smDepartmentName(context, department, lang), key: const ValueKey('sm_dept_screen_title')),
-        actions: [SmCartAction(controller: c, onTap: () => smOpenCart(context, c))],
+        actions: [...actions, SmCartAction(controller: c, onTap: () => smOpenCart(context, c))],
       ),
       bottomNavigationBar: SmBottomBar(controller: c, onCart: () => smOpenCart(context, c)),
       body: ListenableBuilder(

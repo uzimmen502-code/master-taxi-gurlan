@@ -134,6 +134,18 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
 
   // Тўлов — фақат ҳамёндан, буюртма жойланганда (эга 2026-12-22: «Олиб келганда тўлаш» олиб ташланди).
 
+  /// Расмийлаштириш 2 босишда (эга 2026-12-22): сақланган охирги манзил (сервер `users.smAddresses`, биринчиси — охирги
+  /// ишлатилгани) тўлиқ бўлса — манзил ихчам қатор + «Ўзгартириш»; вақт — «имкон қадар тез» (оралиқ йўқ, эга 2026-11-28);
+  /// тасдиқ тугмасида жами. Байрам/совғада — йўқ (олувчи манзили, сана).
+  bool _summary = false;
+
+  bool get _addressReady =>
+      !_holiday &&
+      _savedIndex >= 0 &&
+      _c.deliveryArea.districtId.isNotEmpty &&
+      (_pin != null || !kSmPinRequired) &&
+      phoneDigits(_phone.text).length >= 9;
+
   SmGift get _gift => SmGift(recipientName: _giftName.text, recipientPhone: _giftPhone.text, message: _giftMsg.text);
 
   int get _maxDays => _c.access.maxAheadDays > 0 ? _c.access.maxAheadDays : kSmDeliveryMaxDays;
@@ -204,6 +216,8 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
     if (_holiday) return;
     if (r.saved.isNotEmpty) {
       await _applySaved(0);
+      // 2 босиш (эга 2026-12-22): охирги манзил тўлиқ бўлса — ихчам хулоса, «Ўзгартириш» — тўлиқ форма.
+      if (mounted && _addressReady) setState(() => _summary = true);
     } else if (r.profile != null && _mahalla.text.isEmpty && _street.text.isEmpty) {
       _fillFields(SmSavedAddress.fromProfile(r.profile!, area: _c.deliveryArea));
     }
@@ -530,6 +544,23 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
             ]),
             const SizedBox(height: 12),
           ],
+          if (_summary && _savedIndex >= 0 && _savedIndex < _saved.length)
+            _Section(title: context.tr('sm_address'), children: [
+              ListTile(
+                key: const ValueKey('sm_co_summary_address'),
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.place_outlined, color: c.brandText),
+                title: Text(_saved[_savedIndex].title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16)),
+                subtitle: Text(_c.deliveryArea.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                trailing: TextButton(
+                  key: const ValueKey('sm_co_change_address'),
+                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                  onPressed: () => setState(() => _summary = false),
+                  child: Text(context.tr('sm_co_change')),
+                ),
+              ),
+            ])
+          else
           _Section(title: context.tr(_holiday && _asGift ? 'sm_gift_address' : 'sm_address'), children: [
             // Сақланган манзиллар (эга 2026-12-03, 5 тагача): чип — шу манзил, «＋ Янги манзил» — бўш форма.
             if (_saved.isNotEmpty && !(_holiday && _asGift)) ...[
@@ -698,7 +729,12 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
             onPressed: _submitting || !_baseOk || _shortfall > 0 ? null : _submit,
             child: _submitting
                 ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
-                : Text(context.tr('sm_confirm'), style: const TextStyle(fontSize: 16)),
+                : Text(
+                    _summary
+                        ? context.tr('sm_co_place_total').replaceAll('{amount}', formatMoney(t.holdEstimate - _bonusEstimate))
+                        : context.tr('sm_confirm'),
+                    key: const ValueKey('sm_confirm_label'),
+                    style: const TextStyle(fontSize: 16)),
           ),
         ],
       ),

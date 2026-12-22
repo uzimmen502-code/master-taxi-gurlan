@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
@@ -7,15 +9,20 @@ import '../../assistant/floating/ava_bubble_controller.dart';
 import '../../tv_market/models/tv_clip.dart' show TvClip;
 import '../../tv_market/screens/product_clip_player_screen.dart' show openProductClip;
 import '../../tv_market/widgets/product_video_badge.dart';
+import '../data/sm_lists_repository.dart' show SmOrdersLoader, loadSupermarketOrdersCached;
+import '../domain/sm_bazaar.dart';
+import '../domain/sm_list.dart' show smOrderLineRefs;
 import '../domain/sm_offer.dart';
 import '../domain/sm_qty.dart';
 import '../domain/sm_showcase.dart';
 import '../domain/sm_taxonomy.dart';
 import '../supermarket_controller.dart';
+import '../widgets/sm_bazaar_widgets.dart';
 import '../widgets/sm_farmer_offer_card.dart';
 import '../widgets/sm_showcase_widgets.dart';
 import '../widgets/sm_widgets.dart';
 import 'sm_group_compare_screen.dart';
+import 'sm_offer_compare_screen.dart';
 import 'sm_offer_detail_screen.dart';
 import 'supermarket_home_screen.dart';
 
@@ -28,11 +35,20 @@ class SmGroupScreen extends StatefulWidget {
     required this.controller,
     required this.group,
     this.replaceProductId,
+    this.bazaar = false,
+    this.ordersLoader,
   });
 
   final SupermarketController controller;
   final SmGroup group;
   final String? replaceProductId;
+
+  /// FOOD City «Виртуал бозор»дан очилган (эга 2026-12-22): 2 устун, фақат бор таклифлар, 4 саралаш, белгилар,
+  /// «Солиштириш» ва «Кейинги». Бошқа йўллар (Супермаркет ичидан) — ўзгармаган витрина.
+  final bool bazaar;
+
+  /// Тест учун («Аввал олгансиз»); бўлмаса — [loadSupermarketOrdersCached] (сессияда бир марта).
+  final SmOrdersLoader? ordersLoader;
 
   @override
   State<SmGroupScreen> createState() => _SmGroupScreenState();
@@ -46,6 +62,7 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
     super.initState();
     final rp = widget.replaceProductId;
     if (rp != null) _variety = widget.controller.offers[rp]?.varietyId;
+    if (widget.bazaar && rp == null) unawaited(_loadBought());
   }
 
   // AI пуфакча: Супермаркет саволлари + шу гуруҳ учун «Вилоятларда нарх» (эга 2026-12-13); пуфакчадан бошқа гуруҳ —
@@ -80,6 +97,7 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
     final farmerMode =
         fd.enabled && fd.isFarmerGroup(widget.group.id) && widget.replaceProductId == null && c.hasFarmerOffers(widget.group.id);
     if (farmerMode) return _farmerScaffold(context, lang);
+    if (widget.bazaar && widget.replaceProductId == null) return _bazaarScaffold(context, lang);
     if (widget.replaceProductId == null) return _showcaseScaffold(context, lang);
     return Scaffold(
       backgroundColor: context.ava.bg,
@@ -422,6 +440,182 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
                   const SizedBox(height: 10),
                 ],
               ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  // ── «Виртуал бозор» таклифлари (эга 2026-12-22) ──
+  SmBazaarSort _bzSort = SmBazaarSort.cheap;
+  final Map<String, int> _bzQty = {};
+  final List<String> _bzCompare = [];
+  Set<String> _bought = const {};
+
+  /// «Аввал олгансиз» — ўз буюртмаларидан (сессия кеши, ≤ 50 ҳужжат; янги ўқиш фақат биринчи марта). Хато — белгисиз.
+  Future<void> _loadBought() async {
+    try {
+      final list = await (widget.ordersLoader ?? loadSupermarketOrdersCached)();
+      if (!mounted) return;
+      setState(() => _bought = smBoughtBeforeIds([
+            for (final o in list) (at: o.createdAt, status: o.status, lines: smOrderLineRefs(o.items.map((i) => i.raw))),
+          ]));
+    } catch (e) {
+      debugPrint('[Supermarket] SM_BOUGHT_BEFORE_FAILED: $e');
+    }
+  }
+
+  int _bzQtyOf(SmOffer o) => _bzQty[o.id] ?? smQuickAddQty(o) ?? o.minOrderMilli;
+
+  List<SmOffer> _bzCompareOffers() => [
+        for (final id in _bzCompare)
+          if (widget.controller.offers[id] case final o? when o.available) o,
+      ];
+
+  void _bzToggleCompare(String id, bool on) => setState(() {
+        _bzCompare.remove(id);
+        if (on) _bzCompare.add(id);
+      });
+
+  /// «Кейинги» — шу экран ўрнига (орқага — бозорнинг ўша жойи).
+  void _openNext(SmGroup next) => Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
+      builder: (_) => SmGroupScreen(controller: widget.controller, group: next, bazaar: true, ordersLoader: widget.ordersLoader)));
+
+  void _openCompare(List<SmOffer> offers) => Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => SmOfferCompareScreen(
+            controller: widget.controller,
+            group: widget.group,
+            offers: offers,
+            qtyMilli: {for (final o in offers) o.id: _bzQtyOf(o)},
+          )));
+
+  /// Бозор таклифлари: 2 устун, ФАҚАТ бор таклифлар, саралаш чиплари, белгилар; пастда «Солиштириш (N)» ва «Кейинги»
+  /// мавжуд сават панели ([SmBottomBar]) устида.
+  Widget _bazaarScaffold(BuildContext context, String lang) {
+    final c = widget.controller;
+    final t = context.ava;
+    final g = widget.group;
+    return Scaffold(
+      backgroundColor: t.bg,
+      appBar: AppBar(
+        title: Text(g.name(lang), maxLines: 1, overflow: TextOverflow.ellipsis),
+        actions: [SmCartAction(controller: c, onTap: () => smOpenCart(context, c))],
+      ),
+      bottomNavigationBar: ListenableBuilder(
+        listenable: c,
+        builder: (context, _) {
+          final next = smNextGroup(c.taxonomy, g, c.offersByGroup);
+          final cmp = _bzCompareOffers();
+          return Column(mainAxisSize: MainAxisSize.min, children: [
+            if (next != null || cmp.length >= 2)
+              Material(
+                color: t.surface,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                  child: Row(children: [
+                    if (cmp.length >= 2)
+                      Expanded(
+                        child: FilledButton.tonal(
+                          key: const ValueKey('sm_bz_compare_open'),
+                          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(44)),
+                          onPressed: () => _openCompare(cmp),
+                          child: Text(context.tr('sm_bz_compare_n').replaceAll('{n}', '${cmp.length}'), maxLines: 1, overflow: TextOverflow.ellipsis),
+                        ),
+                      ),
+                    if (cmp.length >= 2 && next != null) const SizedBox(width: 8),
+                    if (next != null)
+                      Expanded(
+                        child: OutlinedButton(
+                          key: const ValueKey('sm_bz_next'),
+                          style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44)),
+                          onPressed: () => _openNext(next),
+                          child: Text(context.tr('sm_bz_next').replaceAll('{group}', next.name(lang)),
+                              maxLines: 1, overflow: TextOverflow.ellipsis),
+                        ),
+                      ),
+                  ]),
+                ),
+              ),
+            SmBottomBar(controller: c, onCart: () => smOpenCart(context, c)),
+          ]);
+        },
+      ),
+      body: ListenableBuilder(
+        listenable: c,
+        builder: (context, _) {
+          final offers = smBazaarOffers(c.offersByGroup[g.id] ?? const <SmOffer>[], sort: _bzSort, bought: _bought);
+          if (offers.isEmpty) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(context.tr('sm_group_soon'),
+                    key: const ValueKey('sm_group_soon'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 15)),
+              ),
+            );
+          }
+          final cheapest = smBazaarCheapestId(offers);
+          final now = DateTime.now();
+          return CustomScrollView(
+            key: PageStorageKey('sm_bz_offers_${g.id}'),
+            slivers: [
+              SliverToBoxAdapter(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+                  child: Row(children: [
+                    for (final s in SmBazaarSort.values)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          key: ValueKey('sm_bz_sort_${s.name}'),
+                          label: Text(context.tr(kSmBazaarSortKeys[s]!),
+                              style: TextStyle(fontSize: 14, color: _bzSort == s ? t.brandInk : t.ink)),
+                          selected: _bzSort == s,
+                          selectedColor: t.brand,
+                          showCheckmark: false,
+                          onSelected: (_) => setState(() => _bzSort = s),
+                        ),
+                      ),
+                  ]),
+                ),
+              ),
+              if (g.weighed || offers.any((o) => o.weighed))
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                  sliver: SliverToBoxAdapter(child: SmWeighedNote(percent: c.access.weighHoldPercent)),
+                ),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+                sliver: SliverGrid(
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    mainAxisSpacing: 10,
+                    crossAxisSpacing: 10,
+                    mainAxisExtent: SmBazaarOfferCard.extentFor(context),
+                  ),
+                  delegate: SliverChildBuilderDelegate(
+                    (context, i) {
+                      final o = offers[i];
+                      return SmBazaarOfferCard(
+                        offer: o,
+                        title: o.varietyNames.isNotEmpty ? o.varietyName(lang) : (o.name.isNotEmpty ? o.name : g.name(lang)),
+                        origin: smOfferArea(o, g, lang),
+                        badges: smOfferBadges(o, cheapestId: cheapest, bought: _bought, farmer: c.isFarmerOffer(o), now: now),
+                        qtyMilli: _bzQtyOf(o),
+                        inCartMilli: c.cart.qtyOf(o.id),
+                        onQty: (q) => setState(() => _bzQty[o.id] = q),
+                        onAdd: () => _onAdd(o, _bzQtyOf(o), lang),
+                        onCartQty: (q) => c.setQty(o.id, q),
+                        compareSelected: _bzCompare.contains(o.id),
+                        onCompare: (on) => _bzToggleCompare(o.id, on),
+                        onOpen: () => _openOfferSheet(o, lang),
+                      );
+                    },
+                    childCount: offers.length,
+                  ),
+                ),
+              ),
             ],
           );
         },

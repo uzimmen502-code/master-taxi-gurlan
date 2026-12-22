@@ -237,6 +237,12 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
 
   void _openDepartment(SmDepartment d) {
     if (d.isOpen) {
+      // Эга 2026-12-23: «Озиқ-овқат»дан бошқа йўналишлар — сукут «Бозор» (FOOD City билан бир экран), «Каталог» —
+      // аввалги кўриниш. Супермаркет ичидаги «Озиқ-овқат» — ўзгармаган (бозори — FOOD City).
+      if (d.id != kSmFoodDepartmentId) {
+        _push(SmDepartmentScreen(controller: _c, department: d, bazaar: true, ordersLoader: widget.ordersLoader));
+        return;
+      }
       final mixed = _c.taxonomy.departmentMixed(d);
       _push(mixed != null
           ? SmMixedCategoryScreen(

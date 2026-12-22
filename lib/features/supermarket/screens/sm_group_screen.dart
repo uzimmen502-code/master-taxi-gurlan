@@ -44,7 +44,8 @@ class SmGroupScreen extends StatefulWidget {
   final String? replaceProductId;
 
   /// FOOD City «Виртуал бозор»дан очилган (эга 2026-12-22): 2 устун, фақат бор таклифлар, 4 саралаш, белгилар,
-  /// «Солиштириш» ва «Кейинги». Бошқа йўллар (Супермаркет ичидан) — ўзгармаган витрина.
+  /// «Солиштириш» ва «Кейинги». Эга 2026-12-23: бошқа йўналишлар бозоридан ҳам (йўналиш экрани, `bazaar`).
+  /// Бошқа йўллар (қидирув, категория рўйхати) — ўзгармаган витрина.
   final bool bazaar;
 
   /// Тест учун («Аввал олгансиз»); бўлмаса — [loadSupermarketOrdersCached] (сессияда бир марта).
@@ -556,6 +557,8 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
           }
           final cheapest = smBazaarCheapestId(offers);
           final now = DateTime.now();
+          // «Деҳқондан» — фақат «Озиқ-овқат» йўналишида (эга 2026-12-23; мавжуд [SmTaxonomy.isFoodGroup]).
+          final farmerOk = c.taxonomy.isFoodGroup(g.id);
           return CustomScrollView(
             key: PageStorageKey('sm_bz_offers_${g.id}'),
             slivers: [
@@ -601,7 +604,7 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
                         offer: o,
                         title: o.varietyNames.isNotEmpty ? o.varietyName(lang) : (o.name.isNotEmpty ? o.name : g.name(lang)),
                         origin: smOfferArea(o, g, lang),
-                        badges: smOfferBadges(o, cheapestId: cheapest, bought: _bought, farmer: c.isFarmerOffer(o), now: now),
+                        badges: smOfferBadges(o, cheapestId: cheapest, bought: _bought, farmer: farmerOk && c.isFarmerOffer(o), now: now),
                         qtyMilli: _bzQtyOf(o),
                         inCartMilli: c.cart.qtyOf(o.id),
                         onQty: (q) => setState(() => _bzQty[o.id] = q),

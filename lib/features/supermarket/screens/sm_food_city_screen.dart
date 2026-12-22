@@ -5,15 +5,12 @@ import 'package:flutter/material.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../data/sm_lists_repository.dart';
-import '../data/supermarket_repository.dart' show smStorageBucket;
 import '../domain/sm_basket.dart' show smFoodCityTitleKey;
 import '../domain/sm_taxonomy.dart';
 import '../supermarket_controller.dart';
-import '../widgets/sm_bazaar_widgets.dart';
 import '../widgets/sm_widgets.dart';
 import 'sm_basket_screen.dart';
 import 'sm_department_screen.dart';
-import 'sm_group_screen.dart';
 import 'sm_holiday_screen.dart' show holidayBasketCheckout;
 import 'sm_order_history_screen.dart';
 import 'supermarket_home_screen.dart' show smOpenCart;
@@ -144,52 +141,30 @@ class _SmFoodCityScreenState extends State<SmFoodCityScreen> {
     ];
   }
 
-  /// «Бозор» (сукут, эга 2026-12-22) ёки «Каталог» (мавжуд йўналиш экрани). Сават — битта контроллер, режимлар орасида
-  /// сақланади; бозор айланиш ҳолати — PageStorage (шу маршрут ичида).
-  bool _bazaar = true;
-  late final String _bucket = widget.storageBucket ?? smStorageBucket();
-
-  Widget _modeToggle() => SmModeToggle(bazaar: _bazaar, onChanged: (v) => setState(() => _bazaar = v));
-
+  /// «Бозор» (сукут, эга 2026-12-22) ёки «Каталог» — умумий йўналиш экрани ([SmDepartmentScreen.bazaar], эга 2026-12-23:
+  /// бошқа йўналишлар билан битта амалга ошириш).
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: _c,
       builder: (context, _) {
         final food = _c.taxonomy.departments.where((d) => d.id == kSmFoodDepartmentId && d.isOpen).firstOrNull;
-        if (food != null && _bazaar) return _bazaarScaffold(context, food);
         if (food != null) {
           return SmDepartmentScreen(
             controller: _c,
             department: food,
             title: context.tr(smFoodCityTitleKey(birthday: widget.birthday)),
             header: _header(context),
-            actions: [_modeToggle()],
+            bazaar: true,
+            ordersLoader: widget.ordersLoader,
+            storageBucket: widget.storageBucket,
+            push: _push,
           );
         }
         return _shell(context);
       },
     );
   }
-
-  /// «Виртуал бозор» (эга 2026-12-22): категориялар вертикал, гуруҳлар каруселда; гуруҳ босилса — бор таклифлар
-  /// ([SmGroupScreen.bazaar]).
-  Widget _bazaarScaffold(BuildContext context, SmDepartment food) => Scaffold(
-        backgroundColor: context.ava.bg,
-        appBar: AppBar(
-          title: Text(context.tr(smFoodCityTitleKey(birthday: widget.birthday)), key: const ValueKey('sm_dept_screen_title')),
-          actions: [_modeToggle(), SmCartAction(controller: _c, onTap: () => smOpenCart(context, _c))],
-        ),
-        bottomNavigationBar: SmBottomBar(controller: _c, onCart: () => smOpenCart(context, _c)),
-        body: SmBazaarView(
-          key: const ValueKey('foodcity_bazaar'),
-          controller: _c,
-          department: food,
-          header: _header(context),
-          bucket: _bucket,
-          onOpenGroup: (g) => _push(SmGroupScreen(controller: _c, group: g, bazaar: true, ordersLoader: widget.ordersLoader)),
-        ),
-      );
 
   /// Юклаш / хато / «Озиқ-овқат» ҳали очилмаган — бир хил қобиқ (сарлавҳа, сават).
   Widget _shell(BuildContext context) {

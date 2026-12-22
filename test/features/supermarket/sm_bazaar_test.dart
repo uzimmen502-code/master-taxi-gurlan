@@ -3,6 +3,7 @@
 // солиштириш ғолиби ва жадвали, «Бозор | Каталог» режими (сават сақланади).
 import 'package:ava_gurlan/features/supermarket/data/sm_address_book.dart';
 import 'package:ava_gurlan/features/supermarket/data/supermarket_repository.dart';
+import 'package:ava_gurlan/features/supermarket/domain/sm_access.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_bazaar.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_cart.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_list.dart' show SmOrderLineRef;
@@ -13,6 +14,7 @@ import 'package:ava_gurlan/features/supermarket/screens/sm_department_screen.dar
 import 'package:ava_gurlan/features/supermarket/screens/sm_food_city_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_group_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_offer_compare_screen.dart';
+import 'package:ava_gurlan/features/supermarket/screens/supermarket_home_screen.dart';
 import 'package:ava_gurlan/features/supermarket/supermarket_controller.dart';
 import 'package:ava_gurlan/features/supermarket/widgets/sm_bazaar_widgets.dart';
 import 'package:ava_gurlan/features/supermarket/widgets/sm_widgets.dart';
@@ -368,5 +370,134 @@ void main() {
     expect(kSmBazaarSortKeys.length, SmBazaarSort.values.length);
     expect(kSmBadgeKeys.length, SmBadge.values.length);
     expect(SmBottomBar, isNotNull);
+  });
+
+  // Эга 2026-12-23: «Бозор» бошқа йўналишларда ҳам (сукут рўйхат: laundry_care / home_cleaning — household_chem).
+  group('бошқа йўналишлар', () {
+    setUp(() => SharedPreferences.setMockInitialValues({'user_phone': '+998901234567'}));
+
+    final tx = SmTaxonomy.fromMap({
+      'version': 1,
+      'categories': [
+        {
+          'id': 'veg',
+          'order': 1,
+          'names': _n('Сабзавот'),
+          'groups': [
+            {'id': 'onion', 'order': 1, 'names': _n('Пиёз'), 'unit': 'kg'},
+            {'id': 'dill', 'order': 2, 'names': _n('Шивит'), 'unit': 'bunch'},
+          ],
+        },
+        {
+          'id': 'laundry_care',
+          'order': 2,
+          'names': _n('Кир ювиш'),
+          'groups': [
+            {'id': 'gel', 'order': 1, 'names': _n('Гель'), 'unit': 'l'},
+            {'id': 'soap', 'order': 2, 'names': _n('Совун'), 'unit': 'piece'},
+            {'id': 'powder', 'order': 3, 'names': _n('Кукун'), 'unit': 'pack'},
+          ],
+        },
+        {
+          'id': 'home_cleaning',
+          'order': 3,
+          'names': _n('Тозалаш'),
+          'groups': [
+            {'id': 'sponge', 'order': 1, 'names': _n('Губка'), 'unit': 'pack'},
+          ],
+        },
+      ],
+    });
+    final offers = [
+      _o('on1', group: 'onion', price: 4000),
+      _o('dl1', group: 'dill', price: 2000, extra: {'unit': 'bunch'}),
+      _o('gel1', group: 'gel', price: 25000, extra: {'unit': 'l'}),
+      _o('soap1', group: 'soap', price: 4000, extra: {'unit': 'piece'}),
+      _o('pw1', group: 'powder', price: 30000, extra: {'unit': 'pack'}),
+      // 3 донали қадоқ — бирлик нархи 1 дона учун (3 000).
+      _o('sp1', group: 'sponge', price: 9000, extra: {'unit': 'pack', 'packQty': 3, 'packUnit': 'piece'}),
+    ];
+    SupermarketController ctl(List<SmOffer> list) =>
+        SupermarketController(api: FakeSupermarketApi())..setCatalogForTest(tx, list, access: const SmAccess(allowed: true));
+    SmDepartment dept(String id) => tx.departments.firstWhere((d) => d.id == id);
+
+    Future<void> tall(WidgetTester t) async {
+      await t.binding.setSurfaceSize(const Size(420, 1400));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+    }
+
+    String text(WidgetTester t, String key) => t.widget<Text>(_k(key)).data!;
+
+    test('«Деҳқондан» белгиси шарти — фақат «Озиқ-овқат» гуруҳлари ([SmTaxonomy.isFoodGroup])', () {
+      expect(tx.isFoodGroup('onion'), isTrue);
+      expect(tx.isFoodGroup('gel'), isFalse);
+      expect(tx.isFoodGroup('sponge'), isFalse);
+    });
+
+    testWidgets('Супермаркетдан: сукут «Бозор» (бирлик ёрлиқлари), «Каталог» — категориялар, сават сақланади; гуруҳ → бозор таклифлари',
+        (t) async {
+      await tall(t);
+      final c = ctl(offers);
+      await t.pumpWidget(evL10nApp(locale: evUzCyrl, home: SupermarketHomeScreen(controller: c, ordersLoader: () async => const [])));
+      await t.pumpAndSettle();
+      await t.ensureVisible(_k('sm_dept_household_chem'));
+      await t.pumpAndSettle();
+      await t.tap(_k('sm_dept_household_chem'));
+      await t.pumpAndSettle();
+      expect(t.widget<SmDepartmentScreen>(find.byType(SmDepartmentScreen)).bazaar, isTrue);
+      expect(find.byType(SmBazaarView), findsOneWidget);
+      expect(_k('sm_bz_section_laundry_care'), findsOneWidget);
+      expect(_k('sm_bz_section_home_cleaning'), findsOneWidget);
+      expect(_k('sm_bz_section_veg'), findsNothing, reason: 'бошқа йўналиш категорияси йўқ');
+      expect(text(t, 'sm_bz_price_gel'), '25 000 сўмдан/л');
+      expect(text(t, 'sm_bz_price_soap'), '4 000 сўмдан/дона');
+      expect(text(t, 'sm_bz_price_powder'), '30 000 сўмдан/қадоқ');
+      expect(text(t, 'sm_bz_price_sponge'), '3 000 сўмдан/дона', reason: 'қадоқ — ичидаги 1 дона нархи');
+
+      c.addToCart('soap1', 1000);
+      await t.tap(_k('foodcity_mode_catalog'));
+      await t.pumpAndSettle();
+      expect(find.byType(SmBazaarView), findsNothing);
+      expect(_k('sm_dept_cat_laundry_care'), findsOneWidget);
+      expect(_k('sm_dept_cat_home_cleaning'), findsOneWidget);
+      await t.tap(_k('foodcity_mode_bazaar'));
+      await t.pumpAndSettle();
+      expect(find.byType(SmBazaarView), findsOneWidget);
+      expect(c.cart.qtyOf('soap1'), 1000, reason: 'сават режимлар орасида битта');
+
+      await t.tap(_k('sm_bz_group_gel'));
+      await t.pumpAndSettle();
+      final gs = t.widget<SmGroupScreen>(find.byType(SmGroupScreen));
+      expect([gs.bazaar, gs.group.id], [true, 'gel']);
+      expect(_k('sm_bz_offer_gel1'), findsOneWidget);
+      expect(t.widget<Text>(find.descendant(of: _k('sm_bz_next'), matching: find.byType(Text))).data, 'Кейинги: Совун →');
+      expect(
+          find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('sm_bz_badge_farmer')),
+          findsNothing);
+    });
+
+    testWidgets('озиқ-овқат гуруҳи: «/боғ» ёрлиғи', (t) async {
+      await tall(t);
+      await t.pumpWidget(evL10nApp(
+        locale: evUzCyrl,
+        home: SmDepartmentScreen(controller: ctl(offers), department: dept('food'), bazaar: true, storageBucket: ''),
+      ));
+      await t.pumpAndSettle();
+      expect(text(t, 'sm_bz_price_dill'), '2 000 сўмдан/боғ');
+      expect(text(t, 'sm_bz_price_onion'), '4 000 сўмдан/кг');
+    });
+
+    testWidgets('бор таклиф йўқ йўналиш — «тез орада» хабари', (t) async {
+      await tall(t);
+      final onlyFood = [for (final o in offers) if (o.groupId == 'onion' || o.groupId == 'dill') o];
+      await t.pumpWidget(evL10nApp(
+        locale: evUzCyrl,
+        home: SmDepartmentScreen(controller: ctl(onlyFood), department: dept('household_chem'), bazaar: true, storageBucket: ''),
+      ));
+      await t.pumpAndSettle();
+      expect(find.byType(SmBazaarView), findsOneWidget);
+      expect(text(t, 'sm_bz_empty'), 'Бу бўлим тез орада очилади');
+      expect(_k('foodcity_mode_catalog'), findsOneWidget);
+    });
   });
 }

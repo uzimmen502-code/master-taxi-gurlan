@@ -17,7 +17,16 @@ import 'supermarket_home_screen.dart';
 /// Ҳамкор эса аниқ гуруҳни танлайди — карточкада кичик гуруҳ номи.
 class SmMixedCategoryScreen extends StatefulWidget {
   const SmMixedCategoryScreen(
-      {super.key, required this.controller, required this.category, this.initialGroupId, this.title, this.heroImageUrl = ''});
+      {super.key,
+      required this.controller,
+      required this.category,
+      this.initialGroupId,
+      this.title,
+      this.heroImageUrl = '',
+      this.actions = const []});
+
+  /// Сарлавҳадаги қўшимча тугмалар (аралаш йўналиш «Каталог»и — «Бозор | Каталог», эга 2026-12-23) — саватдан олдин.
+  final List<Widget> actions;
 
   /// Йўналиш расми (эга 2026-12-02: аралаш йўналишларда категория расми йўқ — йўналиш расми етарли); бўш — банер йўқ.
   final String heroImageUrl;
@@ -73,7 +82,7 @@ class _SmMixedCategoryScreenState extends State<SmMixedCategoryScreen> {
             );
           },
         ),
-        actions: [SmCartAction(controller: c, onTap: () => smOpenCart(context, c))],
+        actions: [...widget.actions, SmCartAction(controller: c, onTap: () => smOpenCart(context, c))],
       ),
       bottomNavigationBar: SmBottomBar(controller: c, onCart: () => smOpenCart(context, c)),
       body: ListenableBuilder(

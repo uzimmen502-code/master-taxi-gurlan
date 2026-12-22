@@ -8,11 +8,13 @@ import 'package:ava_gurlan/features/supermarket/screens/sm_mixed_category_screen
 import 'package:ava_gurlan/features/supermarket/screens/sm_products_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/supermarket_home_screen.dart';
 import 'package:ava_gurlan/features/supermarket/supermarket_controller.dart';
+import 'package:ava_gurlan/features/supermarket/widgets/sm_bazaar_widgets.dart';
 import 'package:ava_gurlan/features/supermarket/widgets/sm_showcase_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../ev_charging/ev_test_support.dart' show evL10nApp, evUzCyrl;
 import 'sm_fixture.dart';
 
 Map<String, String> _n(String s) => {'uz_Cyrl': s, 'uz_Latn': s, 'ru': s};
@@ -141,11 +143,18 @@ void main() {
       addTearDown(() => t.binding.setSurfaceSize(null));
       final c = SupermarketController(api: FakeSupermarketApi())
         ..setCatalogForTest(_tx, [..._offers, _o('d1', 'diapers', 90000, name: 'Тагликлар')], access: const SmAccess(allowed: true));
-      await t.pumpWidget(_app(SupermarketHomeScreen(controller: c)));
+      // Ҳақиқий матнлар (хом калитлар «Бозор | Каталог» тугмасини сарлавҳага сиғдирмайди).
+      await t.pumpWidget(evL10nApp(locale: evUzCyrl, home: SupermarketHomeScreen(controller: c)));
       await t.pumpAndSettle();
       await t.tap(_k('sm_dept_hygiene_kids'));
       await t.pumpAndSettle();
+      // Эга 2026-12-23: бошқа йўналишлар — сукут «Бозор»; «Каталог» — аввалги аралаш рўйхат.
+      expect(find.byType(SmBazaarView), findsOneWidget);
+      expect(find.byType(SmMixedCategoryScreen), findsNothing);
+      await t.tap(_k('foodcity_mode_catalog'));
+      await t.pumpAndSettle();
       expect(find.byType(SmMixedCategoryScreen), findsOneWidget);
+      expect(_k('foodcity_mode_bazaar'), findsOneWidget, reason: 'алмаштиргич каталогда ҳам');
       expect(find.byType(SmProductsScreen), findsNothing);
       expect(_k('sm_tile_cat_personal_hygiene'), findsNothing, reason: 'категория плиткаси йўқ');
       final ids = t.widgetList<SmShowcaseOfferCard>(find.byType(SmShowcaseOfferCard)).map((w) => w.offer.id).toSet();

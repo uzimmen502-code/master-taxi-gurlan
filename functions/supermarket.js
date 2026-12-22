@@ -118,8 +118,11 @@ const DAYS = Object.freeze(['today', 'tomorrow']);
 // 3-босқич (эга 2026-11-21); 'holiday' — туғилган кун/байрам саватчаси (эга 2026-11-26);
 // 'ai' — AVA AI карточкасидан (sm.checkout prefill) очилган checkout (эга 2026-12-15, фақат аналитика; нарх/тўлов ўзгармайди).
 const ORDER_ORIGINS = Object.freeze(['catalog', 'quick', 'weekly', 'reorder', 'holiday', 'ai']);
-/** Тўлов усули (эга 2026-12-08): ҳамёндан (аввалгидек) ёки олиб келганда (нақд/карта курьерга). */
-const SM_PAYMENT_METHODS = Object.freeze(['wallet', 'on_delivery']);
+/** Тўлов усули: эга 2026-12-22 — «Олиб келганда тўлаш» ОЛИБ ТАШЛАНДИ (12-08 қарори бекор): янги буюртма фақат
+ * ҳамёндан. 'on_delivery' — эски APK юборади: ON_DELIVERY_REMOVED (тушунарли рад). Аввал жойланган `payOnDelivery`
+ * буюртмалар (тортиш, курьер нақд/карта, етказилмади) аввалгидек ишлайди — у мантиқ ўчирилмаган. */
+const SM_PAYMENT_METHODS = Object.freeze(['wallet']);
+const SM_REMOVED_PAYMENT_METHODS = Object.freeze(['on_delivery']);
 const TARIFF_VERSION = 'sm-v1'; // формула: каталог нархи × миқдор + settings/app % + тортиш ушлаб туриши
 const TZ_OFFSET_MS = 5 * 3600000; // Asia/Tashkent
 const DAY_MS = 86400000;
@@ -572,7 +575,11 @@ function validateSupermarketDepartments(list, categories) {
 // mixed (эга 2026-12-01, ихтиёрий): харидорга категория ичидаги барча гуруҳ таклифлари битта аралаш рўйхатда.
 const CATEGORY_KEYS = ['id', 'order', 'icon', 'names', 'groups', 'mixed', 'imageUrl'];
 // imageUrl (эга 2026-12-01, ихтиёрий): плитка расми (https, ≤ LIMITS.imageUrl).
-const GROUP_KEYS = ['id', 'order', 'names', 'unit', 'step', 'weighed', 'synonyms', 'pairs', 'imageUrl', 'attrs', 'varieties'];
+// imageV (эга 2026-12-22, ихтиёрий): гуруҳ расми ҚИСҚА шаклда — юклаш вақти (ms, мусбат бутун). Файл детерминистик:
+// `platform_images/sm_grp_{groupId}_{imageV}.jpg` (Storage read очиқ); URL клиентда ясалади. Сабаб: 322 та тўлиқ
+// download URL (~205 B) ҳужжатни 164 KB → ~231 KB га (LIMITS.maxBytes 200 KB дан ошиб) чиқарарди; imageV ~23 B.
+const GROUP_KEYS = ['id', 'order', 'names', 'unit', 'step', 'weighed', 'synonyms', 'pairs', 'imageUrl', 'imageV', 'attrs', 'varieties'];
+const taxImageVOk = (v) => v === undefined || (Number.isSafeInteger(v) && v > 0);
 // varieties (эга 2026-12-02, ихтиёрий): сотувчи формасидаги тайёр нав тугмалари (масалан гуруч: Кенжа, Нукус). Админ
 // бошқармайди; сотувчи «Бошқа нав»ни эркин ёзади (offer.smVariety). Харидорга фақат таклифлардаги навлар кўринади.
 const VARIETIES_MAX = 40;
@@ -703,6 +710,7 @@ function validateSupermarketTaxonomy(obj) {
       if (!stepOk(g.step)) err('STEP_INVALID', `${gp}.step`);
       if (typeof g.weighed !== 'boolean') err('WEIGHED_INVALID', `${gp}.weighed`);
       if (!taxImageOk(g.imageUrl)) err('IMAGE_URL_INVALID', `${gp}.imageUrl`);
+      if (!taxImageVOk(g.imageV)) err('IMAGE_V_INVALID', `${gp}.imageV`);
       validateGroupAttrs(g.attrs, gp, err);
       validateGroupVarieties(g.varieties, gp, err);
       if (!Array.isArray(g.synonyms) || g.synonyms.length > LIMITS.synonyms) err('SYNONYMS_INVALID', `${gp}.synonyms`);
@@ -1837,7 +1845,12 @@ function attachSupermarket(exportsObj, deps) {
     const gift = giftParsed.gift;
     // Тўлов усули (эга 2026-12-08): 'wallet' — аввалгидек (сукут, эски клиент); 'on_delivery' — буюртмада ҲЕЧ НАРСА
     // ечилмайди, курьер якуний суммани (тортишдан кейин) нақд/карта олади (мавжуд courierSubmitPayment, cashDue).
+    // Эга 2026-12-22: 'on_delivery' — янги буюртмада рад (эски APK учун аниқ код); қуйидаги `onDelivery` энди доим false.
     const paymentMethod = d.paymentMethod == null ? 'wallet' : d.paymentMethod;
+    if (SM_REMOVED_PAYMENT_METHODS.includes(paymentMethod)) {
+      log({ action: 'placeSupermarketOrder', result: 'error', errorCode: 'ON_DELIVERY_REMOVED', userId: uid });
+      throw fail('failed-precondition', 'ON_DELIVERY_REMOVED');
+    }
     if (!SM_PAYMENT_METHODS.includes(paymentMethod)) throw fail('invalid-argument', 'PAYMENT_METHOD_INVALID', { allowed: SM_PAYMENT_METHODS });
     const onDelivery = paymentMethod === 'on_delivery';
     // Совғада олувчи нархни кўрмайди (hidePrice) — у тўлай олмайди: совға фақат ҳамёндан (эга қарори кутилмоқда).

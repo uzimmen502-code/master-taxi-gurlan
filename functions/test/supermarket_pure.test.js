@@ -198,6 +198,18 @@ check('P13 таксономия валидатори — салбий ҳолат
   assert.strictEqual(sm.validateSupermarketTaxonomy(null).ok, false);
 });
 
+check('P13b гуруҳ расми imageV (эга 2026-12-22): мусбат бутун — қабул, бошқаси рад; imageUrl ҳам қолади', () => {
+  const t = clone(TAX);
+  t.categories[0].groups[0].imageV = 1766400000000;
+  t.categories[0].groups[1].imageUrl = 'https://firebasestorage.googleapis.com/v0/b/x/o/a.jpg?alt=media';
+  assert.deepStrictEqual(sm.validateSupermarketTaxonomy(t), { ok: true, errors: [] });
+  for (const bad of [0, -5, 1.5, '1766400000000', null, Number.MAX_SAFE_INTEGER + 2]) {
+    const b = clone(TAX);
+    b.categories[0].groups[0].imageV = bad;
+    assert.ok(sm.validateSupermarketTaxonomy(b).errors.includes('IMAGE_V_INVALID categories[0].groups[0].imageV'), `${bad}`);
+  }
+});
+
 check('P14 созламалар валидатори', () => {
   assert.ok(sm.validateSupermarketSettings(SETTINGS).ok);
   const bad = { ...clone(SETTINGS), stage: 'beta', testerIds: ['12345'], weighHoldPercent: 10.5, cutoffMin: -1, x: 1 };

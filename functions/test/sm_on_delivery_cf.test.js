@@ -1,5 +1,8 @@
 /**
  * «Олиб келганда тўлаш» (эга 2026-12-08) — AVA Супермаркет / FOOD City: paymentMethod 'on_delivery'.
+ * Эга 2026-12-22: усул ОЛИБ ТАШЛАНДИ — янги буюртма ON_DELIVERY_REMOVED; аввал жойланган буюртмалар ишлайверади.
+ * Эски буюртма — [legacyPod] фикстураси: ҳамён буюртмаси жойланади, сўнг 12-08…12-22 кодида placeSupermarketOrder
+ * ёзган шаклга келтирилади (payOnDelivery, unpaid, cashDue = маҳсулот + етказиш, ушлаб туриш 0, ҳамён ечилмаган).
  * Callable'лар ҲАҚИҚИЙ `functions/index.js`, Firestore Emulator.
  *
  *   firebase emulators:exec --only firestore --project demo-sm-on-delivery "node test/sm_on_delivery_cf.test.js"
@@ -86,6 +89,22 @@ async function main() {
   const submit = async (oid, lines, inlineCode) => call('courierSubmitPayment', {
     orderId: oid, courierPhone: COURIER, lines, ...(inlineCode ? { deliveryCode: inlineCode } : {}),
   }, COURIER);
+  // Эски (2026-12-22 гача жойланган) on_delivery буюртма — фикстура (юқоридаги изоҳ).
+  const legacyPod = async (rid, items) => {
+    const bal = await balance();
+    const ledBefore = new Set((await db.collection(`users/${BUYER}/wallet_ledger`).get()).docs.map((d) => d.id));
+    const r = await call('placeSupermarketOrder', order(rid, items), BUYER);
+    const ref = db.doc(`orders/${r.orderId}`);
+    const o = (await ref.get()).data();
+    const cashDue = o.itemsTotal + o.deliveryFee;
+    await ref.update({
+      paymentMethod: 'on_delivery', payOnDelivery: true, paymentStatus: 'unpaid', balanceApplied: 0, paidAmount: 0,
+      cashDue, total: cashDue, smHold: 0, weighHold: 0, paidAt: admin.firestore.FieldValue.delete(),
+    });
+    for (const d of (await db.collection(`users/${BUYER}/wallet_ledger`).get()).docs) if (!ledBefore.has(d.id)) await d.ref.delete();
+    await db.doc(`users/${BUYER}`).update({ bonusBalance: bal });
+    return { orderId: r.orderId, cashDue, itemsTotal: o.itemsTotal, deliveryFee: o.deliveryFee };
+  };
 
   await check('D1 тўлов усули: номаълум — PAYMENT_METHOD_INVALID; сатр эмас — рад; буюртма/ечим йўқ', async () => {
     for (const [i, pm] of ['cash', 'card', 'WALLET', 1, true, ''].entries()) {
@@ -95,20 +114,29 @@ async function main() {
     assert.strictEqual(await balance(), 1000000);
   });
 
+  await check('D2 (эга 2026-12-22) янги on_delivery — ON_DELIVERY_REMOVED (failed-precondition); буюртма/ечим/stock ўзгармайди', async () => {
+    const gift = { recipientPhone: '998912000099', recipientName: 'Али' };
+    for (const [i, extra] of [{}, { useIncentive: true }, { gift }].entries()) {
+      const p = call('placeSupermarketOrder', order(`req-pod-new-${i}`, [{ productId: pot, qty: 2 }], { paymentMethod: 'on_delivery', ...extra }), BUYER);
+      await assert.rejects(p, (e) => e.code === 'failed-precondition' && e.details && e.details.code === 'ON_DELIVERY_REMOVED');
+    }
+    assert.strictEqual((await db.collection('orders').get()).size, 0);
+    assert.deepStrictEqual([await balance(), await ledgerCount()], [1000000, 0]);
+    assert.strictEqual((await get(`platform_products/${pot}`)).stock, 50);
+  });
+
   let od1;
-  await check('D2 on_delivery: ҳеч нарса ечилмайди (баланс, ledger, ушлаб туриш 0), cashDue = маҳсулот + етказиш, unpaid; stock ечилади', async () => {
-    const r = await call('placeSupermarketOrder', order('req-pod-00001', [{ productId: pot, qty: 2 }, { productId: flo, qty: 1 }], { paymentMethod: 'on_delivery', useIncentive: true }), BUYER);
+  await check('D2b эски on_delivery буюртма (фикстура): unpaid, cashDue = маҳсулот + етказиш, ҳамён ечилмаган; stock ечилган', async () => {
+    const r = await legacyPod('req-pod-00001', [{ productId: pot, qty: 2 }, { productId: flo, qty: 1 }]);
     od1 = r.orderId;
-    assert.deepStrictEqual([r.paymentMethod, r.walletDebit, r.paymentStatus, r.weighHold, r.itemsTotal], ['on_delivery', 0, 'unpaid', 0, 29000]);
-    assert.strictEqual(r.cashDue, r.itemsTotal + r.deliveryFee);
-    assert.strictEqual(r.total, r.cashDue);
+    assert.strictEqual(r.itemsTotal, 29000);
     const o = await get(`orders/${od1}`);
     assert.deepStrictEqual([o.paymentMethod, o.payOnDelivery, o.paymentStatus, o.balanceApplied, o.paidAmount, o.cashDue, o.total, o.smHold, o.weighHold, 'paidAt' in o],
       ['on_delivery', true, 'unpaid', 0, 0, r.cashDue, r.cashDue, 0, 0, false]);
     assert.ok(Number.isInteger(o.cashDue));
     assert.deepStrictEqual([await balance(), await ledgerCount()], [1000000, 0]);
     assert.strictEqual((await get(`platform_products/${pot}`)).stock, 48);
-    // Идемпотент: шу clientRequestId — ўша буюртма.
+    // Идемпотент: шу clientRequestId (эски APK қайта юборди) — ўша буюртма, рад эмас.
     const again = await call('placeSupermarketOrder', order('req-pod-00001', [{ productId: pot, qty: 2 }, { productId: flo, qty: 1 }], { paymentMethod: 'on_delivery' }), BUYER);
     assert.deepStrictEqual([again.duplicate, again.orderId], [true, od1]);
   });
@@ -126,7 +154,7 @@ async function main() {
   });
 
   await check('D4 тортиш (кам чиқди) — cashDue КАМАЯДИ, қайтим ҳамёнга ЙЎҚ', async () => {
-    const r = await call('placeSupermarketOrder', order('req-pod-00002', [{ productId: pot, qty: 2 }], { paymentMethod: 'on_delivery' }), BUYER);
+    const r = await legacyPod('req-pod-00002', [{ productId: pot, qty: 2 }]);
     await call('adminSettleSupermarketWeights', { orderId: r.orderId, lines: [{ productId: pot, actualQty: 1.5 }] }, ADMIN);
     const o = await get(`orders/${r.orderId}`);
     assert.deepStrictEqual([o.itemsTotal, o.cashDue, o.balanceApplied, o.smRefundedTotal], [15000, 15000 + o.deliveryFee, 0, 0]);
@@ -173,7 +201,7 @@ async function main() {
   });
 
   await check('D5b кодсиз (харидор уйда йўқ): «Пулни олдим» — ёпилади, deliveryCodeVerified false; ҳамён ҳаракати йўқ', async () => {
-    const r = await call('placeSupermarketOrder', order('req-pod-nocode1', [{ productId: flo, qty: 1 }], { paymentMethod: 'on_delivery' }), BUYER);
+    const r = await legacyPod('req-pod-nocode1', [{ productId: flo, qty: 1 }]);
     await toArrived(r.orderId);
     const done = await submit(r.orderId, [{ kind: 'cash', amount: r.cashDue }]);
     assert.strictEqual(done.ok, true);
@@ -185,7 +213,7 @@ async function main() {
   });
 
   await check('D6 эшикда рад этди: «етказилмади» → мижоз тасдиқлайди → cancelled/delivery_failed, пул ҳаракати 0, stock қайтади', async () => {
-    const r = await call('placeSupermarketOrder', order('req-pod-00003', [{ productId: flo, qty: 3 }], { paymentMethod: 'on_delivery' }), BUYER);
+    const r = await legacyPod('req-pod-00003', [{ productId: flo, qty: 3 }]);
     const stockAfterOrder = (await get(`platform_products/${flo}`)).stock;
     const ledBefore = await ledgerCount();
     await toArrived(r.orderId);
@@ -200,9 +228,8 @@ async function main() {
     assert.strictEqual((await get(`wallet_idempotency/delivery_failed_order_${r.orderId}`)).result.refundAmount, 0);
     assert.strictEqual((await get(`platform_products/${flo}`)).stock, stockAfterOrder + 3);
     assert.deepStrictEqual([await balance(), await ledgerCount()], [1000000, ledBefore]);
-    // Чеклов йўқ: кейинги on_delivery буюртма — рухсат.
-    const next = await call('placeSupermarketOrder', order('req-pod-00004', [{ productId: flo, qty: 1 }], { paymentMethod: 'on_delivery' }), BUYER);
-    assert.strictEqual(next.paymentMethod, 'on_delivery');
+    // Эга 2026-12-22: кейинги янги on_delivery буюртма — рад (эски буюртма ёпилиши бунга таъсир қилмайди).
+    await expectCode(call('placeSupermarketOrder', order('req-pod-00004', [{ productId: flo, qty: 1 }], { paymentMethod: 'on_delivery' }), BUYER), 'ON_DELIVERY_REMOVED');
   });
 
   await check('D7 wallet (сукут, эски клиент) — аввалгидек: ечилди, paid, cashDue 0, paymentMethod wallet', async () => {
@@ -219,6 +246,19 @@ async function main() {
     const done = await submit(r.orderId, [], await codeOf(r.orderId));
     assert.deepStrictEqual([done.ok, done.prepaid, (await get(`orders/${r.orderId}`)).status], [true, true, 'delivered']);
     assert.strictEqual('smDeliveryCodeVerifiedAt' in (await get(`orders/${r.orderId}`)), false);
+  });
+
+  await check('T1 (эга 2026-12-22) таксономия ёзувчиси гуруҳ расмини сақлайди: imageV (қисқа) ва эски imageUrl; нотўғри imageV — рад', async () => {
+    const cur = await get('taxonomy/supermarket');
+    const cats = JSON.parse(JSON.stringify(cur.categories));
+    cats[0].groups[0].imageV = 1766400000000;
+    cats[0].groups[1].imageUrl = TEST_IMG;
+    const r = await call('adminSetSupermarketTaxonomy', { taxonomy: { categories: cats }, expectedVersion: cur.version }, ADMIN);
+    const after = await get('taxonomy/supermarket');
+    assert.deepStrictEqual([after.version, after.categories[0].groups[0].imageV, after.categories[0].groups[1].imageUrl, Array.isArray(after.departments)],
+      [r.version, 1766400000000, TEST_IMG, true]);
+    cats[0].groups[0].imageV = 'x';
+    await expectCode(call('adminSetSupermarketTaxonomy', { taxonomy: { categories: cats }, expectedVersion: r.version }, ADMIN), 'TAXONOMY_INVALID');
   });
 
   const failed = results.filter((x) => !x).length;

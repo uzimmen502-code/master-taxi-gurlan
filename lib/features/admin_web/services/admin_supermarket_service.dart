@@ -15,10 +15,12 @@ import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart' show compute, debugPrint;
 import 'package:flutter/services.dart';
 
 import '../../bread/services/bread_image_storage.dart';
+import '../../tv_market/services/shop_photo_pipeline.dart' show buildSinglePhotoJpeg;
 
 import '../../../repositories/service_config_repository.dart';
 import '../../supermarket/domain/sm_offer.dart';
@@ -29,6 +31,9 @@ import 'admin_supermarket_reports.dart';
 
 export 'admin_business_orders_service.dart' show parseTesterPhones, invalidTesterPhones;
 export 'admin_supermarket_reports.dart';
+
+/// Гуруҳ расми: ≤ 800 px, JPEG 80 (эга 2026-12-22; [compute] учун top-level).
+Uint8List _groupJpeg(Uint8List b) => buildSinglePhotoJpeg(b, side: 800, quality: 80);
 
 /// Сервер `STAGES` (42-банд).
 const kSmStages = <String>['off', 'internal', 'pilot', 'public'];
@@ -439,6 +444,28 @@ class AdminSupermarketService {
       contentType: ext == 'png' ? 'image/png' : ext == 'webp' ? 'image/webp' : 'image/jpeg',
       index: 0,
     );
+  }
+
+  /// Гуруҳ расми (эга 2026-12-22): файл танлаш → узун томони ≤ 800 px, JPEG 80 (EXIF'сиз) → `platform_images/`
+  /// (йўналиш расми билан бир жой, [smGroupImagePath]). Қайтади — `imageV` (юклаш вақти, ms); бекор — `null`.
+  /// Тўлиқ URL эмас: 322 гуруҳда ҳужжат 200 KB чегарасидан ошарди (сервер `GROUP_KEYS` изоҳи).
+  Future<int?> pickAndUploadGroupImage(String groupId) async {
+    final res = await FilePicker.platform.pickFiles(type: FileType.image, withData: true);
+    final f = res?.files.single;
+    if (f?.bytes == null) return null;
+    final jpeg = await compute(_groupJpeg, f!.bytes!);
+    final v = DateTime.now().millisecondsSinceEpoch;
+    await BreadImageStorage().uploadPlatformImage(docId: smGroupImageDocId(groupId, v), bytes: jpeg, contentType: 'image/jpeg');
+    return v;
+  }
+
+  /// Расм ҳаволасини ясаш учун Storage bucket (Firebase ишга туширилмаган — тест — бўш).
+  String get storageBucket {
+    try {
+      return Firebase.app().options.storageBucket ?? '';
+    } catch (_) {
+      return '';
+    }
   }
 
   /// Янги таклиф ID (клиентда ясалади — қайта юбориш идемпотент; сервер `PRODUCT_ID_RE` 6–64).

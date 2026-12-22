@@ -113,6 +113,23 @@ ShopPhotoSizes buildShopPhotoSizes(Uint8List src) {
   );
 }
 
+/// Битта ўлчам (эга 2026-12-22, админ — супермаркет гуруҳи расми): узун томони ≤ [side] (кичик расм
+/// катталаштирилмайди), ориентация пиширилади, EXIF'сиз JPEG ([quality]). Хато — [ShopPhotoProcessException].
+Uint8List buildSinglePhotoJpeg(Uint8List src, {int side = 800, int quality = 80}) {
+  if (src.isEmpty) throw const ShopPhotoProcessException('PHOTO_EMPTY');
+  if (src.length > kShopPhotoMaxInputBytes) throw const ShopPhotoProcessException('PHOTO_TOO_LARGE');
+  img.Image? decoded;
+  try {
+    decoded = img.decodeImage(src);
+  } catch (_) {
+    decoded = null;
+  }
+  if (decoded == null || decoded.width <= 0 || decoded.height <= 0) {
+    throw const ShopPhotoProcessException('PHOTO_DECODE_FAILED');
+  }
+  return _encode(_resized(img.bakeOrientation(decoded), side), quality);
+}
+
 ShopPhotoSizes _buildInIsolate(Uint8List src) => buildShopPhotoSizes(src);
 
 /// [buildShopPhotoSizes] алоҳида изолятда (вебда — асосий оқимда). Хато — [ShopPhotoProcessException].

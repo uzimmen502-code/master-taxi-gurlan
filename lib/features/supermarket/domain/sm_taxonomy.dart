@@ -99,9 +99,17 @@ class SmGroup {
     this.synonyms = const [],
     this.pairs = const [],
     this.imageUrl = '',
+    this.imageV = 0,
     this.attrs = const [],
     this.varieties = const [],
   });
+
+  /// Гуруҳ расми қисқа шаклда (эга 2026-12-22, сервер `imageV`, ихтиёрий): юклаш вақти (ms); 0 — йўқ.
+  /// Файл — [smGroupImagePath]; URL — [imageSrc]. Тўлиқ [imageUrl] (эски шакл) бўлса — у устун.
+  final int imageV;
+
+  /// Плитка расми ҳаволаси: [imageUrl] ёки [imageV] дан ([bucket] — Firebase Storage bucket); йўқ — ''.
+  String imageSrc(String bucket) => smGroupImageUrl(groupId: id, imageUrl: imageUrl, imageV: imageV, bucket: bucket);
 
   /// Сотувчи формасидаги тайёр навлар (эга 2026-12-02, сервер `varieties`, ихтиёрий; масалан гуруч: Кенжа, Нукус).
   /// Админ бошқармайди; харидорга фақат таклифлардаги навлар кўринади.
@@ -154,6 +162,7 @@ class SmGroup {
             if (p is String && p.trim().isNotEmpty && p.trim() != id) p.trim(),
       ],
       imageUrl: _str(raw['imageUrl']),
+      imageV: raw['imageV'] is num && (raw['imageV'] as num) > 0 ? (raw['imageV'] as num).toInt() : 0,
       attrs: [
         if (raw['attrs'] is List) ...(raw['attrs'] as List).map(SmGroupAttr.fromMap).whereType<SmGroupAttr>(),
       ],
@@ -164,6 +173,23 @@ class SmGroup {
       ],
     );
   }
+}
+
+/// Гуруҳ расми файли номи (эга 2026-12-22) — `platform_images/` ичида; сервер `GROUP_KEYS` `imageV` изоҳи билан бир хил.
+String smGroupImageDocId(String groupId, int v) => 'sm_grp_${groupId}_$v';
+
+/// Гуруҳ расми Storage йўли: `platform_images/sm_grp_{groupId}_{imageV}.jpg` (доим JPEG).
+String smGroupImagePath(String groupId, int v) => 'platform_images/${smGroupImageDocId(groupId, v)}.jpg';
+
+/// Token'сиз оммавий ҳавола — storage.rules `platform_images`: `allow read: if true`.
+String smStorageMediaUrl(String bucket, String path) =>
+    'https://firebasestorage.googleapis.com/v0/b/$bucket/o/${Uri.encodeComponent(path)}?alt=media';
+
+/// Гуруҳ расми ҳаволаси: тўлиқ [imageUrl] (эски шакл) устун; акс ҳолда [imageV] > 0 ва [bucket] бор — ясалади; йўқ — ''.
+String smGroupImageUrl({required String groupId, String imageUrl = '', int imageV = 0, required String bucket}) {
+  if (imageUrl.trim().isNotEmpty) return imageUrl.trim();
+  if (imageV <= 0 || bucket.trim().isEmpty || groupId.isEmpty) return '';
+  return smStorageMediaUrl(bucket.trim(), smGroupImagePath(groupId, imageV));
 }
 
 /// Нав: id + 3 тилдаги номлар (таклиф `smVariety` шакли).

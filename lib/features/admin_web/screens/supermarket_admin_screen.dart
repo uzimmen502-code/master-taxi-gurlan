@@ -676,6 +676,21 @@ List<Map<String, dynamic>> smTxUpsertGroup(List<Map<String, dynamic>> cats, int 
   return smTxRenumber(out);
 }
 
+/// Гуруҳ расми (эга 2026-12-22): [imageV] берилса — янги расм (қисқа `imageV`; эски тўлиқ `imageUrl` олинади,
+/// акс ҳолда у устун бўлиб янги расм кўринмасди); `null` — расм олиб ташланади (иккала майдон ҳам).
+@visibleForTesting
+List<Map<String, dynamic>> smTxSetGroupImage(List<Map<String, dynamic>> cats, int ci, int gi, int? imageV) {
+  final out = _txCopy(cats);
+  final gs = _txGroups(out[ci]);
+  final g = Map<String, dynamic>.from(gs[gi])
+    ..remove('imageUrl')
+    ..remove('imageV');
+  if (imageV != null && imageV > 0) g['imageV'] = imageV;
+  gs[gi] = g;
+  out[ci]['groups'] = gs;
+  return out;
+}
+
 /// Ўчириш: фаол таклифи бор гуруҳ — рад (сервер ҳам GROUP_IN_USE); бошқа гуруҳларнинг `pairs`идан ҳам олинади;
 /// тоифадаги охирги гуруҳ — рад (сервер GROUPS_EMPTY).
 @visibleForTesting
@@ -844,6 +859,22 @@ class _SmTaxonomyAdminTabState extends State<SmTaxonomyAdminTab> {
     _apply(r.cats);
   }
 
+  /// Гуруҳ расми юклаш/алмаштириш (эга 2026-12-22) — «Ўзгаришларни сақлаш»гача ҳужжатга ёзилмайди.
+  String? _uploadingGroup;
+  Future<void> _groupPhoto(int ci, int gi) async {
+    final id = '${_txGroups(_cats[ci])[gi]['id']}';
+    setState(() => _uploadingGroup = id);
+    try {
+      final v = await widget.service.pickAndUploadGroupImage(id);
+      if (v != null && mounted) _apply(smTxSetGroupImage(_cats, ci, gi, v));
+    } catch (e) {
+      debugPrint('[SmAdmin] SM_GROUP_PHOTO_UPLOAD_FAILED: $e');
+      if (mounted) setState(() => _msg = 'Расм юкланмади. Қайта уриниб кўринг.');
+    } finally {
+      if (mounted) setState(() => _uploadingGroup = null);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final groups = _tx.categories.fold<int>(0, (n, c) => n + c.groups.length);
@@ -913,9 +944,30 @@ class _SmTaxonomyAdminTabState extends State<SmTaxonomyAdminTab> {
     final used = _inUse.contains(id);
     final names = g['names'] is Map ? g['names'] as Map : const {};
     final syn = g['synonyms'] is List ? (g['synonyms'] as List).join(', ') : '';
+    // Гуруҳ расми (эга 2026-12-22): тўлиқ imageUrl (эски) ёки imageV дан ясалган ҳавола.
+    final img = smGroupImageUrl(
+      groupId: id,
+      imageUrl: g['imageUrl'] is String ? g['imageUrl'] as String : '',
+      imageV: g['imageV'] is num ? (g['imageV'] as num).toInt() : 0,
+      bucket: widget.service.storageBucket,
+    );
+    final uploading = _uploadingGroup == id;
     return ListTile(
       key: ValueKey('sm_admin_tx_group_$id'),
       dense: true,
+      leading: ClipRRect(
+        borderRadius: BorderRadius.circular(6),
+        child: SizedBox(
+          width: 40,
+          height: 40,
+          child: uploading
+              ? const Padding(padding: EdgeInsets.all(10), child: CircularProgressIndicator(strokeWidth: 2))
+              : img.isEmpty
+                  ? const ColoredBox(color: Color(0xFFEFEFEF), child: Icon(Icons.image_outlined, size: 20))
+                  : Image.network(img, key: ValueKey('sm_admin_tx_img_$id'), fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined, size: 20)),
+        ),
+      ),
       title: Text('${names['uz_Cyrl'] ?? id}'),
       subtitle: Text('$id · ${_unitText[g['unit']] ?? g['unit']} · қадам ${g['step']}'
           '${g['weighed'] == true ? ' · тортилади' : ''}${syn.isEmpty ? '' : ' · $syn'}${used ? ' · фаол таклиф бор' : ''}'),
@@ -926,6 +978,19 @@ class _SmTaxonomyAdminTabState extends State<SmTaxonomyAdminTab> {
             icon: const Icon(Icons.arrow_downward),
             onPressed: gi == _txGroups(_cats[ci]).length - 1 ? null : () => _apply(smTxMoveGroup(_cats, ci, gi, 1))),
         IconButton(key: ValueKey('sm_admin_tx_edit_$id'), icon: const Icon(Icons.edit_outlined), onPressed: () => _editGroup(ci, gi: gi)),
+        IconButton(
+          key: ValueKey('sm_admin_tx_photo_$id'),
+          tooltip: img.isEmpty ? 'Расм юклаш' : 'Расм алмаштириш',
+          icon: const Icon(Icons.add_photo_alternate_outlined),
+          onPressed: _busy || _uploadingGroup != null ? null : () => _groupPhoto(ci, gi),
+        ),
+        if (img.isNotEmpty)
+          IconButton(
+            key: ValueKey('sm_admin_tx_photo_del_$id'),
+            tooltip: 'Расмни олиб ташлаш',
+            icon: const Icon(Icons.hide_image_outlined),
+            onPressed: _busy || _uploadingGroup != null ? null : () => _apply(smTxSetGroupImage(_cats, ci, gi, null)),
+          ),
         IconButton(
           key: ValueKey('sm_admin_tx_del_$id'),
           tooltip: used ? 'Фаол таклифи бор — ўчириб бўлмайди' : 'Ўчириш',

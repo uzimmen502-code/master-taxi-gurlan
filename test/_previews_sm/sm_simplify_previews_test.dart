@@ -361,13 +361,8 @@ void main() {
       t,
       SmCheckoutScreen(initialPin: kSmTestPin, controller: c, balance: Stream.value(30000), incentive: Stream.value(0), pickArea: (_) async => null),
       [
+        // Эга 2026-12-22: «Олиб келганда тўлаш» олиб ташланди — фақат ҳамён кўриниши.
         ('f1_checkout_pay_wallet', null, 100000),
-        ('f2_checkout_pay_on_delivery', (t) async {
-          await t.ensureVisible(find.byKey(const ValueKey('sm_pay_on_delivery')));
-          await t.pumpAndSettle();
-          await t.tap(find.byKey(const ValueKey('sm_pay_on_delivery')));
-          await t.pumpAndSettle();
-        }, 100000),
       ],
       size: const Size(375, 900),
     );

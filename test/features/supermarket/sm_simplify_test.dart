@@ -556,17 +556,15 @@ void main() {
     });
   });
 
-  // ─── 4. «Олиб келганда тўлаш» ──────────────────────────────────────────────
-  group('«Олиб келганда тўлаш»', () {
-    test('payload: ҳамёнда майдон йўқ (= wallet), on_delivery — аниқ ва бонус ўчиқ; байрам payload ҳам', () {
+  // ─── 4. «Олиб келганда тўлаш» — эга 2026-12-22: ОЛИБ ТАШЛАНДИ (янги буюртма фақат ҳамёндан); эски буюртмалар
+  // (payOnDelivery) кўрсатилиши сақланади.
+  group('«Олиб келганда тўлаш» (олиб ташланди)', () {
+    test('payload: paymentMethod юборилмайди (= wallet), бонус ёқиқ; байрам payload ҳам', () {
       final c = _controller()..addToCart('p1', 1000);
       final w = smOrderPayload(clientRequestId: 'k', cart: c.cart, address: const {});
       expect([w.containsKey('paymentMethod'), w['useIncentive']], [false, true]);
-      final p = smOrderPayload(clientRequestId: 'k', cart: c.cart, address: const {}, paymentMethod: smPayOnDelivery);
-      expect([p['paymentMethod'], p['useIncentive']], ['on_delivery', false]);
-      final h = smHolidayOrderPayload(clientRequestId: 'k', cart: c.cart, address: const {}, deliveryDate: '2027-05-06',
-          paymentMethod: smPayOnDelivery);
-      expect(h['paymentMethod'], 'on_delivery');
+      final h = smHolidayOrderPayload(clientRequestId: 'k', cart: c.cart, address: const {}, deliveryDate: '2027-05-06');
+      expect([h.containsKey('paymentMethod'), h['useIncentive']], [false, true]);
     });
 
     test('натижа: paymentMethod/cashDue/paymentStatus; эски жавоб — wallet', () {
@@ -588,7 +586,7 @@ void main() {
       }
     });
 
-    testWidgets('экран: «Олиб келганда тўлаш» — бонус ва ҳамён етишмовчилиги йўқ, тугма ёқиқ, payload on_delivery', (t) async {
+    testWidgets('экран: тўлов усули танлови йўқ — фақат ҳамён; баланс 0 — етишмовчилик, тугма ўчиқ', (t) async {
       final api = FakeSupermarketApi();
       final c = _controller(api: api)..addToCart('p1', 1000);
       await t.binding.setSurfaceSize(const Size(420, 2400));
@@ -600,22 +598,19 @@ void main() {
       await t.pumpAndSettle();
       await t.enterText(_k('sm_addr_phone'), '+998 90 123 45 67');
       await t.pump();
-      expect(_k('sm_wallet_short'), findsOneWidget, reason: 'сукут — ҳамён, баланс 0');
+      expect(_k('sm_wallet_short'), findsOneWidget, reason: 'фақат ҳамён, баланс 0');
       expect(_k('sm_incentive_estimate'), findsOneWidget);
-      await _tap(t, 'sm_pay_on_delivery');
-      expect(_k('sm_wallet_short'), findsNothing);
-      expect(_k('sm_incentive_estimate'), findsNothing, reason: 'бонус кўрсатилмайди');
-      expect(_k('sm_cash_due'), findsOneWidget);
-      expect(_k('sm_balance'), findsNothing);
+      expect(_k('sm_balance'), findsOneWidget);
+      expect(_k('sm_hold'), findsOneWidget);
+      for (final k in ['sm_pay_wallet', 'sm_pay_on_delivery', 'sm_cash_due', 'sm_pay_on_delivery_note']) {
+        expect(_k(k), findsNothing, reason: k);
+      }
       await t.ensureVisible(_k('sm_confirm'));
-      expect(t.widget<FilledButton>(_k('sm_confirm')).onPressed, isNotNull);
-      await t.tap(_k('sm_confirm'));
-      await t.pumpAndSettle();
-      expect(api.payloads.single['paymentMethod'], 'on_delivery');
-      expect(api.payloads.single['useIncentive'], isFalse);
+      expect(t.widget<FilledButton>(_k('sm_confirm')).onPressed, isNull);
+      expect(api.payloads, isEmpty);
     });
 
-    testWidgets('совға: «Олиб келганда тўлаш» ўчиқ (босилса ҳам ҳамён қолади)', (t) async {
+    testWidgets('совға: тўлов — ҳамёндан, «Олиб келганда тўлаш» йўқ', (t) async {
       final dated = SmAccess(
         allowed: true,
         feePercent: 11,
@@ -636,8 +631,8 @@ void main() {
         ),
       ));
       await t.pumpAndSettle();
-      expect(find.text('sm_pay_on_delivery_gift'), findsOneWidget);
-      await _tap(t, 'sm_pay_on_delivery');
+      expect(find.text('sm_pay_on_delivery_gift'), findsNothing);
+      expect(_k('sm_pay_on_delivery'), findsNothing);
       expect(_k('sm_cash_due'), findsNothing);
       expect(_k('sm_hold'), findsOneWidget);
     });

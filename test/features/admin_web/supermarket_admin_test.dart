@@ -6,8 +6,10 @@ import 'package:ava_gurlan/features/admin_web/screens/supermarket_admin_screen.d
 import 'package:ava_gurlan/features/admin_web/services/admin_supermarket_service.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_offer.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_taxonomy.dart';
+import 'package:ava_gurlan/features/tv_market/services/shop_photo_pipeline.dart' show buildSinglePhotoJpeg;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 
 import '../supermarket/sm_fixture.dart';
 
@@ -61,6 +63,14 @@ class _FakeAdmin extends AdminSupermarketService {
     sampled.add((productIds, sample));
     return productIds.length;
   }
+  final groupUploads = <String>[];
+  @override
+  Future<int?> pickAndUploadGroupImage(String groupId) async {
+    groupUploads.add(groupId);
+    return 1766400000000;
+  }
+  @override
+  String get storageBucket => 'demo.appspot.com';
   @override
   Future<Map<String, dynamic>?> loadTaxonomyRaw() async => _txRaw();
   @override
@@ -437,6 +447,53 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('JSON нотўғри'), findsOneWidget);
       expect(s.savedTx, isNull);
+    });
+
+    testWidgets('гуруҳ расми (эга 2026-12-22): юклаш → imageV (қисқа) → сақлаш; олиб ташлаш — майдон йўқ', (t) async {
+      await _big(t);
+      final s = _FakeAdmin();
+      await t.pumpWidget(MaterialApp(home: Scaffold(body: SmTaxonomyAdminTab(service: s))));
+      await t.pumpAndSettle();
+      await t.tap(_k('sm_admin_tx_cat_vegetables'));
+      await t.pumpAndSettle();
+      expect(_k('sm_admin_tx_photo_del_onion'), findsNothing, reason: 'расм йўқ');
+      await t.tap(_k('sm_admin_tx_photo_onion'));
+      await t.pumpAndSettle();
+      expect(s.groupUploads, ['onion']);
+      final ni = t.widget<Image>(_k('sm_admin_tx_img_onion')).image as NetworkImage;
+      expect(ni.url,smStorageMediaUrl('demo.appspot.com', 'platform_images/sm_grp_onion_1766400000000.jpg'));
+      await t.tap(_k('sm_admin_tx_photo_del_onion'));
+      await t.pumpAndSettle();
+      expect(_k('sm_admin_tx_img_onion'), findsNothing, reason: 'олиб ташланди');
+      await t.tap(_k('sm_admin_tx_photo_onion'));
+      await t.pumpAndSettle();
+      await t.tap(_k('sm_admin_tx_form_save'));
+      await t.pumpAndSettle();
+      final g0 = ((s.savedTx!.cats.single as Map)['groups'] as List).first as Map;
+      expect([g0['imageV'], g0.containsKey('imageUrl'), g0['unit']], [1766400000000, false, 'kg']);
+    });
+
+    test('гуруҳ расми — соф (эга 2026-12-22): smTxSetGroupImage, smGroupImageUrl, SmGroup.imageV, 800 px JPEG', () {
+      final cats = <Map<String, dynamic>>[
+        {'id': 'c', 'groups': [{'id': 'g', 'imageUrl': 'https://old/x.jpg', 'unit': 'kg'}]},
+      ];
+      final set = smTxSetGroupImage(cats, 0, 0, 1766400000000);
+      expect((set[0]['groups'] as List).first, {'id': 'g', 'unit': 'kg', 'imageV': 1766400000000});
+      expect((smTxSetGroupImage(set, 0, 0, null)[0]['groups'] as List).first, {'id': 'g', 'unit': 'kg'});
+      expect(((cats[0]['groups'] as List).first as Map)['imageUrl'], 'https://old/x.jpg', reason: 'асл ўзгармайди');
+      // Эски тўлиқ imageUrl устун; imageV — ясалади; ҳеч бири / bucket йўқ — ''.
+      expect(smGroupImageUrl(groupId: 'g', imageUrl: 'https://old/x.jpg', imageV: 5, bucket: 'b'), 'https://old/x.jpg');
+      expect(smGroupImageUrl(groupId: 'g', imageV: 5, bucket: 'b'),
+          'https://firebasestorage.googleapis.com/v0/b/b/o/platform_images%2Fsm_grp_g_5.jpg?alt=media');
+      expect([smGroupImageUrl(groupId: 'g', bucket: 'b'), smGroupImageUrl(groupId: 'g', imageV: 5, bucket: '')], ['', '']);
+      final g = SmGroup.fromMap({'id': 'g', 'unit': 'kg', 'imageV': 7}, 'c')!;
+      expect([g.imageV, g.imageSrc('b')], [7, smStorageMediaUrl('b', 'platform_images/sm_grp_g_7.jpg')]);
+      expect(SmGroup.fromMap({'id': 'g', 'unit': 'kg', 'imageV': 'x'}, 'c')!.imageV, 0);
+      final big = img.encodePng(img.Image(width: 1600, height: 900));
+      final out = img.decodeJpg(buildSinglePhotoJpeg(big))!;
+      expect([out.width, out.height], [800, 450]);
+      final small = img.decodeJpg(buildSinglePhotoJpeg(img.encodePng(img.Image(width: 300, height: 200))))!;
+      expect([small.width, small.height], [300, 200], reason: 'кичик расм катталаштирилмайди');
     });
 
     testWidgets('«Тоифалар ва гуруҳлар» (эга 2026-11-28): гуруҳ қўшиш (3 тил, бирлик, қадам, тортилади, синоним, бирга) → тартиб → сақлаш expectedVersion билан; фаол таклифли гуруҳ ўчмайди', (t) async {

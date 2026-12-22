@@ -597,8 +597,6 @@ Map<String, dynamic> smOrderPayload({
   // «Гуруч — деҳқондан» (эга 2026-11-29): харидор кўрган нарх — деҳқон кейин оширса, кафолат муддатида шу нарх
   // (сервер resolveSeenPrice; фақат серверда сақланган олдинги нарх қабул қилинади).
   Map<String, int> seenPrices = const {},
-  // «Олиб келганда тўлаш» (эга 2026-12-08): wallet (сукут) | on_delivery.
-  String paymentMethod = smPayWallet,
 }) =>
     {
       'clientRequestId': clientRequestId,
@@ -615,18 +613,10 @@ Map<String, dynamic> smOrderPayload({
       if (slotId.isNotEmpty && day.isNotEmpty) 'day': day,
       'origin': smOrigins.contains(origin) ? origin : smOriginCatalog,
       // Эга 2026-11-27: бонус ҲАММА супермаркет буюртмасида — қанча қўлланишини сервер ҳал қилади.
-      // «Олиб келганда тўлаш»да бонус қўлланмайди (сервер ҳам қўлламайди).
-      'useIncentive': paymentMethod != smPayOnDelivery,
-      ...smPaymentMethodField(paymentMethod),
+      'useIncentive': true,
+      // Тўлов — фақат ҳамёндан (эга 2026-12-22: «Олиб келганда тўлаш» олиб ташланди). `paymentMethod` юборилмайди
+      // (йўқ = wallet; сервер 'on_delivery'ни ON_DELIVERY_REMOVED билан рад этади).
     };
-
-/// Тўлов усуллари (сервер `SM_PAYMENT_METHODS`).
-const smPayWallet = 'wallet';
-const smPayOnDelivery = 'on_delivery';
-
-/// Payload майдони: ҳамёнда юборилмайди (йўқ = wallet; эски сервер билан мос), on_delivery — аниқ.
-Map<String, dynamic> smPaymentMethodField(String method) =>
-    method == smPayOnDelivery ? const {'paymentMethod': smPayOnDelivery} : const {};
 
 /// Байрам/совға буюртмаси (сервер 5eb77906): `day` ўрнига `deliveryDate`, `origin: 'holiday'`, ихтиёрий `gift`,
 /// `occasionId`/`basketId`, `useIncentive: true` (сервер фақат супермаркет бонусини қўллайди, ҳамёндан қолгани).
@@ -641,8 +631,6 @@ Map<String, dynamic> smHolidayOrderPayload({
   String basketId = '',
   String origin = smOriginHoliday,
   Map<String, int> seenPrices = const {},
-  // Совғада — фақат ҳамён (сервер ON_DELIVERY_NOT_FOR_GIFT); экран ҳам совғада on_delivery бермайди.
-  String paymentMethod = smPayWallet,
 }) =>
     {
       'clientRequestId': clientRequestId,
@@ -660,8 +648,7 @@ Map<String, dynamic> smHolidayOrderPayload({
       'deliveryDate': deliveryDate,
       // Эга 2026-11-28: ҳафталик саватчадан — 'weekly' (сервер deliveryDate'ни ҳар қандай манбада қабул қилади).
       'origin': origin == smOriginWeekly ? smOriginWeekly : smOriginHoliday,
-      'useIncentive': paymentMethod != smPayOnDelivery,
-      ...smPaymentMethodField(paymentMethod),
+      'useIncentive': true,
       if (gift != null) 'gift': gift.toMap(),
       if (occasionId.isNotEmpty) 'occasionId': occasionId,
       if (basketId.isNotEmpty) 'basketId': basketId,

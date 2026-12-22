@@ -15,7 +15,6 @@ import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart' show compute, debugPrint;
 import 'package:flutter/services.dart';
 
@@ -23,6 +22,7 @@ import '../../bread/services/bread_image_storage.dart';
 import '../../tv_market/services/shop_photo_pipeline.dart' show buildSinglePhotoJpeg;
 
 import '../../../repositories/service_config_repository.dart';
+import '../../supermarket/data/supermarket_repository.dart' show smStorageBucket;
 import '../../supermarket/domain/sm_offer.dart';
 import '../../supermarket/domain/sm_qty.dart';
 import '../../supermarket/domain/sm_taxonomy.dart';
@@ -460,13 +460,7 @@ class AdminSupermarketService {
   }
 
   /// Расм ҳаволасини ясаш учун Storage bucket (Firebase ишга туширилмаган — тест — бўш).
-  String get storageBucket {
-    try {
-      return Firebase.app().options.storageBucket ?? '';
-    } catch (_) {
-      return '';
-    }
-  }
+  String get storageBucket => smStorageBucket();
 
   /// Янги таклиф ID (клиентда ясалади — қайта юбориш идемпотент; сервер `PRODUCT_ID_RE` 6–64).
   String newProductId() => _db.collection('platform_products').doc().id;

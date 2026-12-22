@@ -83,7 +83,16 @@ class SmOffer {
     this.attrs = const {},
     this.regionId = '',
     this.video,
+    this.soldMilli = 0,
+    this.createdAt,
   });
+
+  /// Сотилган миқдор (эга 2026-12-22, сервер `smSoldMilli` — етказилган буюртмалардан, бир марта): «Кўп олинган»
+  /// саралаши. Милли бирликда, бутун; йўқ (эски ҳужжат) — 0. Клиент ёзмайди.
+  final int soldMilli;
+
+  /// Таклиф яратилган вақт (сервер `createdAt`, upsertOfferTx): «Янги» саралаши/белгиси; йўқ — `null`.
+  final DateTime? createdAt;
 
   /// Маҳсулот видеоси белгиси (сервер `video`, эга 2026-12-07): `{clipId, posterUrl, seconds}` ёки `null`. Каталог
   /// карточкаси клипни алоҳида ўқимайди — белги шундан (N+1 йўқ). Клиент ёзмайди.
@@ -178,7 +187,7 @@ class SmOffer {
     'name', 'smGroupId', 'smCategoryId', 'smVariety', 'smQuality', 'packLabel', 'unit', 'qtyStep', 'weighed', 'stock',
     'smStatus', 'active', 'price', 'smBuyerPrice', 'imageUrls', 'imageUrl', 'priceUpdatedAt', 'priceUpdatedBy', 'packQty',
     'packUnit', 'packKind', 'smSample', 'smSeller', 'smHarvestYear', 'smPacks', 'smMinQty', 'smSpecial', 'description',
-    'smPartnerKey', 'smRegionId', 'smAttrs', 'video',
+    'smPartnerKey', 'smRegionId', 'smAttrs', 'video', 'smSoldMilli', 'createdAt',
   ];
 
   /// [buyer] = true — харидор кўриниши (эга 2026-12-07 «AVA устамаси»): нарх = сервер ёзган smBuyerPrice (ҳамкор нархи +
@@ -237,6 +246,8 @@ class SmOffer {
           : const {},
       imageUrls: urls is List ? [for (final u in urls) if (u is String && u.trim().isNotEmpty) u.trim()] : (img.isEmpty ? const [] : [img]),
       video: ProductVideoRef.fromMap(d['video']),
+      soldMilli: d['smSoldMilli'] is num && (d['smSoldMilli'] as num) > 0 ? (d['smSoldMilli'] as num).toInt() : 0,
+      createdAt: d['createdAt'] is Timestamp ? (d['createdAt'] as Timestamp).toDate() : null,
     );
   }
 }

@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -19,6 +20,16 @@ import 'sm_catalog_disk.dart';
 
 export '../domain/sm_taxonomy.dart' show smNames;
 export 'sm_catalog_disk.dart' show SmCatalogDiskStore, SmRawCatalog, SmRawCatalogApi;
+
+/// Гуруҳ расми ҳаволаси учун Storage bucket ([SmGroup.imageSrc], эга 2026-12-22) — админ ва харидор учун ягона манба.
+/// Firebase ишга туширилмаган (тест) — ''.
+String smStorageBucket() {
+  try {
+    return Firebase.app().options.storageBucket ?? '';
+  } catch (_) {
+    return '';
+  }
+}
 
 /// Супермаркет сервер чақирувлари учун хато (UI калити + ички код, 25-банд).
 class SmCallError implements Exception {

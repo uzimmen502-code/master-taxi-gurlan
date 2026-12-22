@@ -3273,6 +3273,15 @@ function attachSupermarket(exportsObj, deps) {
       if (after.gift && !after.giftNotifiedAt && hol().giftDispatched(after)) {
         await maybeNotifyGiftDispatch(change, context.params.orderId);
       }
+      // Сотув ҳисоблагичи (эга 2026-12-22, «Кўп олинган»): етказилган буюртма — бир марта. Янги trigger эмас — `orders`
+      // ҳар ёзувида иккинчи чақирув бўлмасин (37-банд); етказилди ва бекор бир-бирини истисно қилади.
+      if (after.smSoldCounted !== true && smSoldCountable(after)) {
+        try {
+          await countSmSold(change.after.ref, context.params.orderId);
+        } catch (e) {
+          log({ action: 'countSmSold', orderId: context.params.orderId, result: 'failed', errorCode: 'SM_SOLD_COUNT_FAILED', error: String(e && e.message || e) });
+        }
+      }
       if (after.smStockRestored === true) return null;
       if (!isCancelled(after) || isCancelled(change.before.data() || {})) return null;
       const orderId = context.params.orderId;
@@ -3308,6 +3317,35 @@ function attachSupermarket(exportsObj, deps) {
       log({ action: 'onSupermarketOrderCancelStock', orderId, result });
       return null;
     });
+
+  /**
+   * Сотув ҳисоблагичи (эга 2026-12-22): `platform_products.smSoldMilli` += етказилган миқдор (милли, бутун), таклиф бўйича.
+   * ИДЕМПОТЕНТ: транзакцияда буюртма қайта ўқилади — `smSoldCounted` бўлса ёки етказилмаган/бекор бўлса ҳеч нарса;
+   * акс ҳолда ҳисоблагичлар ва белги БИТТА commit'да (retry/параллел trigger — фақат биттаси ёзади). Ўчирилган таклиф —
+   * ўтказилади (stub ҳужжат ясалмайди). Гуруҳ бўйича сон — иловада таклифлар йиғиндиси (алоҳида ҳужжат/ўқиш йўқ).
+   * Client ёзолмайди: rules `platform_products` SM ҳужжатида фақат goodsKind/sortOrder/updatedAt (админ).
+   */
+  async function countSmSold(orderRef, orderId) {
+    const result = await db.runTransaction(async (t) => {
+      const snap = await t.get(orderRef);
+      const od = snap.exists ? (snap.data() || {}) : {};
+      if (od.smSoldCounted === true || !smSoldCountable(od)) return 'noop';
+      const deltas = smSoldDeltasOf(od);
+      const pids = Object.keys(deltas);
+      const refs = pids.map((p) => db.collection(PRODUCTS).doc(p));
+      const snaps = await Promise.all(refs.map((r) => t.get(r)));
+      let counted = 0;
+      snaps.forEach((s, i) => {
+        if (!s.exists) return;
+        t.update(refs[i], { smSoldMilli: FV.increment(deltas[pids[i]]) });
+        counted += 1;
+      });
+      t.update(orderRef, { smSoldCounted: true, smSoldCountedAt: ts() });
+      return `counted_${counted}`;
+    });
+    log({ action: 'countSmSold', orderId, result });
+    return result;
+  }
 
   // Ички API (Excel импорт модули учун — таклиф ёзиш йўли ягона бўлсин, 7-банд).
   // ── Ҳамкорлар (эга 2026-11-28) ──
@@ -4777,6 +4815,25 @@ function isCancelled(od) {
   return s === 'rejected' || s === 'cancelled' || fs === 'cancelled';
 }
 
+// supermarket_reports.js бу модулни талаб қилади — кеч юкланади (айланма require йўқ); isDelivered/lineQtyMilli — ягона манба.
+const smReports = () => require('./supermarket_reports');
+
+/** Сотув ҳисоблагичига кирадими (эга 2026-12-22): СМ буюртмаси, якуний «етказилди», бекор/рад ЭМАС. */
+function smSoldCountable(od) {
+  return !!od && od.subtype === 'supermarket' && smReports().isDelivered(od) && !isCancelled(od);
+}
+
+/** Таклиф бўйича етказилган миқдор (милли, бутун): тортилган бўлса actualQty, олинган қатор — 0 ([lineQtyMilli]). */
+function smSoldDeltasOf(od) {
+  const out = {};
+  for (const l of (Array.isArray(od && od.items) ? od.items : [])) {
+    const pid = l && typeof l.productId === 'string' ? l.productId : '';
+    const q = smReports().lineQtyMilli(l);
+    if (pid && q > 0) out[pid] = (out[pid] || 0) + q;
+  }
+  return out;
+}
+
 /** Таксономия версияси учун 3 ҳужжат (callable ва seed бир хил шакл). */
 function buildTaxonomyVersionDocs({ categories, version, previousVersion, actor, ts }) {
   const doc = { categories, version, updatedAt: ts, updatedBy: actor };
@@ -4794,7 +4851,7 @@ module.exports = {
   tashkentParts, availableSlots, gateFromModuleStatus, supermarketGate, gateGeoOfUser, removedGroupIds,
   partnerKeyOf, partnerProductId, effectiveSmStatus, nextModeration, ownStorageUrl, OFFER_CONTENT_KEYS, PARTNER_PREFIX, MODERATION, validateSupermarketTaxonomy, validateSupermarketSettings,
   feeSpecOfOrder, validateOffer, validateCost, offerHasPhoto, checkOfferAttrs, validateGroupAttrs, ATTR_TYPES, validateSupermarketDepartments, keepDepartments, DEPARTMENT_FIELDS, findGroup, offerSearchTokens, priceSupermarketOrder, applyWeights, adjustment,
-  buildTaxonomyVersionDocs, isCancelled, trimDeep, messagesOf,
+  buildTaxonomyVersionDocs, isCancelled, trimDeep, messagesOf, smSoldCountable, smSoldDeltasOf,
   // 2-босқич
   offerSellable, buyerPriceOf, applyShortageReport, applyShortageChoice, chargeAfter, remindOk, listShapeProblem, nextRemindAtMs, advanceRemindMs,
   stableStringify, isPlainObject, stepOk, stepMilliOf,

@@ -16,7 +16,8 @@ import '../../supermarket/supermarket_controller.dart' show smBuyerRegionOf;
 import '../agent/ava_agent_runtime.dart';
 import '../agent/ava_ai_contract.dart' show AvaTarget;
 import '../assistant_entry.dart' show AssistantChatGate, assistantChatOpen, assistantStatusOrNull, openAssistantEntry;
-import '../digest/ava_digest_hub.dart' show openAvaDigestScreen;
+import '../digest/ava_digest_hub.dart' show AvaDigestHub, openAvaDigestScreen;
+import '../digest/ava_digest_repository.dart' show AvaDigestStore;
 import '../guide/ava_guide.dart' show AvaGuideHub;
 import '../models/assistant_chat_context.dart';
 import '../models/assistant_status.dart';
@@ -25,7 +26,7 @@ import '../robot/robot_resolver.dart' show RobotMode;
 import '../screens/assistant_chat_screen.dart';
 import '../screens/price_search_screen.dart';
 import '../services/assistant_service.dart';
-import '../tour/ava_tour_model.dart' show AvaTourHub;
+import '../tour/ava_tour_model.dart' show AvaTourHub, AvaTourStore;
 import 'ava_bubble_controller.dart';
 import 'ava_price_tools.dart';
 import 'ava_robot.dart';
@@ -82,6 +83,29 @@ Future<void> runAvaRobotButton(
       await digest(context);
     case AvaRobotButton.tour:
       AvaTourHub.request();
+  }
+}
+
+/// Янги фойдаланувчи муддати (эга 2026-12-23 «Маъқул, 7 кун етарли»).
+const kAvaRobotNewUserPeriod = Duration(days: 7);
+
+/// Варақ тепаси (эга 2026-12-23): ЯНГИ фойдаланувчи — тур охиригача кўрилмаган ЁКИ илова биринчи очилганидан 7 кун
+/// ўтмаган; ҚАЙТГАН — одатий блок. Соф функция.
+bool avaRobotIsNewUser({required bool tourDone, required DateTime firstOpen, required DateTime now}) =>
+    !tourDone || now.difference(firstOpen) < kAvaRobotNewUserPeriod;
+
+/// Қурилмадаги белгилардан: тур — [AvaTourStore.done] (`ava_tour_done_v1`), биринчи очилиш — мавжуд
+/// [AvaDigestStore.firstOpen] (`ava_digest_first_open_v1`; йўқ ёки бузуқ бўлса — ҳозир ёзилади). Ўқиб бўлмаса —
+/// янги (таништирув таклифи зарарсиз).
+Future<bool> avaRobotNewUserNow({AvaTourStore tour = const AvaTourStore(), AvaDigestStore? store, DateTime? now}) async {
+  final n = now ?? DateTime.now();
+  try {
+    final done = await tour.done();
+    final first = await (store ?? AvaDigestHub.store()).firstOpen(n);
+    return avaRobotIsNewUser(tourDone: done, firstOpen: first, now: n);
+  } catch (e) {
+    debugPrint('[AvaBubble] ROBOT_NEW_USER_CHECK_FAILED: $e');
+    return true;
   }
 }
 
@@ -254,6 +278,7 @@ Future<void> openAvaBubbleAssistant(
   Future<bool> Function()? guestChat,
   Future<void> Function(BuildContext context)? openGuestEntry,
   AvaGuideHub? guide,
+  Future<bool> Function()? newUser,
 }) async {
   final ctx = nav.overlay?.context ?? nav.context;
   // Шу экран бўлимининг таништируви (модул ёпиқ — йўқ).
@@ -293,6 +318,9 @@ Future<void> openAvaBubbleAssistant(
       (supermarketOpen ?? () => ServiceConfigHolder.isOpenable('supermarket'))();
   final taxonomy = loadTaxonomy ?? smTaxonomyCachedOrLoad;
   final names = loadRegionNames ?? avaRegionNamesLoad;
+  // Варақ тепаси: янги фойдаланувчи — таништирув/эълон блоки (қурилмадаги икки белги, тармоқсиз). Варақ кутмасдан
+  // очилади — белги ўқилгач блок кўринади.
+  final isNew = (newUser ?? avaRobotNewUserNow)();
   final r = await showModalBottomSheet<AvaQuickResult>(
     context: ctx,
     isScrollControlled: true,
@@ -302,6 +330,7 @@ Future<void> openAvaBubbleAssistant(
       status: status,
       guestChat: guestOpen,
       about: aboutSection != null,
+      newUser: isNew,
       tools: priceTools
           ? AvaPriceTools(
               regionId: region,
@@ -378,9 +407,14 @@ class AvaQuickSheet extends StatefulWidget {
       this.guestChat,
       this.animateRobot = true,
       this.tools,
-      this.about = false});
+      this.about = false,
+      this.newUser});
 
   final String module;
+
+  /// Янги фойдаланувчими ([avaRobotIsNewUser]) — тепада таништирув/эълон блоки ([AvaHelperNewUserBlock]). `null` —
+  /// одатий блок; ўқилаётганда блок жойи бўш (бир блокдан бошқасига сакраш бўлмасин).
+  final Future<bool>? newUser;
 
   /// «Бу экран ҳақида» тугмаси (шу экран бўлимининг йўриқномаси бор — G1).
   final bool about;
@@ -403,9 +437,22 @@ class _AvaQuickSheetState extends State<AvaQuickSheet> {
   bool _statusDone = false;
   bool _guestChat = false;
 
+  /// `null` — ҳали ўқиляпти.
+  bool? _newUser;
+
   @override
   void initState() {
     super.initState();
+    final nu = widget.newUser;
+    if (nu == null) {
+      _newUser = false;
+    } else {
+      nu.then((v) {
+        if (mounted) setState(() => _newUser = v);
+      }, onError: (Object _) {
+        if (mounted) setState(() => _newUser = true);
+      });
+    }
     widget.guestChat?.then((open) {
       if (mounted && open) setState(() => _guestChat = true);
     });
@@ -493,11 +540,22 @@ class _AvaQuickSheetState extends State<AvaQuickSheet> {
               ),
             ]),
             const SizedBox(height: 10),
-            // «AVA ёрдамчиси» (эга 2026-12-23) — БИРИНЧИ: ёзиш майдони ва 4 тугма → тўлиқ экран.
-            AvaHelperBlock(
-              onMode: (m) => Navigator.pop(context, AvaQuickResult.helper(helperMode: m)),
-              onText: (t) => Navigator.pop(context, AvaQuickResult.helper(helperText: t)),
-            ),
+            // «AVA ёрдамчиси» (эга 2026-12-23) — БИРИНЧИ: ёзиш майдони ва 4 тугма → тўлиқ экран. Янги фойдаланувчига —
+            // таништирув (мавжуд тур тугмаси) ва эълон; одатий блок «Бошқа ёрдам» ичида.
+            if (_newUser == null)
+              const SizedBox(key: ValueKey('robot_top_pending'), height: 8)
+            else if (_newUser!)
+              AvaHelperNewUserBlock(
+                onTour: () => Navigator.pop(context, const AvaQuickResult.button(AvaRobotButton.tour)),
+                onAnnounce: () => Navigator.pop(context, const AvaQuickResult.helper(helperMode: RobotMode.announce)),
+                onMode: (m) => Navigator.pop(context, AvaQuickResult.helper(helperMode: m)),
+                onText: (t) => Navigator.pop(context, AvaQuickResult.helper(helperText: t)),
+              )
+            else
+              AvaHelperBlock(
+                onMode: (m) => Navigator.pop(context, AvaQuickResult.helper(helperMode: m)),
+                onText: (t) => Navigator.pop(context, AvaQuickResult.helper(helperText: t)),
+              ),
             const SizedBox(height: 12),
             // Эга 2026-12-17: AI'сиз тугмалар — доим (меҳмонга ҳам), AI модели чақирилмайди. 12-23: кичик қаторлар.
             Column(

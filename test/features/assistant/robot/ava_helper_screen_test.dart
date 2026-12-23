@@ -72,7 +72,11 @@ void main() {
       ));
       final pushed = <Widget>[];
       unawaited(openAvaBubbleAssistant(key.currentState!,
-          module: AvaBubbleModules.home, phone: () async => '', push: (w) async => pushed.add(w), guestChat: () async => false));
+          module: AvaBubbleModules.home,
+          phone: () async => '',
+          push: (w) async => pushed.add(w),
+          guestChat: () async => false,
+          newUser: () async => false));
       await tester.pumpAndSettle();
       return pushed;
     }

@@ -8618,5 +8618,9 @@
   "robot_q_did_you_mean": "Что вы имели в виду?",
   "robot_q_intent": "Что хотите сделать?",
   "robot_toast_search": "{place}: открыл по запросу «{query}»",
-  "robot_q_market_or_sm": "{word}: купить — {market} или Супермаркет с доставкой до дома?"
+  "robot_q_market_or_sm": "{word}: купить — {market} или Супермаркет с доставкой до дома?",
+  "robot_new_title": "Познакомить вас с AVA или хотите дать объявление?",
+  "robot_new_tour": "Познакомь с AVA",
+  "robot_new_announce": "Дам объявление",
+  "robot_more_help": "Другая помощь"
 }

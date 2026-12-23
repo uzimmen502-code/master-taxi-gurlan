@@ -8618,5 +8618,9 @@
   "robot_q_did_you_mean": "Qaysi birini nazarda tutdingiz?",
   "robot_q_intent": "Nima qilmoqçisiz?",
   "robot_toast_search": "{place}: «{query}» böyiça oçdim",
-  "robot_q_market_or_sm": "{word}ni {market}dan olasizmi yoki uygaça yetkazib beradigan Supermarketdan?"
+  "robot_q_market_or_sm": "{word}ni {market}dan olasizmi yoki uygaça yetkazib beradigan Supermarketdan?",
+  "robot_new_title": "Sizga AVA'ni taniştiraymi yoki e'lon berasizmi?",
+  "robot_new_tour": "AVA'ni taniştir",
+  "robot_new_announce": "E'lon beraman",
+  "robot_more_help": "Boşqa yordam"
 }

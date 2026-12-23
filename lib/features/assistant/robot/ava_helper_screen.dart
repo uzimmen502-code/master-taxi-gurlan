@@ -198,47 +198,66 @@ class _AvaHelperInputState extends State<AvaHelperInput> {
   }
 }
 
-/// Робот варағининг янги биринчи блоки: савол, изоҳ, ёзиш майдони, 2×2 тугма.
-class AvaHelperBlock extends StatelessWidget {
-  const AvaHelperBlock({super.key, required this.onMode, required this.onText});
+/// Катта тугма (2×2 тўр ва янги фойдаланувчи блоки): тўқ сариқ ҳошия, белги ва ном; катта шрифтда баландлашади.
+class _BigTile extends StatelessWidget {
+  const _BigTile({required this.tileKey, required this.icon, required this.label, required this.onTap});
 
-  final ValueChanged<RobotMode> onMode;
-  final ValueChanged<String> onText;
+  final Key tileKey;
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
 
-  Widget _tile(BuildContext context, RobotMode m) => Expanded(
-        child: Material(
-          color: _kTile,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: const BorderSide(color: _kBorder, width: 1.5),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            key: ValueKey('robot_mode_btn_${m.name}'),
-            onTap: () => onMode(m),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 84),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Icon(_kModeIcons[m], color: _kTileIcon, size: 26),
-                  const SizedBox(height: 8),
-                  Text(context.tr(kRobotModeLabelKeys[m]!),
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _kInk, height: 1.25)),
-                ]),
-              ),
+  @override
+  Widget build(BuildContext context) => Material(
+        color: _kTile,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: _kBorder, width: 1.5),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: tileKey,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 84),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(icon, color: _kTileIcon, size: 26),
+                const SizedBox(height: 8),
+                Text(label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _kInk, height: 1.25)),
+              ]),
             ),
           ),
         ),
       );
+}
 
-  Widget _row(BuildContext context, RobotMode a, RobotMode b) => IntrinsicHeight(
-        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          _tile(context, a),
-          const SizedBox(width: 9),
-          _tile(context, b),
-        ]),
+Widget _tileRow(Widget a, Widget b) => IntrinsicHeight(
+      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(child: a),
+        const SizedBox(width: 9),
+        Expanded(child: b),
+      ]),
+    );
+
+/// Робот варағининг биринчи блоки: савол, изоҳ, ёзиш майдони, 2×2 тугма. [showTitle] `false` — янги фойдаланувчи
+/// блокидаги «Бошқа ёрдам» ичида (савол у ерда бор).
+class AvaHelperBlock extends StatelessWidget {
+  const AvaHelperBlock({super.key, required this.onMode, required this.onText, this.showTitle = true});
+
+  final ValueChanged<RobotMode> onMode;
+  final ValueChanged<String> onText;
+  final bool showTitle;
+
+  Widget _tile(BuildContext context, RobotMode m) => _BigTile(
+        tileKey: ValueKey('robot_mode_btn_${m.name}'),
+        icon: _kModeIcons[m]!,
+        label: context.tr(kRobotModeLabelKeys[m]!),
+        onTap: () => onMode(m),
       );
+
+  Widget _row(BuildContext context, RobotMode a, RobotMode b) => _tileRow(_tile(context, a), _tile(context, b));
 
   @override
   Widget build(BuildContext context) {
@@ -247,16 +266,82 @@ class AvaHelperBlock extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(context.tr('robot_nav_title'),
-            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: _kInk)),
-        const SizedBox(height: 2),
-        Text(context.tr('robot_nav_lead'), style: const TextStyle(fontSize: 13.5, color: _kText)),
-        const SizedBox(height: 10),
+        if (showTitle) ...[
+          Text(context.tr('robot_nav_title'),
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: _kInk)),
+          const SizedBox(height: 2),
+          Text(context.tr('robot_nav_lead'), style: const TextStyle(fontSize: 13.5, color: _kText)),
+          const SizedBox(height: 10),
+        ],
         AvaHelperInput(fieldKey: const ValueKey('robot_nav_input'), hintKey: 'robot_nav_hint', onSubmit: onText),
         const SizedBox(height: 11),
         _row(context, RobotMode.sell, RobotMode.buy),
         const SizedBox(height: 9),
         _row(context, RobotMode.announce, RobotMode.service),
+      ],
+    );
+  }
+}
+
+/// Янги фойдаланувчи блоки (эга 2026-12-23 «Маъқул, 7 кун етарли»): «Сизга AVA'ни таништирайми ёки эълон берасизми?»,
+/// [AVA'ни таништир] (мавжуд тур) ва [Эълон бераман] («Эълон бермоқчиман» оқими); остида «Бошқа ёрдам ▾» — одатий
+/// блок (ёзиш майдони ва 4 тугма) очилади.
+class AvaHelperNewUserBlock extends StatefulWidget {
+  const AvaHelperNewUserBlock({
+    super.key,
+    required this.onTour,
+    required this.onAnnounce,
+    required this.onMode,
+    required this.onText,
+  });
+
+  final VoidCallback onTour;
+  final VoidCallback onAnnounce;
+  final ValueChanged<RobotMode> onMode;
+  final ValueChanged<String> onText;
+
+  @override
+  State<AvaHelperNewUserBlock> createState() => _AvaHelperNewUserBlockState();
+}
+
+class _AvaHelperNewUserBlockState extends State<AvaHelperNewUserBlock> {
+  bool _more = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      key: const ValueKey('robot_new_block'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(context.tr('robot_new_title'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: _kInk)),
+        const SizedBox(height: 11),
+        _tileRow(
+          _BigTile(
+            tileKey: const ValueKey('robot_new_tour'),
+            icon: Icons.explore_outlined,
+            label: context.tr('robot_new_tour'),
+            onTap: widget.onTour,
+          ),
+          _BigTile(
+            tileKey: const ValueKey('robot_new_announce'),
+            icon: Icons.campaign_outlined,
+            label: context.tr('robot_new_announce'),
+            onTap: widget.onAnnounce,
+          ),
+        ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            key: const ValueKey('robot_more_help'),
+            style: TextButton.styleFrom(foregroundColor: _kAccent, padding: const EdgeInsets.symmetric(horizontal: 4)),
+            iconAlignment: IconAlignment.end,
+            icon: Icon(_more ? Icons.expand_less_rounded : Icons.expand_more_rounded),
+            label: Text(context.tr('robot_more_help'), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+            onPressed: () => setState(() => _more = !_more),
+          ),
+        ),
+        if (_more) AvaHelperBlock(showTitle: false, onMode: widget.onMode, onText: widget.onText),
       ],
     );
   }

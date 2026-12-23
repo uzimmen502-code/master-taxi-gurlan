@@ -137,7 +137,9 @@ void main() {
             module: AvaBubbleModules.supermarket,
             phone: () async => '998901234567',
             service: svc,
-            push: (w) async => pushed.add(w)));
+            push: (w) async => pushed.add(w),
+            // Қайтган фойдаланувчи (тур кўрилган, 7 кундан кўп) — одатий блок.
+            newUser: () async => false));
         await tester.pumpAndSettle();
         for (final b in AvaRobotButton.values) {
           expect(find.byKey(ValueKey('ava_robot_btn_${b.name}')), findsOneWidget, reason: b.name);

@@ -1,0 +1,2425 @@
+{
+ "_about": "AVA ёрдамчиси луғати — ЯГОНА манба (эга 2026-12-23 «маъқул», preview/robot_dictionary_draft.html A–D). Сўз = «ўзбек кирилл|лотин|рус» («/» — муқобил шакллар). Робот AI эмас: фақат шу луғат.",
+ "version": 1,
+ "counts": {
+  "sellWords": 360,
+  "goPhrases": 214,
+  "ambiguous": 23,
+  "intentWords": 42
+ },
+ "intents": [
+  {
+   "id": "sell",
+   "name": "1. СОТИШ",
+   "words": [
+    "сотаман|sotaman|продаю",
+    "сотмоқчиман|sotmoqchiman|хочу продать",
+    "сотилади|sotiladi|продаётся",
+    "сотувда|sotuvda|в продаже",
+    "сотувга қўяман|sotuvga|выставляю",
+    "эълон бермоқчиман|e'lon bermoqchiman|дать объявление",
+    "эълон жойлаш|joylash|разместить",
+    "арзон бераман|arzon beraman|отдам дёшево",
+    "сатаман|sataman|продаю"
+   ]
+  },
+  {
+   "id": "offer",
+   "name": "2. ХИЗМАТ КЎРСАТИШ",
+   "words": [
+    "хизмат кўрсатаман|xizmat|оказываю услуги",
+    "устаман|ustaman|я мастер",
+    "таъмирлайман|ta'mirlayman|ремонтирую",
+    "тузатаман|tuzataman|чиню",
+    "қилиб бераман|qilib beraman|сделаю",
+    "буюртма оламан|buyurtma olaman|принимаю заказы",
+    "ясайман|yasayman|изготавливаю",
+    "дарс бераман|dars beraman|даю уроки",
+    "ташиб бераман|tashib beraman|перевезу"
+   ]
+  },
+  {
+   "id": "hire",
+   "name": "3. ХОДИМ ОЛИШ",
+   "words": [
+    "ходим керак|xodim kerak|требуется сотрудник",
+    "ишчи керак|ishchi kerak|нужен рабочий",
+    "ишга оламан|ishga olaman|возьму на работу",
+    "ишга таклиф қиламан|taklif|приглашаю на работу",
+    "вакансия бор|vakansiya|есть вакансия",
+    "требуется|trebuyetsya|требуется",
+    "ёрдамчи керак|yordamchi kerak|нужен помощник"
+   ]
+  },
+  {
+   "id": "rent_out",
+   "name": "4. ИЖАРАГА БЕРИШ",
+   "words": [
+    "ижарага бераман|ijaraga beraman|сдаю",
+    "ижарага берилади|ijaraga beriladi|сдаётся",
+    "кунликка бераман|kunlikka|посуточно",
+    "квартирант оламан|kvartirant olaman|возьму квартирантов",
+    "ижарачи керак|ijarachi kerak|нужен арендатор"
+   ]
+  },
+  {
+   "id": "need",
+   "name": "5. КЕРАК / ҚИДИРИШ / БУЮРТМА",
+   "words": [
+    "керак|kerak|нужно",
+    "қидиряпман|qidiryapman|ищу",
+    "излаяпман|izlayapman|ищу",
+    "олмоқчиман|olmoqchiman|хочу купить",
+    "сотиб оламан|sotib olaman|куплю",
+    "буюртма|buyurtma|заказ",
+    "буюртма бермоқчиман|buyurtma bermoqchiman|хочу заказать",
+    "чақир|chaqir|вызови",
+    "олиб келинг|olib keling|привезите",
+    "қаерда бор|qayerda bor|где есть",
+    "ижарага оламан|ijaraga olaman|сниму",
+    "очиб бер|ochib ber|открой"
+   ]
+  }
+ ],
+ "intentVariants": {
+  "_status": "PROPOSED (эга тасдиқлаши керак): рус тилидаги шакл ўзгаришлари, луғатдаги сўзларнинг ўзи ўзгармайди",
+  "need": [
+   "нужен",
+   "нужна",
+   "нужны"
+  ],
+  "sell": [
+   "продам"
+  ]
+ },
+ "sell": [
+  {
+   "id": "livestock",
+   "group": "market",
+   "name": "Мол бозори",
+   "marketId": "livestock",
+   "cats": [
+    {
+     "cat": "cattle",
+     "label": "cattle · Қорамол",
+     "words": [
+      "сигир|sigir|корова",
+      "бузоқ|buzoq|телёнок",
+      "ҳўкиз|ho'kiz|бык",
+      "буқа|buqa|бык-производитель",
+      "ғунажин|g'unajin|тёлка",
+      "тана|tana|бычок",
+      "қорамол|qoramol|КРС",
+      "соғин сигир|sog'in sigir|дойная корова",
+      "бўғоз сигир|bo'g'oz sigir|стельная корова"
+     ]
+    },
+    {
+     "cat": "sheep_goat",
+     "label": "sheep_goat · Қўй-эчки",
+     "words": [
+      "қўй|qo'y|овца",
+      "қўзи|qo'zi|ягнёнок",
+      "совлиқ|sovliq|овцематка",
+      "қўчқор|qo'chqor|баран",
+      "ҳисори қўй|hisori|гиссарская",
+      "эчки|echki|коза",
+      "улоқ|uloq|козлёнок",
+      "така|taka|козёл",
+      "қурбонликка қўй|qurbonlik|на курбан"
+     ]
+    },
+    {
+     "cat": "horse",
+     "label": "horse · От",
+     "words": [
+      "от|ot|лошадь",
+      "той|toy|жеребёнок",
+      "бия|biya|кобыла",
+      "айғир|ayg'ir|жеребец",
+      "эшак|eshak|осёл"
+     ]
+    },
+    {
+     "cat": "poultry",
+     "label": "poultry · Парранда (тирик)",
+     "words": [
+      "тирик товуқ|tirik tovuq|живая курица",
+      "хўроз|xo'roz|петух",
+      "жўжа|jo'ja|цыплята",
+      "бройлер жўжа|broyler|бройлер",
+      "курка|kurka|индюк",
+      "ғоз|g'oz|гусь",
+      "ўрдак|o'rdak|утка",
+      "бедана|bedana|перепёлка",
+      "каптар|kaptar|голубь",
+      "тухумдан чиққан жўжа|inkubator|инкубаторские"
+     ]
+    },
+    {
+     "cat": "other",
+     "label": "other · Бошқа",
+     "words": [
+      "туя|tuya|верблюд",
+      "қуён|quyon|кролик",
+      "асалари|asalari|пчёлы/улей",
+      "кучук|kuchuk|щенок"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "auto",
+   "group": "market",
+   "name": "Мошина бозори",
+   "marketId": "auto",
+   "cats": [
+    {
+     "cat": "cars",
+     "label": "cars · Авто",
+     "words": [
+      "Нексия|Nexia|Нексия",
+      "Кобальт|Cobalt|Кобальт",
+      "Дамас|Damas|Дамас",
+      "Жентра|Gentra|Джентра",
+      "Спарк|Spark|Спарк",
+      "Ласетти|Lacetti|Лачетти",
+      "Матиз|Matiz|Матиз",
+      "Малибу|Malibu|Малибу",
+      "Тико|Tico|Тико",
+      "Каптива|Captiva|Каптива",
+      "Трекер|Tracker|Трекер",
+      "Жигули|Jiguli|Жигули/ВАЗ",
+      "енгил мошина|yengil mashina|легковой авто"
+     ]
+    },
+    {
+     "cat": "moto",
+     "label": "moto · Мото",
+     "words": [
+      "мотоцикл|mototsikl|мотоцикл",
+      "скутер|skuter|скутер",
+      "мопед|moped|мопед",
+      "мотороллер/уч ғилдирак|motoroller|трицикл"
+     ]
+    },
+    {
+     "cat": "tech",
+     "label": "tech · Махсус техника",
+     "words": [
+      "трактор|traktor|трактор",
+      "МТЗ|MTZ|Беларус",
+      "комбайн|kombayn|комбайн",
+      "экскаватор|ekskavator|экскаватор",
+      "КамАЗ|Kamaz|КамАЗ",
+      "Исузу|Isuzu|Исузу",
+      "Лабо|Labo|Лабо",
+      "прицеп|pritsep|прицеп",
+      "тележка|telejka|тележка"
+     ]
+    },
+    {
+     "cat": "parts",
+     "label": "parts · Эҳтиёт қисм",
+     "words": [
+      "эҳтиёт қисм|ehtiyot qism|запчасти",
+      "балон|ballon|шина",
+      "диск|disk|диски",
+      "аккумулятор|akkumulyator|аккумулятор",
+      "мотор|motor|двигатель",
+      "каробка|karobka|КПП",
+      "фара|fara|фара",
+      "бампер|bamper|бампер",
+      "стартёр|startyor|стартер",
+      "ойна|oyna|стекло"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "meat",
+   "group": "market",
+   "name": "Гўшт бозори",
+   "marketId": "meat",
+   "cats": [
+    {
+     "cat": "beef",
+     "label": "beef · Мол",
+     "words": [
+      "гўшт|go'sht|мясо",
+      "мол гўшти|mol go'shti|говядина",
+      "қийма|qiyma|фарш",
+      "суяк|suyak|кости",
+      "жигар|jigar|печень",
+      "калла-поча|kalla-pocha|голова-ножки",
+      "тил|til|язык"
+     ]
+    },
+    {
+     "cat": "mutton",
+     "label": "mutton · Қўй",
+     "words": [
+      "қўй гўшти|qo'y go'shti|баранина",
+      "думба|dumba|курдюк",
+      "эчки гўшти|echki go'shti|козлятина",
+      "қўзи гўшти|qo'zi go'shti|ягнятина"
+     ]
+    },
+    {
+     "cat": "poultry",
+     "label": "poultry · Парранда (гўшт)",
+     "words": [
+      "товуқ гўшти|tovuq go'shti|курица",
+      "сон|son|окорочка",
+      "қанот|qanot|крылья",
+      "филе|file|филе",
+      "курка гўшти|kurka|индейка",
+      "ўрдак гўшти|o'rdak|утятина"
+     ]
+    },
+    {
+     "cat": "fish",
+     "label": "fish · Балиқ",
+     "words": [
+      "балиқ|baliq|рыба",
+      "сазан|sazan|карп",
+      "лаққа|laqqa|сом",
+      "оқ амур|amur|амур",
+      "дўнгпешона|do'ngpeshona|толстолобик",
+      "судак|sudak|судак"
+     ]
+    },
+    {
+     "cat": "other",
+     "label": "other · Бошқа",
+     "words": [
+      "от гўшти|ot go'shti|конина",
+      "қази|qazi|казы"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "farm",
+   "group": "market",
+   "name": "Деҳқон бозори",
+   "marketId": "farm",
+   "cats": [
+    {
+     "cat": "vegetables",
+     "label": "vegetables · Сабзавот",
+     "words": [
+      "картошка|kartoshka|картофель",
+      "пиёз|piyoz|лук",
+      "сабзи|sabzi|морковь",
+      "помидор|pomidor|помидоры",
+      "бодринг|bodring|огурцы",
+      "карам|karam|капуста",
+      "қалампир|qalampir|перец",
+      "саримсоқ|sarimsoq|чеснок",
+      "лавлаги|lavlagi|свёкла",
+      "турп|turp|редька",
+      "бақлажон|baqlajon|баклажан",
+      "кўкат|ko'kat|зелень"
+     ]
+    },
+    {
+     "cat": "fruits",
+     "label": "fruits · Мева",
+     "words": [
+      "олма|olma|яблоки",
+      "узум|uzum|виноград",
+      "ўрик|o'rik|урюк",
+      "шафтоли|shaftoli|персик",
+      "нок|nok|груша",
+      "анор|anor|гранат",
+      "беҳи|behi|айва",
+      "гилос|gilos|черешня",
+      "хурмо|xurmo|хурма",
+      "анжир|anjir|инжир",
+      "ёнғоқ|yong'oq|орехи"
+     ]
+    },
+    {
+     "cat": "melons",
+     "label": "melons · Полиз",
+     "words": [
+      "қовун|qovun|дыня",
+      "тарвуз|tarvuz|арбуз",
+      "ошқовоқ|qovoq|тыква"
+     ]
+    },
+    {
+     "cat": "grain",
+     "label": "grain · Дон",
+     "words": [
+      "гуруч|guruch|рис",
+      "шоли|sholi|рис-сырец",
+      "буғдой|bug'doy|пшеница",
+      "арпа|arpa|ячмень",
+      "маккажўхори|makkajo'xori|кукуруза",
+      "мош|mosh|маш",
+      "ловия|loviya|фасоль",
+      "ун|un|мука"
+     ]
+    },
+    {
+     "cat": "other",
+     "label": "other · Бошқа",
+     "words": [
+      "асал|asal|мёд",
+      "беда|beda|люцерна",
+      "сомон|somon|солома",
+      "ем|yem|корм",
+      "кўчат|ko'chat|саженцы"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "electronics",
+   "group": "market",
+   "name": "Электроника бозори",
+   "marketId": "electronics",
+   "cats": [
+    {
+     "cat": "phones",
+     "label": "phones · Смартфон",
+     "words": [
+      "телефон|telefon|телефон",
+      "смартфон|smartfon|смартфон",
+      "Айфон|iPhone|Айфон",
+      "Самсунг|Samsung|Самсунг",
+      "Редми|Redmi|Редми",
+      "кнопкали телефон|knopkali|кнопочный"
+     ]
+    },
+    {
+     "cat": "laptops",
+     "label": "laptops / computers / tablets",
+     "words": [
+      "ноутбук|noutbuk|ноутбук"
+     ]
+    },
+    {
+     "cat": "computers",
+     "label": "laptops / computers / tablets",
+     "words": [
+      "компьютер|kompyuter|компьютер"
+     ]
+    },
+    {
+     "cat": "",
+     "label": "laptops / computers / tablets",
+     "words": [
+      "монитор|monitor|монитор",
+      "принтер|printer|принтер"
+     ]
+    },
+    {
+     "cat": "tablets",
+     "label": "laptops / computers / tablets",
+     "words": [
+      "планшет|planshet|планшет"
+     ]
+    },
+    {
+     "cat": "tv",
+     "label": "tv · Телевизор",
+     "words": [
+      "телевизор|televizor|телевизор",
+      "смарт ТВ|smart TV|Smart TV",
+      "антенна|antenna|антенна/тюнер"
+     ]
+    },
+    {
+     "cat": "smartwatches",
+     "label": "smartwatches / audio_video / accessories",
+     "words": [
+      "смарт соат|smart soat|смарт-часы"
+     ]
+    },
+    {
+     "cat": "audio_video",
+     "label": "smartwatches / audio_video / accessories",
+     "words": [
+      "қулоқчин|quloqchin|наушники",
+      "колонка|kolonka|колонка",
+      "камера|kamera|камера",
+      "видеокузатув|videokuzatuv|видеонаблюдение"
+     ]
+    },
+    {
+     "cat": "accessories",
+     "label": "smartwatches / audio_video / accessories",
+     "words": [
+      "зарядка|zaryadka|зарядка",
+      "павербанк|powerbank|повербанк",
+      "флешка|fleshka|флешка"
+     ]
+    },
+    {
+     "cat": "",
+     "label": "smartwatches / audio_video / accessories",
+     "words": [
+      "роутер|router|роутер",
+      "приставка|pristavka|игровая приставка"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "appliances",
+   "group": "market",
+   "name": "Маиший техника бозори",
+   "marketId": "appliances",
+   "cats": [
+    {
+     "cat": "fridges",
+     "label": "fridges / washers / stoves",
+     "words": [
+      "музлаткич|muzlatgich|холодильник",
+      "морозилка|morozilka|морозильник"
+     ]
+    },
+    {
+     "cat": "washers",
+     "label": "fridges / washers / stoves",
+     "words": [
+      "кир ювиш машинаси|kir yuvish mashinasi|стиральная машина",
+      "автомат кир машина|avtomat|стиралка автомат"
+     ]
+    },
+    {
+     "cat": "stoves",
+     "label": "fridges / washers / stoves",
+     "words": [
+      "газ плита|gaz plita|газовая плита",
+      "электр плита|elektr plita|электроплита"
+     ]
+    },
+    {
+     "cat": "",
+     "label": "fridges / washers / stoves",
+     "words": [
+      "духовка|duxovka|духовка"
+     ]
+    },
+    {
+     "cat": "air_conditioners",
+     "label": "air_conditioners / heaters",
+     "words": [
+      "кондиционер|konditsioner|кондиционер"
+     ]
+    },
+    {
+     "cat": "",
+     "label": "air_conditioners / heaters",
+     "words": [
+      "вентилятор|ventilyator|вентилятор"
+     ]
+    },
+    {
+     "cat": "heaters",
+     "label": "air_conditioners / heaters",
+     "words": [
+      "иситгич|isitgich|обогреватель",
+      "бойлер|boyler|бойлер",
+      "газ колонка|gaz kolonka|газовая колонка",
+      "печка|pechka|печка"
+     ]
+    },
+    {
+     "cat": "vacuums",
+     "label": "vacuums / kitchen / other",
+     "words": [
+      "чангюткич|changyutgich|пылесос"
+     ]
+    },
+    {
+     "cat": "kitchen",
+     "label": "vacuums / kitchen / other",
+     "words": [
+      "микроволновка|mikrovolnovka|микроволновка",
+      "электр чойнак|choynak|электрочайник",
+      "мультиварка|multivarka|мультиварка",
+      "блендер|blender|блендер",
+      "гўшт майдалагич|myasorubka|мясорубка"
+     ]
+    },
+    {
+     "cat": "other",
+     "label": "vacuums / kitchen / other",
+     "words": [
+      "дазмол|dazmol|утюг",
+      "тикув машинаси|tikuv mashinasi|швейная машина"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "gold",
+   "group": "gold",
+   "name": "Тилла бозори",
+   "marketId": "gold",
+   "cats": [
+    {
+     "cat": "",
+     "label": "умумий",
+     "words": [
+      "тилла|tilla|золото",
+      "олтин|oltin|золото",
+      "тилла буюм|tilla buyum|ювелирка",
+      "585 проба|585|585 проба",
+      "750 проба|750|750 проба"
+     ]
+    },
+    {
+     "cat": "earrings",
+     "label": "earrings / rings / wedding_rings",
+     "words": [
+      "сирға|sirg'a|серьги"
+     ]
+    },
+    {
+     "cat": "rings",
+     "label": "earrings / rings / wedding_rings",
+     "words": [
+      "узук|uzuk|кольцо",
+      "кўзли узук|ko'zli uzuk|кольцо с камнем"
+     ]
+    },
+    {
+     "cat": "wedding_rings",
+     "label": "earrings / rings / wedding_rings",
+     "words": [
+      "никоҳ узуги|nikoh uzugi|обручальное кольцо"
+     ]
+    },
+    {
+     "cat": "",
+     "label": "neck_chains / bracelet_chains / bangles",
+     "words": [
+      "занжир|zanjir|цепочка"
+     ]
+    },
+    {
+     "cat": "neck_chains",
+     "label": "neck_chains / bracelet_chains / bangles",
+     "words": [
+      "бўйин занжири|bo'yin zanjiri|цепь на шею"
+     ]
+    },
+    {
+     "cat": "bracelet_chains",
+     "label": "neck_chains / bracelet_chains / bangles",
+     "words": [
+      "билак занжири|bilak zanjiri|браслет-цепь"
+     ]
+    },
+    {
+     "cat": "bangles",
+     "label": "neck_chains / bracelet_chains / bangles",
+     "words": [
+      "билагузук|bilaguzuk|браслет"
+     ]
+    },
+    {
+     "cat": "pendants",
+     "label": "pendants / necklaces / sets / other_gold",
+     "words": [
+      "кулон|kulon|кулон"
+     ]
+    },
+    {
+     "cat": "necklaces",
+     "label": "pendants / necklaces / sets / other_gold",
+     "words": [
+      "кольё|kolye|колье"
+     ]
+    },
+    {
+     "cat": "sets",
+     "label": "pendants / necklaces / sets / other_gold",
+     "words": [
+      "комплект|komplekt|гарнитур"
+     ]
+    },
+    {
+     "cat": "",
+     "label": "pendants / necklaces / sets / other_gold",
+     "words": [
+      "келин сеп тилла|sep|приданое золото",
+      "болалар тилласи|bolalar|детское золото",
+      "тилла соат|tilla soat|золотые часы",
+      "тилла тақинчоқ|taqinchoq|украшения",
+      "ишлатилган тилла|ishlatilgan|б/у золото",
+      "синиқ тилла|siniq tilla|золотой лом"
+     ]
+    },
+    {
+     "cat": "neck_chains",
+     "label": "pendants / necklaces / sets / other_gold",
+     "words": [
+      "эркаклар занжири|erkaklar|мужская цепь"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "realty",
+   "group": "realty",
+   "name": "Кўчмас мулк (сотиш ва ижарага бериш)",
+   "cats": [
+    {
+     "cat": "",
+     "label": "уй-жой",
+     "words": [
+      "уй|uy|дом",
+      "ҳовли|hovli|дом с двором",
+      "ҳовли жой|hovli joy|частный дом",
+      "квартира|kvartira|квартира",
+      "кўп қаватли уй|ko'p qavatli|многоэтажка",
+      "1 хонали|1 xonali|1-комнатная",
+      "2 хонали|2 xonali|2-комнатная",
+      "3 хонали|3 xonali|3-комнатная",
+      "хона|xona|комната",
+      "дала ҳовли|dala hovli|дача"
+     ]
+    },
+    {
+     "cat": "",
+     "label": "ер",
+     "words": [
+      "ер|yer|земля",
+      "участка|uchastka|участок",
+      "томорқа|tomorqa|огород",
+      "уй жой учун ер|yer joy|участок под дом"
+     ]
+    },
+    {
+     "cat": "",
+     "label": "тижорат",
+     "words": [
+      "дўкон биноси|do'kon binosi|помещение магазина",
+      "офис|ofis|офис",
+      "бино|bino|здание",
+      "омбор|ombor|склад",
+      "гараж|garaj|гараж",
+      "цех|sex|цех"
+     ]
+    },
+    {
+     "cat": "",
+     "label": "ижарага бериш (ният Г-4)",
+     "rent": true,
+     "words": [
+      "ижарага уй|ijaraga uy|сдаю дом",
+      "квартира ижарага|kvartira ijara|сдаю квартиру",
+      "кунлик ижара|kunlik|посуточно",
+      "квартирант оламан|kvartirant|возьму квартирантов",
+      "студентларга хона|talaba|комната студентам"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "services",
+   "group": "services",
+   "name": "Хизматлар (уста эълони)",
+   "cats": [
+    {
+     "cat": "",
+     "label": "уй таъмири",
+     "words": [
+      "уста|usta|мастер",
+      "сантехник|santexnik|сантехник",
+      "электрик|elektrik|электрик",
+      "сварка|svarka|сварщик",
+      "ғишт терувчи|g'isht|каменщик",
+      "кафелчи|kafel|плиточник",
+      "сувоқчи|suvoq|штукатур",
+      "бўёқчи|bo'yoqchi|маляр",
+      "дурадгор|duradgor|столяр",
+      "мебель ясайман|mebel|мебель на заказ",
+      "пластик ром|plastik rom|пластиковые окна",
+      "том ёпиш|tom|кровля"
+     ]
+    },
+    {
+     "cat": "",
+     "label": "техника таъмири",
+     "words": [
+      "кондиционер устаси|konditsioner usta|ремонт кондиционеров",
+      "музлаткич устаси|muzlatgich usta|ремонт холодильников",
+      "телефон устаси|telefon usta|ремонт телефонов",
+      "компьютер устаси|kompyuter usta|ремонт компьютеров",
+      "автоуста|avtousta|автослесарь",
+      "автоэлектрик|avtoelektrik|автоэлектрик"
+     ]
+    },
+    {
+     "cat": "",
+     "label": "шахсий ва тўй",
+     "words": [
+      "сартарош|sartarosh|парикмахер",
+      "тикувчи|tikuvchi|швея",
+      "тўй ошпази|to'y oshpaz|повар на свадьбу",
+      "фотограф|fotograf|фотограф",
+      "видеооператор|video|видеосъёмка",
+      "бошловчи|boshlovchi|ведущий/тамада",
+      "созанда|sozanda|музыканты",
+      "тозалаш|tozalash|уборка"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ads",
+   "group": "ads",
+   "name": "Эълонлар (умумий)",
+   "cats": [
+    {
+     "cat": "",
+     "label": "умумий",
+     "words": [
+      "эълон бермоқчиман|e'lon|дать объявление",
+      "йўқотдим|yo'qotdim|потерял",
+      "ҳужжат йўқолди|hujjat|потерял документы",
+      "топиб олдим|topib oldim|нашёл",
+      "бепул бераман|bepul|отдам даром",
+      "маълумот учун|ma'lumot|к сведению",
+      "табрик|tabrik|поздравление",
+      "ёрдам керак|yordam|нужна помощь",
+      "алмашаман|almashaman|обмен",
+      "айирбош|ayirbosh|меняю",
+      "ҳайвон йўқолди|hayvon|пропало животное",
+      "сигир йўқолди|sigir yo'qoldi|пропала корова",
+      "телефон йўқолди|telefon yo'qoldi|потерял телефон",
+      "калит топилди|kalit|найдены ключи",
+      "паспорт топилди|pasport|найден паспорт",
+      "тадбир|tadbir|мероприятие",
+      "курс очилди|kurs|открылся курс",
+      "акция|aksiya|акция",
+      "чегирма|chegirma|скидка",
+      "хайрия|xayriya|благотворительность"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "vacancies",
+   "group": "vacancies",
+   "name": "Вакансия (ходим олиш)",
+   "cats": [
+    {
+     "cat": "",
+     "label": "лавозимлар (ният Г-3 билан)",
+     "words": [
+      "сотувчи|sotuvchi|продавец",
+      "ҳайдовчи|haydovchi|водитель",
+      "ошпаз|oshpaz|повар",
+      "официант|ofitsiant|официант",
+      "қоровул|qorovul|охранник",
+      "фаррош|farrosh|уборщица",
+      "кассир|kassir|кассир",
+      "бухгалтер|buxgalter|бухгалтер",
+      "ёрдамчи|yordamchi|помощник",
+      "курьер|kuryer|курьер",
+      "тикувчи|tikuvchi|швея",
+      "омборчи|omborchi|кладовщик",
+      "юк ташувчи|yuk tashuvchi|грузчик",
+      "менежер|menejer|менеджер",
+      "оператор|operator|оператор",
+      "ўқитувчи|o'qituvchi|учитель",
+      "тарбиячи|tarbiyachi|воспитатель",
+      "ҳамшира|hamshira|медсестра",
+      "сартарош|sartarosh|парикмахер",
+      "новвой|novvoy|пекарь"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "yuk_driver",
+   "group": "yuk_driver",
+   "name": "Юк ташиш — «Машинам бор» (ҳайдовчи эълони)",
+   "cats": [
+    {
+     "cat": "",
+     "label": "ҳайдовчи таклифи",
+     "words": [
+      "машинам бор|mashinam bor|есть машина",
+      "юк ташийман|yuk tashiyman|грузоперевозки",
+      "Дамасим бор|Damasim bor|есть Дамас",
+      "Лабом бор|Labom bor|есть Лабо",
+      "Портер|Porter|Портер",
+      "Газель|Gazel|Газель",
+      "КамАЗ билан ташийман|Kamaz|КамАЗ",
+      "самосвал|samosval|самосвал",
+      "пикап|pikap|пикап",
+      "юк машинам бор|yuk mashinam|есть грузовик",
+      "кўчишга ёрдам|ko'chish|помогу с переездом",
+      "тележкали мотоцикл|telejka|мотороллер с кузовом",
+      "эвакуатор|evakuator|эвакуатор",
+      "кран машина|kran|автокран",
+      "манипулятор|manipulyator|манипулятор",
+      "сув ташийман|suv|вожу воду",
+      "қум ташийман|qum|вожу песок",
+      "шағал ташийман|shag'al|вожу щебень",
+      "ғишт ташийман|g'isht|вожу кирпич",
+      "бўш машина бор|bo'sh mashina|свободная машина"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "tutors",
+   "group": "tutors",
+   "name": "Репетитор (дарс бераман)",
+   "cats": [
+    {
+     "cat": "",
+     "label": "фанлар (ният «дарс бераман» билан)",
+     "words": [
+      "дарс бераман|dars beraman|даю уроки",
+      "репетиторман|repetitor|я репетитор",
+      "инглиз тили|ingliz tili|английский",
+      "рус тили|rus tili|русский",
+      "математика|matematika|математика",
+      "кимё|kimyo|химия",
+      "биология|biologiya|биология",
+      "физика|fizika|физика",
+      "она тили|ona tili|родной язык",
+      "тарих|tarix|история",
+      "дастурлаш|dasturlash|программирование",
+      "абитуриент|abituriyent|подготовка к ДТМ",
+      "IELTS|IELTS|IELTS",
+      "мактабга тайёрлов|maktabga|подготовка к школе",
+      "корейс тили|koreys|корейский",
+      "араб тили|arab|арабский",
+      "немис тили|nemis|немецкий",
+      "компьютер саводхонлиги|kompyuter|компьютерная грамотность",
+      "шахмат|shaxmat|шахматы",
+      "мусиқа|musiqa|музыка",
+      "рақс|raqs|танцы"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "aralash",
+   "group": "aralash",
+   "name": "Аралаш (бошқа ҳамма нарса)",
+   "cats": [
+    {
+     "cat": "",
+     "label": "уй-рўзғор",
+     "words": [
+      "мебель|mebel|мебель",
+      "диван|divan|диван",
+      "шкаф|shkaf|шкаф",
+      "каравот|karavot|кровать",
+      "гилам|gilam|ковёр",
+      "парда|parda|шторы",
+      "идиш-товоқ|idish|посуда",
+      "кўрпа-тўшак|ko'rpa|одеяла",
+      "сеп|sep|приданое"
+     ]
+    },
+    {
+     "cat": "",
+     "label": "кийим ва болалар",
+     "words": [
+      "кийим|kiyim|одежда",
+      "оёқ кийим|oyoq kiyim|обувь",
+      "кўйлак|ko'ylak|платье",
+      "болалар аравачаси|aravacha|коляска",
+      "ўйинчоқ|o'yinchoq|игрушки",
+      "велосипед|velosiped|велосипед"
+     ]
+    },
+    {
+     "cat": "",
+     "label": "қурилиш ва бошқа",
+     "words": [
+      "цемент|sement|цемент",
+      "ғишт|g'isht|кирпич",
+      "тахта|taxta|доски",
+      "эшик|eshik|двери",
+      "дераза|deraza|окна",
+      "китоб|kitob|книги",
+      "сумка|sumka|сумка",
+      "атир|atir|духи"
+     ]
+    }
+   ]
+  }
+ ],
+ "go": [
+  {
+   "id": "local_taxi",
+   "name": "Шаҳар ичи такси",
+   "t": "local_taxi.home",
+   "a": {},
+   "words": [
+    "такси керак|taksi kerak|нужно такси",
+    "такси чақир|taksi chaqir|вызови такси",
+    "Гурлан ичида такси|Gurlan|по Гурлану",
+    "тез такси|tez taksi|срочно такси",
+    "мени олиб бор|olib bor|отвези меня",
+    "такси буюртма|buyurtma|заказ такси"
+   ]
+  },
+  {
+   "id": "intercity",
+   "name": "Шаҳарлараро такси",
+   "t": "intercity.search",
+   "a": {},
+   "words": [
+    "Тошкентга такси|Toshkentga|такси в Ташкент",
+    "Урганчга бораман|Urganchga|еду в Ургенч",
+    "Хивага кетаман|Xivaga|в Хиву",
+    "Нукусга|Nukusga|в Нукус",
+    "шаҳарлараро|shaharlararo|межгород",
+    "попутка|poputka|попутка",
+    "йўлдош керак|yo'ldosh|попутчик"
+   ]
+  },
+  {
+   "id": "marshrut",
+   "name": "Маршрут",
+   "t": "marshrut.home",
+   "a": {},
+   "words": [
+    "маршрутка|marshrutka|маршрутка",
+    "йўналишли такси|yo'nalish|маршрутное такси",
+    "автобус|avtobus|автобус",
+    "Урганч–Гурлан маршрут|marshrut|маршрут Ургенч–Гурлан",
+    "маршрут вақти|vaqti|расписание"
+   ]
+  },
+  {
+   "id": "yuk_local",
+   "name": "Юк ташиш (шаҳар ичи)",
+   "t": "yuk_local.home",
+   "a": {},
+   "words": [
+    "юк ташиш|yuk tashish|грузоперевозка",
+    "юким бор|yukim bor|есть груз",
+    "юк машина керак|yuk mashina|нужен грузовик",
+    "Дамас керак|Damas kerak|нужен Дамас",
+    "Лабо керак|Labo kerak|нужен Лабо",
+    "кўчиш|ko'chish|переезд",
+    "мебель олиб бориш|mebel|перевезти мебель",
+    "қум олиб келиш/шағал олиб келиш|qum|привезти песок"
+   ]
+  },
+  {
+   "id": "yuk_intercity",
+   "name": "Шаҳарлараро юк",
+   "t": "yuk_intercity.home",
+   "a": {},
+   "words": [
+    "Тошкентга юк|Toshkentga yuk|груз в Ташкент",
+    "вилоятга юк|viloyat|груз в область",
+    "фура керак|fura|нужна фура",
+    "юк жўнатиш|jo'natish|отправить груз",
+    "шаҳарлараро юк|shaharlararo yuk|межгород груз"
+   ]
+  },
+  {
+   "id": "logistics",
+   "name": "Почта / AVA Logistics",
+   "t": "logistics.home",
+   "a": {},
+   "words": [
+    "почта|pochta|почта",
+    "посилка|posilka|посылка",
+    "жўнатма|jo'natma|отправление",
+    "ҳужжат жўнатиш|hujjat|отправить документы",
+    "Тошкентга посилка|Toshkent|посылка в Ташкент",
+    "жўнатмам қаерда|qayerda|где моя посылка"
+   ]
+  },
+  {
+   "id": "courier",
+   "name": "Курьер / етказиб бериш",
+   "t": "courier.home",
+   "a": {},
+   "words": [
+    "курьер керак|kuryer|нужен курьер",
+    "олиб келиб беринг|olib kelib|доставьте",
+    "етказиб бериш|yetkazib|доставка",
+    "дорихонадан олиб келиш|dorixona|из аптеки",
+    "нарса жўнатиш|narsa|отправить по городу"
+   ]
+  },
+  {
+   "id": "supermarket",
+   "name": "Супермаркет",
+   "t": "supermarket.home",
+   "a": {},
+   "words": [
+    "супермаркет|supermarket|супермаркет",
+    "озиқ-овқат|oziq-ovqat|продукты",
+    "бозорлик қилиш|bozorlik|закупка продуктов",
+    "уйга маҳсулот|uyga|продукты на дом",
+    "ёғ керак|yog'|масло",
+    "шакар|shakar|сахар",
+    "гуруч олмоқчиман|guruch|купить рис",
+    "ун буюртма|un|заказ муки"
+   ]
+  },
+  {
+   "id": "basket",
+   "name": "Саватча",
+   "t": "supermarket.basket",
+   "a": {},
+   "words": [
+    "саватчам|savatcham|моя корзина",
+    "саватча|savatcha|корзина",
+    "ҳафталик рўйхат|haftalik|недельный список",
+    "саватчага қўш|qo'sh|добавь в корзину",
+    "саватчани оч|och|открой корзину"
+   ]
+  },
+  {
+   "id": "food_city",
+   "name": "FOOD City (виртуал бозор)",
+   "t": "food_city.home",
+   "a": {},
+   "words": [
+    "FOOD City|food city|Фуд Сити",
+    "виртуал бозор|virtual bozor|виртуальный базар",
+    "озиқ-овқат бозори|oziq-ovqat bozori|продуктовый базар",
+    "бозор нархлари|bozor narxlari|цены базара",
+    "бозордан озиқ-овқат|bozordan|продукты с базара"
+   ]
+  },
+  {
+   "id": "holiday",
+   "name": "Байрам саватчаси",
+   "t": "holiday.basket",
+   "a": {},
+   "words": [
+    "байрам саватчаси|bayram|праздничная корзина",
+    "Наврўз|Navro'z|Навруз",
+    "Рамазон|Ramazon|Рамадан",
+    "ҳайит|hayit|Хайит",
+    "совға сават|sovg'a|подарочная корзина"
+   ]
+  },
+  {
+   "id": "restaurants",
+   "name": "Кафе / ресторан",
+   "t": "restaurants.list",
+   "a": {},
+   "words": [
+    "кафе|kafe|кафе",
+    "ресторан|restoran|ресторан",
+    "овқат буюртма|ovqat|заказ еды",
+    "ош буюртма|osh|заказать плов",
+    "шашлик|shashlik|шашлык",
+    "сомса|somsa|самса",
+    "лаваш|lavash|лаваш",
+    "пицца|pitsa|пицца",
+    "тушлик|tushlik|обед"
+   ]
+  },
+  {
+   "id": "bread",
+   "name": "Нон",
+   "t": "bread.home",
+   "a": {},
+   "words": [
+    "нон|non|хлеб",
+    "нон буюртма|non buyurtma|заказ хлеба",
+    "тандир нон|tandir|тандырный хлеб",
+    "патир|patir|патыр",
+    "иссиқ нон|issiq non|горячий хлеб",
+    "нон керак|non kerak|нужен хлеб"
+   ]
+  },
+  {
+   "id": "milk",
+   "name": "Сут (MilkPickupScreen)",
+   "t": "milk.home",
+   "a": {},
+   "words": [
+    "сут|sut|молоко",
+    "сут олиб кетиш|olib ketish|забор молока",
+    "сут топшириш|topshirish|сдать молоко",
+    "қатиқ|qatiq|катык",
+    "сут керак|sut kerak|нужно молоко"
+   ],
+   "note": "Модул йўналиши (сут сотиб олиш ёки топшириш) — UNKNOWN, эга аниқласин."
+  },
+  {
+   "id": "carpet",
+   "name": "Гилам ювиш",
+   "t": "carpet.home",
+   "a": {},
+   "words": [
+    "гилам ювиш|gilam yuvish|стирка ковров",
+    "палас ювиш|palas|стирка паласа",
+    "гиламни олиб кетинг|olib keting|заберите ковёр",
+    "ковёр мойка|kovyor|ковромойка",
+    "гилам ювдириш|yuvdirish|постирать ковёр"
+   ]
+  },
+  {
+   "id": "oil_change",
+   "name": "Мой алмаштириш",
+   "t": "oil_change.home",
+   "a": {},
+   "words": [
+    "мой алмаштириш|moy almashtirish|замена масла",
+    "мой алиштириш|alishtirish|поменять масло",
+    "мотор мойи|motor moyi|моторное масло",
+    "фильтр алмаштириш|filtr|замена фильтра",
+    "масло алмаштириш|maslo|замена масла"
+   ]
+  },
+  {
+   "id": "car_insurance",
+   "name": "Авто суғурта",
+   "t": "car_insurance.home",
+   "a": {},
+   "words": [
+    "суғурта|sug'urta|страховка",
+    "ОСАГО|OSAGO|ОСАГО",
+    "машина суғуртаси|mashina sug'urta|автостраховка",
+    "полис|polis|полис",
+    "суғурта қилдириш|qildirish|оформить страховку"
+   ]
+  },
+  {
+   "id": "ev",
+   "name": "Электромобиль қувватлаш",
+   "t": "ev.map",
+   "a": {},
+   "words": [
+    "зарядка станция|zaryadka|зарядная станция",
+    "электромобиль|elektromobil|электромобиль",
+    "EV қувватлаш|EV|зарядка EV",
+    "BYD зарядка|BYD|зарядка BYD",
+    "электро заправка|zapravka|электрозаправка"
+   ]
+  },
+  {
+   "id": "wallet",
+   "name": "Ҳамён",
+   "t": "wallet.home",
+   "a": {},
+   "words": [
+    "ҳамён|hamyon|кошелёк",
+    "балансим|balans|мой баланс",
+    "ҳисобимда қанча|hisob|сколько на счету",
+    "ҳамённи тўлдириш|to'ldirish|пополнить кошелёк",
+    "пулим|pulim|мои деньги"
+   ]
+  },
+  {
+   "id": "orders",
+   "name": "Буюртмаларим",
+   "t": "orders.all",
+   "a": {},
+   "words": [
+    "буюртмаларим|buyurtmalarim|мои заказы",
+    "буюртмам қаерда|qayerda|где мой заказ",
+    "заказларим|zakaz|заказы",
+    "буюртма тарихи|tarix|история заказов",
+    "буюртмамни кўрсат|ko'rsat|покажи мой заказ"
+   ]
+  },
+  {
+   "id": "market_livestock",
+   "name": "Бозорни кўриш (7 та бозор)",
+   "t": "market.home",
+   "a": {
+    "marketId": "livestock"
+   },
+   "words": [
+    "мол бозори|mol bozori|скотный рынок",
+    "сигир олмоқчиман|sigir olaman|куплю корову"
+   ]
+  },
+  {
+   "id": "market_auto",
+   "name": "Бозорни кўриш (7 та бозор)",
+   "t": "market.home",
+   "a": {
+    "marketId": "auto"
+   },
+   "words": [
+    "мошина бозори|avtobozor|авторынок",
+    "машина олмоқчиман|mashina olaman|куплю машину"
+   ]
+  },
+  {
+   "id": "market_meat",
+   "name": "Бозорни кўриш (7 та бозор)",
+   "t": "market.home",
+   "a": {
+    "marketId": "meat"
+   },
+   "words": [
+    "гўшт бозори|go'sht bozori|мясной"
+   ]
+  },
+  {
+   "id": "market_farm",
+   "name": "Бозорни кўриш (7 та бозор)",
+   "t": "market.home",
+   "a": {
+    "marketId": "farm"
+   },
+   "words": [
+    "деҳқон бозори|dehqon bozori|колхозный рынок"
+   ]
+  },
+  {
+   "id": "market_electronics",
+   "name": "Бозорни кўриш (7 та бозор)",
+   "t": "market.home",
+   "a": {
+    "marketId": "electronics"
+   },
+   "words": [
+    "телефон олмоқчиман|telefon olaman|куплю телефон"
+   ]
+  },
+  {
+   "id": "market_appliances",
+   "name": "Бозорни кўриш (7 та бозор)",
+   "t": "market.home",
+   "a": {
+    "marketId": "appliances"
+   },
+   "words": [
+    "музлаткич олмоқчиман|muzlatgich|куплю холодильник"
+   ]
+  },
+  {
+   "id": "market_gold",
+   "name": "Бозорни кўриш (7 та бозор)",
+   "t": "market.home",
+   "a": {
+    "marketId": "gold"
+   },
+   "words": [
+    "тилла бозори|tilla bozori|золотой рынок",
+    "узук олмоқчиман|uzuk|куплю кольцо"
+   ]
+  },
+  {
+   "id": "aralash_view",
+   "name": "Аралаш / арзон моллар",
+   "t": "aralash.home",
+   "a": {},
+   "words": [
+    "арзон моллар|arzon|дешёвые товары",
+    "аралаш бозор|aralash|разное",
+    "ҳамма нарса|hamma narsa|всё подряд",
+    "арзон нарса қидиряпман|qidiryapman|ищу дёшево",
+    "арзонроқ топ|arzonroq|найди дешевле"
+   ]
+  },
+  {
+   "id": "price",
+   "name": "Нарх қидириш",
+   "t": "price.where",
+   "a": {},
+   "words": [
+    "нархини солиштир|narx|сравнить цены",
+    "қаерда арзон|qayerda arzon|где дешевле",
+    "нарх қидириш|narx qidirish|поиск цен",
+    "нархи қанча|narxi qancha|сколько стоит",
+    "энг арзони|eng arzoni|самое дешёвое"
+   ],
+   "note": "Экранда қидирув йўқ (релиз 154, CONFIRMED изоҳ) — Супермаркет / FOOD City'га йўллайди."
+  },
+  {
+   "id": "wholesale",
+   "name": "Улгуржи",
+   "t": "wholesale.home",
+   "a": {},
+   "words": [
+    "улгуржи|ulgurji|оптом",
+    "оптом нарх|optom|оптовая цена",
+    "кўтарасига|ko'tarasiga|оптом/оптовая партия",
+    "улгуржи бозор|ulgurji bozor|оптовый рынок",
+    "улгуржи сотувчи|ulgurji sotuvchi|оптовик"
+   ]
+  },
+  {
+   "id": "realty_view",
+   "name": "Кўчмас мулк (қидириш)",
+   "t": "realty.home",
+   "a": {},
+   "words": [
+    "уй қидиряпман|uy qidiryapman|ищу дом",
+    "уй керак|uy kerak|нужен дом",
+    "ижарага уй оламан|ijaraga olaman|сниму дом",
+    "квартира керак|kvartira kerak|нужна квартира",
+    "ер сотиб оламан|yer|куплю участок",
+    "кўчмас мулк|ko'chmas mulk|недвижимость"
+   ]
+  },
+  {
+   "id": "realty_my",
+   "name": "Менинг уй эълонларим",
+   "t": "realty.my",
+   "a": {},
+   "words": [
+    "уй эълонларим|e'lonlarim|мои объявления",
+    "эълонимни ўзгартириш|o'zgartirish|изменить объявление",
+    "уйим эълони|uyim|моё объявление",
+    "эълонни ўчириш|o'chirish|снять объявление",
+    "уй эълонимни кўрсат|ko'rsat|покажи моё объявление"
+   ]
+  },
+  {
+   "id": "services_view",
+   "name": "Хизматлар рўйхати",
+   "t": "jobs.home",
+   "a": {
+    "kind": "service"
+   },
+   "words": [
+    "хизматлар|xizmatlar|услуги",
+    "уста қидиряпман|usta qidiryapman|ищу мастера",
+    "сантехник телефони|santexnik|номер сантехника",
+    "электрик бор?|elektrik|есть электрик?",
+    "тўйга фотограф|fotograf|фотограф на свадьбу"
+   ]
+  },
+  {
+   "id": "demand",
+   "name": "Уста чақириш (сўров)",
+   "t": "demand.composer",
+   "a": {
+    "intent": "$text"
+   },
+   "words": [
+    "уста чақириш|usta chaqirish|вызвать мастера",
+    "уста керак|usta kerak|нужен мастер",
+    "кран оқяпти|kran|течёт кран",
+    "свет ўчди, электрик|svet|нет света, электрик",
+    "кондиционер бузилди|buzildi|сломался кондиционер"
+   ],
+   "note": "intent матни сўров шаклига ўтади — CONFIRMED (ягона матн олдиндан тўлдирадиган нишон)."
+  },
+  {
+   "id": "ads_view",
+   "name": "Эълонлар тахтаси",
+   "t": "jobs.home",
+   "a": {
+    "kind": "ad"
+   },
+   "words": [
+    "эълонлар|e'lonlar|объявления",
+    "эълон тахтаси|taxta|доска объявлений",
+    "йўқолган ҳужжат|yo'qolgan|потерянные документы",
+    "янги эълонлар|yangi|новые объявления",
+    "топилган нарсалар|topilgan|найденные вещи"
+   ]
+  },
+  {
+   "id": "vacancies_view",
+   "name": "Вакансиялар (иш қидириш)",
+   "t": "vacancies.home",
+   "a": {},
+   "words": [
+    "иш қидиряпман|ish qidiryapman|ищу работу",
+    "иш керак|ish kerak|нужна работа",
+    "вакансиялар|vakansiya|вакансии",
+    "ишга кирмоқчиман|ishga kirmoqchiman|хочу устроиться",
+    "иш борми|ish bormi|есть работа?"
+   ]
+  },
+  {
+   "id": "tutors_view",
+   "name": "Репетиторлар",
+   "t": "tutors.home",
+   "a": {},
+   "words": [
+    "репетитор керак|repetitor kerak|нужен репетитор",
+    "инглиз тили ўқитувчиси|ingliz|учитель английского",
+    "математикадан дарс|matematika|уроки математики",
+    "ДТМга тайёрлов|DTM|подготовка к ДТМ",
+    "IELTS курс|IELTS|курсы IELTS"
+   ]
+  },
+  {
+   "id": "relatives",
+   "name": "Яқинларим",
+   "t": "relatives.home",
+   "a": {},
+   "words": [
+    "яқинларим|yaqinlarim|близкие",
+    "қариндошлар|qarindosh|родственники",
+    "оилам қаерда|oilam|где моя семья",
+    "болам қаерда|bolam|где мой ребёнок",
+    "онам қаерда|onam|где мама"
+   ]
+  },
+  {
+   "id": "china",
+   "name": "Хитой бозори",
+   "t": "china.home",
+   "a": {},
+   "words": [
+    "Хитой бозори|Xitoy|китайский рынок",
+    "Хитойдан мол|Xitoydan|товар из Китая",
+    "Хитойдан олиб келиш|olib kelish|привезти из Китая",
+    "Хитойдан буюртма|buyurtma|заказ из Китая",
+    "Китай|Kitay|Китай"
+   ]
+  },
+  {
+   "id": "factories",
+   "name": "Заводлар / корхоналар",
+   "t": "factories.home",
+   "a": {},
+   "words": [
+    "заводлар|zavod|заводы",
+    "корхоналар|korxona|предприятия",
+    "фабрика|fabrika|фабрика",
+    "ишлаб чиқарувчи|ishlab chiqaruvchi|производитель",
+    "цехлар|sex|цеха"
+   ]
+  },
+  {
+   "id": "car_wash",
+   "name": "Машина ювиш",
+   "t": "car_wash.home",
+   "a": {},
+   "words": [
+    "мойка|moyka|мойка",
+    "машина ювиш|mashina yuvish|помыть машину",
+    "автомойка|avtomoyka|автомойка",
+    "мошина ювдириш|yuvdirish|помыть авто",
+    "салон тозалаш|salon|химчистка салона"
+   ]
+  },
+  {
+   "id": "tire",
+   "name": "Вулканизация / авто хизмат",
+   "t": "tire.home",
+   "a": {},
+   "words": [
+    "вулканизация|vulkanizatsiya|шиномонтаж",
+    "балон тузатиш|ballon|ремонт шины",
+    "балон алмаштириш|almashtirish|замена шин",
+    "балон дам бериш|dam|подкачать колесо",
+    "шиномонтаж|shinomontaj|шиномонтаж"
+   ]
+  },
+  {
+   "id": "pay_click",
+   "name": "Тўловлар (Click, Payme, Paynet)",
+   "t": "pay.click",
+   "a": {},
+   "words": [
+    "Click|Click|Клик"
+   ]
+  },
+  {
+   "id": "pay_payme",
+   "name": "Тўловлар (Click, Payme, Paynet)",
+   "t": "pay.payme",
+   "a": {},
+   "words": [
+    "Payme|Payme|Пейми"
+   ]
+  },
+  {
+   "id": "pay_paynet",
+   "name": "Тўловлар (Click, Payme, Paynet)",
+   "t": "pay.paynet",
+   "a": {},
+   "words": [
+    "Paynet|Paynet|Пайнет"
+   ]
+  },
+  {
+   "id": "dating",
+   "name": "Танишув",
+   "t": "dating.home",
+   "a": {},
+   "words": [
+    "танишув|tanishuv|знакомства",
+    "совчилик|sovchilik|сватовство",
+    "таништиринг|tanishtiring|познакомьте",
+    "жуфт қидиряпман|juft|ищу пару",
+    "оила қуриш|oila qurish|создать семью"
+   ]
+  },
+  {
+   "id": "tv_market",
+   "name": "home_module_tv_market",
+   "t": "tv_market.home",
+   "a": {},
+   "words": [
+    "видеолар|videolar|видео",
+    "дўконлар|do'konlar|магазины",
+    "AVAGram|AVAGram|АВАГрам",
+    "видео кўриш|video|смотреть видео",
+    "дўкон видеолари|do'kon|видео магазинов"
+   ],
+   "note": "Модул номи/вазифаси — UNKNOWN (shop.item шу модулда)."
+  }
+ ],
+ "amb": [
+  {
+   "id": "tovuq",
+   "words": [
+    "товуқ",
+    "tovuq",
+    "курица"
+   ],
+   "q": "robot_q_tovuq",
+   "draftQuestion": "Тирик товуқми ёки гўштими?",
+   "o": [
+    {
+     "l": "robot_opt_alive",
+     "s": {
+      "t": "market.add",
+      "a": {
+       "marketId": "livestock",
+       "category": "poultry"
+      },
+      "title": true
+     }
+    },
+    {
+     "l": "robot_opt_meat",
+     "s": {
+      "t": "market.add",
+      "a": {
+       "marketId": "meat",
+       "category": "poultry"
+      },
+      "title": true
+     }
+    },
+    {
+     "l": "robot_opt_from_sm",
+     "n": {
+      "t": "supermarket.home",
+      "a": {}
+     }
+    }
+   ]
+  },
+  {
+   "id": "mol",
+   "words": [
+    "мол",
+    "mol"
+   ],
+   "q": "robot_q_mol",
+   "draftQuestion": "Мол (ҳайвон), гўшт ёки умуман «мол» (товар)?",
+   "o": [
+    {
+     "l": "robot_opt_animal",
+     "s": {
+      "t": "market.add",
+      "a": {
+       "marketId": "livestock",
+       "category": "cattle"
+      },
+      "title": true
+     },
+     "n": {
+      "t": "market.home",
+      "a": {
+       "marketId": "livestock",
+       "category": "cattle"
+      }
+     }
+    },
+    {
+     "l": "robot_opt_meat",
+     "s": {
+      "t": "market.add",
+      "a": {
+       "marketId": "meat",
+       "category": "beef"
+      },
+      "title": true
+     },
+     "n": {
+      "t": "market.home",
+      "a": {
+       "marketId": "meat",
+       "category": "beef"
+      }
+     }
+    },
+    {
+     "l": "robot_opt_goods",
+     "s": {
+      "t": "market.add",
+      "a": {},
+      "title": true
+     },
+     "n": {
+      "t": "aralash.home",
+      "a": {}
+     }
+    }
+   ]
+  },
+  {
+   "id": "mashina",
+   "words": [
+    "машина",
+    "мошина",
+    "mashina"
+   ],
+   "q": "robot_q_mashina",
+   "draftQuestion": "Машина сотасизми, юрмоқчимисиз ёки юк ташиш керакми?",
+   "o": [
+    {
+     "l": "robot_opt_market",
+     "s": {
+      "t": "market.add",
+      "a": {
+       "marketId": "auto",
+       "category": "cars"
+      },
+      "title": true
+     },
+     "n": {
+      "t": "market.home",
+      "a": {
+       "marketId": "auto",
+       "category": "cars"
+      }
+     }
+    },
+    {
+     "l": "robot_opt_ride",
+     "n": {
+      "t": "local_taxi.home",
+      "a": {}
+     }
+    },
+    {
+     "l": "robot_opt_cargo",
+     "n": {
+      "t": "yuk_local.home",
+      "a": {}
+     }
+    }
+   ]
+  },
+  {
+   "id": "damas",
+   "words": [
+    "Дамас",
+    "Damas"
+   ],
+   "q": "robot_q_damas",
+   "draftQuestion": "Дамас сотасизми, юк учунми ёки маршрутми?",
+   "o": [
+    {
+     "l": "robot_opt_sell",
+     "s": {
+      "t": "market.add",
+      "a": {
+       "marketId": "auto",
+       "category": "cars"
+      },
+      "title": true
+     }
+    },
+    {
+     "l": "robot_opt_cargo",
+     "n": {
+      "t": "yuk_local.home",
+      "a": {}
+     },
+     "o": {
+      "t": "yuk_local.driver_add",
+      "a": {}
+     }
+    },
+    {
+     "l": "robot_opt_marshrut",
+     "n": {
+      "t": "marshrut.home",
+      "a": {}
+     }
+    }
+   ]
+  },
+  {
+   "id": "labo",
+   "words": [
+    "Лабо",
+    "Портер",
+    "Газель"
+   ],
+   "q": "robot_q_labo",
+   "draftQuestion": "Машинани сотасизми ёки юк ташиш?",
+   "o": [
+    {
+     "l": "robot_opt_sell",
+     "s": {
+      "t": "market.add",
+      "a": {
+       "marketId": "auto",
+       "category": "tech"
+      },
+      "title": true
+     }
+    },
+    {
+     "l": "robot_opt_carry",
+     "o": {
+      "t": "yuk_local.driver_add",
+      "a": {}
+     }
+    },
+    {
+     "l": "robot_opt_cargo",
+     "n": {
+      "t": "yuk_local.home",
+      "a": {}
+     }
+    }
+   ]
+  },
+  {
+   "id": "uy",
+   "words": [
+    "уй",
+    "uy",
+    "дом"
+   ],
+   "q": "robot_q_uy",
+   "draftQuestion": "Сотасизми, ижарага берасизми ёки қидиряпсизми?",
+   "o": [
+    {
+     "l": "robot_opt_sell",
+     "s": {
+      "t": "realty.add",
+      "a": {}
+     }
+    },
+    {
+     "l": "robot_opt_rent_out",
+     "r": {
+      "t": "realty.add",
+      "a": {}
+     }
+    },
+    {
+     "l": "robot_opt_search",
+     "n": {
+      "t": "realty.home",
+      "a": {}
+     }
+    }
+   ]
+  },
+  {
+   "id": "yer",
+   "words": [
+    "ер",
+    "yer",
+    "участок"
+   ],
+   "q": "robot_q_yer",
+   "draftQuestion": "Ерни сотасизми ёки ижарага берасизми?",
+   "o": [
+    {
+     "l": "robot_opt_sell",
+     "s": {
+      "t": "realty.add",
+      "a": {}
+     }
+    },
+    {
+     "l": "robot_opt_rent_out",
+     "r": {
+      "t": "realty.add",
+      "a": {}
+     }
+    },
+    {
+     "l": "robot_opt_buy",
+     "n": {
+      "t": "realty.home",
+      "a": {}
+     }
+    }
+   ]
+  },
+  {
+   "id": "dokon",
+   "words": [
+    "дўкон",
+    "do'kon",
+    "магазин"
+   ],
+   "q": "robot_q_dokon",
+   "draftQuestion": "Дўкон биносими, дўконингизга молми ёки дўконга сотувчими?",
+   "o": [
+    {
+     "l": "robot_opt_building",
+     "s": {
+      "t": "realty.add",
+      "a": {}
+     },
+     "r": {
+      "t": "realty.add",
+      "a": {}
+     },
+     "n": {
+      "t": "realty.home",
+      "a": {}
+     }
+    },
+    {
+     "l": "robot_opt_add_product",
+     "s": {
+      "t": "market.add",
+      "a": {}
+     }
+    },
+    {
+     "l": "robot_opt_need_seller",
+     "h": {
+      "t": "vacancy.add",
+      "a": {}
+     }
+    }
+   ]
+  },
+  {
+   "id": "gilam",
+   "words": [
+    "гилам",
+    "gilam",
+    "ковёр"
+   ],
+   "q": "robot_q_gilam",
+   "draftQuestion": "Гилам сотасизми ёки ювдирасизми?",
+   "o": [
+    {
+     "l": "robot_opt_sell",
+     "s": {
+      "t": "market.add",
+      "a": {},
+      "title": true
+     }
+    },
+    {
+     "l": "robot_opt_wash",
+     "n": {
+      "t": "carpet.home",
+      "a": {}
+     }
+    }
+   ]
+  },
+  {
+   "id": "sut",
+   "words": [
+    "сут",
+    "sut",
+    "молоко"
+   ],
+   "q": "robot_q_sut",
+   "draftQuestion": "Сут керакми ёки сотасизми?",
+   "o": [
+    {
+     "l": "robot_opt_sell",
+     "s": {
+      "t": "market.add",
+      "a": {
+       "marketId": "farm",
+       "category": "other"
+      },
+      "title": true
+     }
+    },
+    {
+     "l": "robot_opt_buy",
+     "n": {
+      "t": "supermarket.home",
+      "a": {}
+     }
+    },
+    {
+     "l": "robot_opt_milk_hand",
+     "o": {
+      "t": "milk.home",
+      "a": {}
+     }
+    }
+   ]
+  },
+  {
+   "id": "tuxum",
+   "words": [
+    "тухум",
+    "tuxum",
+    "яйца"
+   ],
+   "q": "robot_q_tuxum",
+   "draftQuestion": "Овқатга тухумми ёки жўжа очириш учунми?",
+   "o": [
+    {
+     "l": "robot_opt_sell",
+     "s": {
+      "t": "market.add",
+      "a": {
+       "marketId": "farm",
+       "category": "other"
+      },
+      "title": true
+     }
+    },
+    {
+     "l": "robot_opt_incubator",
+     "s": {
+      "t": "market.add",
+      "a": {
+       "marketId": "livestock",
+       "category": "poultry"
+      },
+      "title": true
+     }
+    },
+    {
+     "l": "robot_opt_buy",
+     "n": {
+      "t": "supermarket.home",
+      "a": {}
+     }
+    }
+   ]
+  },
+  {
+   "id": "gosht",
+   "words": [
+    "гўшт",
+    "go'sht"
+   ],
+   "q": "robot_q_gosht",
+   "draftQuestion": "Гўшт сотасизми ёки буюртма қиласизми?",
+   "o": [
+    {
+     "l": "robot_opt_sell",
+     "s": {
+      "t": "market.add",
+      "a": {
+       "marketId": "meat"
+      },
+      "title": true
+     }
+    },
+    {
+     "l": "robot_opt_view_market",
+     "n": {
+      "t": "market.home",
+      "a": {
+       "marketId": "meat"
+      }
+     }
+    },
+    {
+     "l": "robot_opt_order",
+     "n": {
+      "t": "supermarket.home",
+      "a": {}
+     }
+    }
+   ]
+  },
+  {
+   "id": "non",
+   "words": [
+    "нон",
+    "non"
+   ],
+   "q": "robot_q_non",
+   "draftQuestion": "Нон буюртма қиласизми ёки сотасизми?",
+   "o": [
+    {
+     "l": "robot_opt_sell",
+     "s": {
+      "t": "market.add",
+      "a": {},
+      "title": true
+     }
+    },
+    {
+     "l": "robot_opt_buy",
+     "n": {
+      "t": "bread.home",
+      "a": {}
+     }
+    }
+   ]
+  },
+  {
+   "id": "telefon",
+   "words": [
+    "телефон",
+    "telefon"
+   ],
+   "q": "robot_q_telefon",
+   "draftQuestion": "Телефон сотасиз/оласизми, тузаттирасизми ёки ҳисоб тўлдирасизми?",
+   "o": [
+    {
+     "l": "robot_opt_market",
+     "s": {
+      "t": "market.add",
+      "a": {
+       "marketId": "electronics",
+       "category": "phones"
+      },
+      "title": true
+     },
+     "n": {
+      "t": "market.home",
+      "a": {
+       "marketId": "electronics",
+       "category": "phones"
+      }
+     }
+    },
+    {
+     "l": "robot_opt_repair",
+     "n": {
+      "t": "services.search",
+      "a": {
+       "query": "$word"
+      }
+     }
+    },
+    {
+     "l": "robot_opt_topup",
+     "n": {
+      "t": "pay.paynet",
+      "a": {}
+     }
+    }
+   ]
+  },
+  {
+   "id": "usta",
+   "words": [
+    "уста",
+    "usta"
+   ],
+   "q": "robot_q_usta",
+   "draftQuestion": "Уста чақирасизми ёки ўзингиз устамисиз?",
+   "o": [
+    {
+     "l": "robot_opt_call_master",
+     "n": {
+      "t": "demand.composer",
+      "a": {
+       "intent": "$text"
+      }
+     }
+    },
+    {
+     "l": "robot_opt_list",
+     "n": {
+      "t": "jobs.home",
+      "a": {
+       "kind": "service"
+      }
+     }
+    },
+    {
+     "l": "robot_opt_i_am_master",
+     "o": {
+      "t": "jobs.add",
+      "a": {
+       "kind": "service"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "oshpaz",
+   "words": [
+    "ошпаз",
+    "oshpaz",
+    "повар"
+   ],
+   "q": "robot_q_oshpaz",
+   "draftQuestion": "Ошпаз керакми, ўзингиз ошпазмисиз ёки овқат буюртмами?",
+   "o": [
+    {
+     "l": "robot_opt_hire",
+     "h": {
+      "t": "vacancy.add",
+      "a": {}
+     }
+    },
+    {
+     "l": "robot_opt_i_cook",
+     "o": {
+      "t": "jobs.add",
+      "a": {
+       "kind": "service"
+      }
+     }
+    },
+    {
+     "l": "robot_opt_food",
+     "n": {
+      "t": "restaurants.list",
+      "a": {}
+     }
+    }
+   ]
+  },
+  {
+   "id": "oqituvchi",
+   "words": [
+    "ўқитувчи",
+    "o'qituvchi"
+   ],
+   "q": "robot_q_oqituvchi",
+   "draftQuestion": "Репетиторми ёки ишга ўқитувчи керакми?",
+   "o": [
+    {
+     "l": "robot_opt_teach",
+     "o": {
+      "t": "tutors.join",
+      "a": {}
+     }
+    },
+    {
+     "l": "robot_opt_need_tutor",
+     "n": {
+      "t": "tutors.home",
+      "a": {}
+     }
+    },
+    {
+     "l": "robot_opt_hire",
+     "h": {
+      "t": "vacancy.add",
+      "a": {}
+     }
+    }
+   ]
+  },
+  {
+   "id": "taksi",
+   "words": [
+    "такси",
+    "taksi"
+   ],
+   "q": "robot_q_taksi",
+   "draftQuestion": "Такси чақирасизми ёки ҳайдовчи бўлиб ишламоқчимисиз?",
+   "o": [
+    {
+     "l": "robot_opt_taxi_local",
+     "n": {
+      "t": "local_taxi.home",
+      "a": {}
+     }
+    },
+    {
+     "l": "robot_opt_taxi_intercity",
+     "n": {
+      "t": "intercity.search",
+      "a": {}
+     }
+    },
+    {
+     "l": "robot_opt_taxi_marshrut",
+     "n": {
+      "t": "marshrut.home",
+      "a": {}
+     }
+    }
+   ]
+  },
+  {
+   "id": "yuk",
+   "words": [
+    "юк",
+    "yuk"
+   ],
+   "q": "robot_q_yuk",
+   "draftQuestion": "Шаҳар ичими, бошқа шаҳаргами ёки кичик посилками?",
+   "o": [
+    {
+     "l": "robot_opt_yuk_local",
+     "n": {
+      "t": "yuk_local.home",
+      "a": {}
+     }
+    },
+    {
+     "l": "robot_opt_yuk_intercity",
+     "n": {
+      "t": "yuk_intercity.home",
+      "a": {}
+     }
+    },
+    {
+     "l": "robot_opt_parcel",
+     "n": {
+      "t": "logistics.home",
+      "a": {}
+     }
+    }
+   ]
+  },
+  {
+   "id": "ijara",
+   "words": [
+    "ижара",
+    "ijara"
+   ],
+   "q": "robot_q_ijara",
+   "draftQuestion": "Ижарага берасизми ёки оласизми? Нимани?",
+   "o": [
+    {
+     "l": "robot_opt_rent_give",
+     "r": {
+      "t": "realty.add",
+      "a": {}
+     }
+    },
+    {
+     "l": "robot_opt_rent_take",
+     "n": {
+      "t": "realty.home",
+      "a": {}
+     }
+    }
+   ]
+  },
+  {
+   "id": "osh",
+   "words": [
+    "ош",
+    "палов"
+   ],
+   "q": "robot_q_osh",
+   "draftQuestion": "Ош буюртма қиласизми ёки тўйга ошпаз керакми?",
+   "o": [
+    {
+     "l": "robot_opt_order",
+     "n": {
+      "t": "restaurants.list",
+      "a": {}
+     }
+    },
+    {
+     "l": "robot_opt_need_cook",
+     "n": {
+      "t": "services.search",
+      "a": {
+       "query": "ошпаз"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "baliq",
+   "words": [
+    "балиқ",
+    "baliq"
+   ],
+   "q": "robot_q_baliq",
+   "draftQuestion": "Балиқ гўштими ёки тирик (малёк, ҳовузга)?",
+   "o": [
+    {
+     "l": "robot_opt_meat",
+     "s": {
+      "t": "market.add",
+      "a": {
+       "marketId": "meat",
+       "category": "fish"
+      },
+      "title": true
+     },
+     "n": {
+      "t": "market.home",
+      "a": {
+       "marketId": "meat",
+       "category": "fish"
+      }
+     }
+    },
+    {
+     "l": "robot_opt_fish_alive",
+     "s": {
+      "t": "market.add",
+      "a": {
+       "marketId": "livestock",
+       "category": "other"
+      },
+      "title": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "pay",
+   "words": [
+    "телефонга пул ташлаш|telefonga pul|пополнить телефон",
+    "свет пули тўлаш|svet puli|оплата света"
+   ],
+   "q": "robot_q_pay",
+   "note": "Бу тугмалар нимани очиши (ташқи илова?) — UNKNOWN. Пул билан боғлиқ — робот фақат экран очади.",
+   "o": [
+    {
+     "l": "home_module_click",
+     "n": {
+      "t": "pay.click",
+      "a": {}
+     }
+    },
+    {
+     "l": "home_module_payme",
+     "n": {
+      "t": "pay.payme",
+      "a": {}
+     }
+    },
+    {
+     "l": "home_module_paynet",
+     "n": {
+      "t": "pay.paynet",
+      "a": {}
+     }
+    }
+   ]
+  }
+ ],
+ "notes": [
+  {
+   "word": "Дамас керак",
+   "note": "юкка (draft)"
+  },
+  {
+   "word": "нарса жўнатиш",
+   "note": "шаҳар ичи (draft)"
+  },
+  {
+   "word": "сатаман",
+   "note": "Хоразм шеваси, PROPOSED (draft)"
+  }
+ ]
+}

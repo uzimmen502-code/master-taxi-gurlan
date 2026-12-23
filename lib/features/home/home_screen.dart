@@ -542,6 +542,15 @@ class _HomeViewState extends State<_HomeView> {
         if (!_driverRolesLoaded) await _refreshDriverRoles();
         if (!mounted) return;
         await _runWorkChoice(choice, _driverRoles);
+      case 'tile':
+        // «AVA ёрдамчиси» (эга 2026-12-23): бош саҳифа плиткасининг ЎЗ босилиши (дарвоза, телефон, ёш текшируви —
+        // курьер, Хитой, танишув каби мураккаб кириш йўллари нусхаланмайди). Плитка шу ҳудудда йўқ — мавжуд хабар.
+        final tile = _catalogById()[a.id];
+        if (tile == null) {
+          HomeModuleGate.onTapBlocked(context, a.id);
+          return;
+        }
+        tile.onTap();
       case 'screen':
         switch (a.id) {
           case 'favorites':

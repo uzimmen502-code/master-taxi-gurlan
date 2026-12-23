@@ -145,6 +145,8 @@ flutter:
     # қилинади (`functions_demand/tools/build_intent_keywords.js`).
     # Қўлда таҳрирланмайди.
     - assets/data/intent_keywords.json
+    # «AVA ёрдамчиси» луғати — ягона манба (эга 2026-12-23, қоралама A–D).
+    - assets/robot/robot_dictionary.json
     - assets/book/ava_imkoniyatlar_kitobi.json
     - assets/images/
     - assets/images/services/

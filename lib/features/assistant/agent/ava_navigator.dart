@@ -5,6 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/payment_provider_launcher.dart'
+    show PaymentProviderApp, kClickApp, kPaymeApp, kPaynetApp, openPaymentProviderApp;
 import '../../../main.dart' show MyApp;
 import '../../../models/active_trip.dart';
 import '../../../models/job_ad.dart';
@@ -30,10 +32,13 @@ import '../../demand_offer/presentation/activity/demand_activity_entry.dart'
 import '../../demand_offer/presentation/demand_composer/demand_composer_screen.dart';
 import '../../demand_offer/ui_adapters/demand_ui_adapter.dart' show IntentResult;
 import '../../ev_charging/screens/ev_charging_map_screen.dart';
+import '../../factories/screens/factories_screen.dart';
+import '../../gold_market/domain/gold_market.dart' show kGoldMarketId, kGoldModuleId;
 import '../../home/home_intent_router.dart' show demandPointFromAddress;
 import '../../home/home_module_gate.dart';
 import '../../home/home_screen.dart'
     show needPhoneForAction, openProfileScreen, openWalletScreenFor;
+import '../../incentives/screens/auto_hub_screen.dart';
 import '../../intercity_taxi/passenger/screens/intercity_taxi_screen.dart';
 import '../../jobs/screens/jobs_screen.dart';
 import '../../local_taxi/passenger/screens/local_taxi_active_trip_screen.dart';
@@ -44,9 +49,11 @@ import '../../logistics/screens/logistics_home_screen.dart';
 import '../../logistics/screens/logistics_order_screen.dart';
 import '../../markets/open_market.dart' as markets;
 import '../../marshrut/passenger/screens/marshrut_taxi_screen.dart';
+import '../../my_shop/my_shop_entry.dart' as my_shop;
 import '../../oil_change/screens/oil_change_home_screen.dart';
 import '../../profile/screens/news_hub_screen.dart';
 import '../../profile/screens/order_news_detail_screen.dart';
+import '../../realty/screens/add_realty_listing_screen.dart';
 import '../../realty/screens/my_realty_listings_screen.dart';
 import '../../realty/screens/realty_detail_screen.dart';
 import '../../realty/screens/realty_screen.dart';
@@ -66,17 +73,21 @@ import '../../supermarket/screens/sm_group_entry_screen.dart'
 import '../../supermarket/screens/sm_holiday_screen.dart' show openHolidayBasket;
 import '../../supermarket/screens/supermarket_home_screen.dart'
     show openSupermarketWith;
-import '../../tutors/open_tutors.dart' show openTutorsSection;
+import '../../tutors/open_tutors.dart' show openTutorCabinet, openTutorsSection;
 import '../../tutors/screens/tutor_list_screen.dart';
 import '../../tutors/tutor_catalog.dart' show kTutorSubjects;
 import '../../tv_market/models/tv_shop.dart';
 import '../../tv_market/repositories/tv_shop_repository.dart';
+import '../../tv_market/screens/tv_market_feed_screen.dart';
 import '../../tv_market/screens/tv_shop_item_detail_screen.dart';
 import '../../vacancies/screens/vacancies_screen.dart';
+import '../../vacancies/screens/vacancy_form_screen.dart';
 import '../../wholesale/screens/wholesale_market_screen.dart';
 import '../../wholesale/screens/wholesale_order_detail_screen.dart';
 import '../../yuk_intercity/screens/yuk_intercity_screen.dart';
 import '../../yuk_local/screens/yuk_local_screen.dart';
+import '../digest/ava_digest_hub.dart' show AvaDigestHub;
+import '../digest/ava_digest_model.dart' show AvaDigestAction;
 import '../screens/price_search_screen.dart';
 import 'ava_agent_runtime.dart';
 import 'ava_ai_contract.dart';
@@ -178,6 +189,50 @@ const Map<String, AvaNavSpec> kAvaNavSpecs = {
   'orders.all': AvaNavSpec(needsPhone: true),
 };
 
+/// «AVA ёрдамчиси» (луғат асосидаги робот, эга 2026-12-23) нишонлари. AI шартномасида ЙЎҚ — фақат илова ичидаги луғат
+/// очади (сервер `contract.js` ва `docs/ava_ai_contract_v1.md` ўзгармайди). Ҳаммаси МАВЖУД очувчи; эълон шакллари
+/// ҲЕЧ НАРСА нашр қилмайди — «Жойлаштириш»ни фойдаланувчи ўзи босади. Мураккаб кириш йўли бор плиткалар (курьер,
+/// Хитой, танишув — телефон, ёш, ташқи бот) бош саҳифа плиткасининг ўз босилиши орқали ([AvaNavDeps.openHomeTile]).
+const Map<String, AvaNavSpec> kRobotNavSpecs = {
+  // Модул дарвозаси [AvaNavDeps.marketGate] ичида (таксономиядаги `moduleId`; бозорсиз — «Аралаш»).
+  'market.add': AvaNavSpec(optional: {'marketId': _id, 'category': _text, 'title': _text}, needsPhone: true),
+  'gold.add': AvaNavSpec(module: kGoldModuleId, optional: {'category': _text}, needsPhone: true),
+  'realty.add': AvaNavSpec(module: 'realty', needsPhone: true),
+  'jobs.add': AvaNavSpec(module: 'jobs', required: {'kind': AvaParamKind.kind}, needsPhone: true),
+  'vacancy.add': AvaNavSpec(module: 'jobs', needsPhone: true),
+  'yuk_local.driver_add': AvaNavSpec(module: 'yuk_local', needsPhone: true),
+  'tutors.join': AvaNavSpec(module: 'tutors', needsPhone: true),
+  'services.search': AvaNavSpec(module: 'jobs', optional: {'query': _query}),
+  // Варақдаги «Қаердан олсам арзон?» тугмаси билан бир хил: AI чат калити ва «chatgpt» дарвозасига қарамайди.
+  'price.where': AvaNavSpec(),
+  'courier.home': AvaNavSpec(),
+  'china.home': AvaNavSpec(),
+  'dating.home': AvaNavSpec(),
+  'factories.home': AvaNavSpec(module: 'business_map'),
+  // Экрани ЙЎҚ (плитка — «Ҳамкорлик» белгиси, [HomeModuleGate.placeholderModuleIds]): дарвоза мавжуд хабарни айтади.
+  'car_wash.home': AvaNavSpec(module: 'car_wash'),
+  'tire.home': AvaNavSpec(module: 'tire', needsPhone: true),
+  'pay.click': AvaNavSpec(module: 'pay_click'),
+  'pay.payme': AvaNavSpec(module: 'pay_payme'),
+  'pay.paynet': AvaNavSpec(module: 'pay_paynet'),
+  'tv_market.home': AvaNavSpec(module: 'tv_market'),
+};
+
+/// Шартнома ёки ёрдамчи нишони.
+AvaNavSpec? avaNavSpecOf(String id) => kAvaNavSpecs[id] ?? kRobotNavSpecs[id];
+
+const _kPayApps = <String, PaymentProviderApp>{
+  'pay.click': kClickApp,
+  'pay.payme': kPaymeApp,
+  'pay.paynet': kPaynetApp,
+};
+
+const _kPayFailedKeys = <String, String>{
+  'pay.click': 'click_open_failed',
+  'pay.payme': 'payme_open_failed',
+  'pay.paynet': 'paynet_open_failed',
+};
+
 final _idRe = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
 final _controlRe = RegExp(r'[\x00-\x1F\x7F]');
 
@@ -209,6 +264,14 @@ typedef AvaOpenMarket = Future<void> Function(
   String initialCategory,
 });
 
+/// Янги эълон шакли ([my_shop.openNewProduct]); [title] — ном олдиндан ёзилади (нашр қилинмайди).
+typedef AvaOpenNewProduct = Future<void> Function(
+  BuildContext context, {
+  String? market,
+  String? category,
+  String? title,
+});
+
 /// Навигатор боғлиқликлари — сукут: ҳақиқий репозиторийлар ва мавжуд ёрдамчилар; тестда фейклар.
 class AvaNavDeps {
   const AvaNavDeps({
@@ -229,7 +292,23 @@ class AvaNavDeps {
     this.showMessage = _snack,
     this.openProfile = openProfileScreen,
     this.now = _now,
+    this.openNewProduct = _openNewProduct,
+    this.marketGate = _marketGate,
+    this.openHomeTile = _openHomeTile,
+    this.openPayment = _openPayment,
   });
+
+  /// «AVA ёрдамчиси» (эга 2026-12-23): бозор эълон шакли.
+  final AvaOpenNewProduct openNewProduct;
+
+  /// Бозор модули дарвозаси ([markets.marketModuleOpen]; бозорсиз — «Аралаш» модули). Ёпиқ — хабар айтилган, `false`.
+  final Future<bool> Function(BuildContext context, String marketId) marketGate;
+
+  /// Бош саҳифа плиткасининг ўз босилиши ([AvaDigestHub.homeRunner], `tile`). Бош саҳифа уланмаган — `false`.
+  final Future<bool> Function(BuildContext context, String tileId) openHomeTile;
+
+  /// Тўлов иловаси (Click / Payme / Paynet) — мавжуд ташқи очувчи. Очилмади — `false`.
+  final Future<bool> Function(String targetId) openPayment;
 
   /// Жорий телефон (рақамлар) — `SharedPreferences.user_phone`: `HomeController.phone` нинг ўша манбаси,
   /// HomeScreen нусхасисиз ишлайди (push навигацияси каби).
@@ -261,6 +340,29 @@ class AvaNavDeps {
 }
 
 DateTime _now() => DateTime.now();
+
+Future<void> _openNewProduct(BuildContext context, {String? market, String? category, String? title}) =>
+    my_shop.openNewProduct(context, market: market, category: category, title: title);
+
+Future<bool> _marketGate(BuildContext context, String marketId) async {
+  if (marketId.isNotEmpty) return markets.marketModuleOpen(context, marketId);
+  // Бозорсиз «+» — «Аралаш бозор» шакли («Қаерда сотасиз?» чиплари) — шу модул дарвозаси.
+  if (HomeModuleGate.canOpen('cheap_products_home')) return true;
+  HomeModuleGate.onTapBlocked(context, 'cheap_products_home');
+  return false;
+}
+
+Future<bool> _openHomeTile(BuildContext context, String tileId) async {
+  final run = AvaDigestHub.homeRunner;
+  if (run == null) return false;
+  unawaited(run(context, AvaDigestAction('tile', tileId)));
+  return true;
+}
+
+Future<bool> _openPayment(String targetId) async {
+  final app = _kPayApps[targetId];
+  return app != null && await openPaymentProviderApp(app);
+}
 
 Future<String> _prefsPhone() async {
   try {
@@ -308,13 +410,13 @@ class AvaNavigator implements AvaNavigatorApi {
 
   @override
   bool canHandle(AvaTarget target) {
-    final spec = kAvaNavSpecs[target.id];
+    final spec = avaNavSpecOf(target.id);
     return spec != null && avaTargetParamsValid(spec, target);
   }
 
   @override
   Future<bool> open(BuildContext context, AvaTarget target) async {
-    final spec = kAvaNavSpecs[target.id];
+    final spec = avaNavSpecOf(target.id);
     if (spec == null) return _log(target, false, 'AVA_NAV_UNKNOWN_TARGET');
     if (!avaTargetParamsValid(spec, target)) return _log(target, false, 'AVA_NAV_BAD_PARAMS');
     final last = _lastOpenAt;
@@ -513,8 +615,64 @@ class AvaNavigator implements AvaNavigatorApi {
       case 'orders.all':
         // «Хабарлар» → «Буюртмалар» филтри (push навигацияси `_newsHubTabIndex` = 2).
         return _push(nav, (_) => const NewsHubScreen(initialTabIndex: 2));
+      // ── «AVA ёрдамчиси» нишонлари ([kRobotNavSpecs], эга 2026-12-23) ──
+      case 'market.add':
+        final market = p('marketId') ?? '';
+        if (!await _deps.marketGate(ui, market)) return 'AVA_NAV_GATE_CLOSED';
+        if (!ui.mounted) return 'AVA_NAV_UNMOUNTED';
+        return _started(_deps.openNewProduct(
+          ui,
+          market: market.isEmpty ? null : market,
+          category: p('category'),
+          title: p('title'),
+        ));
+      case 'gold.add':
+        return _started(_deps.openNewProduct(ui, market: kGoldMarketId, category: p('category')));
+      case 'realty.add':
+        return _push(nav, (_) => const AddRealtyListingScreen());
+      case 'jobs.add':
+        return _push(
+          nav,
+          (_) => JobsScreen(kind: p('kind') == 'service' ? AdKind.service : AdKind.ad, openAddSheet: true),
+        );
+      case 'vacancy.add':
+        return _push(nav, (_) => const VacancyFormScreen());
+      case 'yuk_local.driver_add':
+        // «Машинам бор» варағи (бош саҳифа «＋» → «Юк ташувчи» йўли).
+        return _push(nav, (_) => const YukLocalScreen(openPublish: true));
+      case 'tutors.join':
+        return _started(openTutorCabinet(ui, phone: phone, onNeedPhone: () => _deps.promptPhone(nav.context)));
+      case 'services.search':
+        return _push(nav, (_) => JobsScreen(kind: AdKind.service, initialQuery: p('query') ?? ''));
+      case 'price.where':
+        return _push(nav, (_) => const PriceSearchScreen());
+      case 'courier.home':
+        return _homeTile(ui, 'courier');
+      case 'china.home':
+        return _homeTile(ui, 'china_market');
+      case 'dating.home':
+        return _homeTile(ui, 'dating');
+      case 'factories.home':
+        return _push(nav, (_) => const FactoriesScreen());
+      case 'tire.home':
+        // Бош саҳифа «Авто шина» плиткаси: «Менинг машинам», шина бўлими.
+        return _push(nav, (_) => AutoHubScreen(uid: phone, initialCategory: 'tire'));
+      case 'pay.click':
+      case 'pay.payme':
+      case 'pay.paynet':
+        if (await _deps.openPayment(t.id)) return 'OK';
+        if (ui.mounted) _deps.showMessage(ui, _kPayFailedKeys[t.id]!);
+        return 'AVA_NAV_EXTERNAL_FAILED';
+      case 'tv_market.home':
+        return _push(nav, (_) => const TvMarketFeedScreen());
     }
     return 'AVA_NAV_UNKNOWN_TARGET';
+  }
+
+  Future<String> _homeTile(BuildContext ui, String tileId) async {
+    if (await _deps.openHomeTile(ui, tileId)) return 'OK';
+    if (!ui.mounted) return 'AVA_NAV_UNMOUNTED';
+    return _notFound(ui);
   }
 
   /// Юкловчи хатоси (рухсат, тармоқ) — «топилмади» (экран очилмайди, ички хато фақат логда).

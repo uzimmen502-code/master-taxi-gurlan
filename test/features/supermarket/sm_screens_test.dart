@@ -747,7 +747,9 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(_k('sm_dept_food'));
       await t.pumpAndSettle();
-      // Эга 2026-12-02: йўналиш → категориялар рўйхати (гуруҳ плиткалари эмас).
+      // Эга 2026-12-23: сукут «Бозор»; «Каталог» — эга 2026-12-02 категориялар рўйхати (гуруҳ плиткалари эмас).
+      await t.tap(_k('foodcity_mode_catalog'));
+      await t.pumpAndSettle();
       expect(_k('sm_dept_cat_vegetables'), findsOneWidget);
       expect(_k('sm_tile_onion'), findsNothing);
     });

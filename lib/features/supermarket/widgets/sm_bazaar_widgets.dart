@@ -53,16 +53,25 @@ class SmModeToggle extends StatelessWidget {
             ),
           ),
         );
+    // Эга 2026-12-23: узун йўналиш номи / катта шрифтда AppBar тошмасин — энг кўпи экран энининг 42 % (≤170 px),
+    // сиғмаса кичраяди (сарлавҳа эса «…» билан қисқаради).
+    final maxW = (MediaQuery.sizeOf(context).width * 0.42).clamp(96.0, 170.0).toDouble();
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      child: DecoratedBox(
-        decoration: BoxDecoration(color: t.brandSoft, borderRadius: BorderRadius.circular(10)),
-        child: Padding(
-          padding: const EdgeInsets.all(3),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            seg('foodcity_mode_bazaar', context.tr('sm_mode_bazaar'), bazaar, true),
-            seg('foodcity_mode_catalog', context.tr('sm_mode_catalog'), !bazaar, false),
-          ]),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxW),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: DecoratedBox(
+            decoration: BoxDecoration(color: t.brandSoft, borderRadius: BorderRadius.circular(10)),
+            child: Padding(
+              padding: const EdgeInsets.all(3),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                seg('foodcity_mode_bazaar', context.tr('sm_mode_bazaar'), bazaar, true),
+                seg('foodcity_mode_catalog', context.tr('sm_mode_catalog'), !bazaar, false),
+              ]),
+            ),
+          ),
         ),
       ),
     );

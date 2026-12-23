@@ -177,6 +177,9 @@ void main() {
       await t.pumpAndSettle();
       expect(find.byType(SmDepartmentScreen), findsOneWidget);
       expect(find.byType(SmMixedCategoryScreen), findsNothing);
+      // Эга 2026-12-23: Супермаркет ичидаги «Озиқ-овқат» ҳам сукут «Бозор» — категориялар «Каталог»да.
+      await t.tap(_k('foodcity_mode_catalog'));
+      await t.pumpAndSettle();
       await t.tap(_k('sm_dept_cat_vegetables'));
       await t.pumpAndSettle();
       expect(find.byType(SmMixedCategoryScreen), findsOneWidget);

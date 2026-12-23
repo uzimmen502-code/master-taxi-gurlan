@@ -237,17 +237,9 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
 
   void _openDepartment(SmDepartment d) {
     if (d.isOpen) {
-      // Эга 2026-12-23: «Озиқ-овқат»дан бошқа йўналишлар — сукут «Бозор» (FOOD City билан бир экран), «Каталог» —
-      // аввалги кўриниш. Супермаркет ичидаги «Озиқ-овқат» — ўзгармаган (бозори — FOOD City).
-      if (d.id != kSmFoodDepartmentId) {
-        _push(SmDepartmentScreen(controller: _c, department: d, bazaar: true, ordersLoader: widget.ordersLoader));
-        return;
-      }
-      final mixed = _c.taxonomy.departmentMixed(d);
-      _push(mixed != null
-          ? SmMixedCategoryScreen(
-              controller: _c, category: mixed, title: smDepartmentName(context, d, context.contentLang), heroImageUrl: d.imageUrl)
-          : SmDepartmentScreen(controller: _c, department: d));
+      // Эга 2026-12-23: ҲАММА йўналишлар (Супермаркет ичидаги «Озиқ-овқат» ҳам — эга «ҳа») — сукут «Бозор»
+      // (FOOD City билан бир экран), «Каталог» — аввалги кўриниш (категориялар / аралаш рўйхат).
+      _push(SmDepartmentScreen(controller: _c, department: d, bazaar: true, ordersLoader: widget.ordersLoader));
       return;
     }
     ScaffoldMessenger.of(context)

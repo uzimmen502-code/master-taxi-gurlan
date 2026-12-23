@@ -305,8 +305,8 @@ class AvaHelperNewUserBlock extends StatefulWidget {
 }
 
 class _AvaHelperNewUserBlockState extends State<AvaHelperNewUserBlock> {
-  bool _more = false;
-
+  // Эга 2026-12-23 «нега келишганимиздай Маҳсулот сотаман тугмаси йўқ?»: 4 тугма «Бошқа ёрдам» ичига ЯШИРИЛМАЙДИ —
+  // савол + [AVA'ни таништир] + доим кўринадиган ёзиш майдони ва 4 тугма («Эълон бермоқчиман» шулар ичида).
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -315,33 +315,24 @@ class _AvaHelperNewUserBlockState extends State<AvaHelperNewUserBlock> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(context.tr('robot_new_title'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: _kInk)),
-        const SizedBox(height: 11),
-        _tileRow(
-          _BigTile(
-            tileKey: const ValueKey('robot_new_tour'),
-            icon: Icons.explore_outlined,
-            label: context.tr('robot_new_tour'),
-            onTap: widget.onTour,
-          ),
-          _BigTile(
-            tileKey: const ValueKey('robot_new_announce'),
-            icon: Icons.campaign_outlined,
-            label: context.tr('robot_new_announce'),
-            onTap: widget.onAnnounce,
-          ),
-        ),
+        const SizedBox(height: 8),
         Align(
           alignment: AlignmentDirectional.centerStart,
-          child: TextButton.icon(
-            key: const ValueKey('robot_more_help'),
-            style: TextButton.styleFrom(foregroundColor: _kAccent, padding: const EdgeInsets.symmetric(horizontal: 4)),
-            iconAlignment: IconAlignment.end,
-            icon: Icon(_more ? Icons.expand_less_rounded : Icons.expand_more_rounded),
-            label: Text(context.tr('robot_more_help'), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-            onPressed: () => setState(() => _more = !_more),
+          child: OutlinedButton.icon(
+            key: const ValueKey('robot_new_tour'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: _kAccent,
+              side: const BorderSide(color: Color(0xFFFFC56B), width: 1.5),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            ),
+            icon: const Icon(Icons.explore_outlined, size: 20),
+            label: Text(context.tr('robot_new_tour'), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+            onPressed: widget.onTour,
           ),
         ),
-        if (_more) AvaHelperBlock(showTitle: false, onMode: widget.onMode, onText: widget.onText),
+        const SizedBox(height: 10),
+        AvaHelperBlock(showTitle: false, onMode: widget.onMode, onText: widget.onText),
       ],
     );
   }

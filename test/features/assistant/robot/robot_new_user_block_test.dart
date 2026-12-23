@@ -95,27 +95,21 @@ void main() {
       return (pushed: pushed, buttons: buttons);
     }
 
-    testWidgets('янги: савол ва 2 катта тугма; 4 тугма ёпиқ; мавжуд кичик қаторлар остида', (t) async {
+    // Эга 2026-12-23: 4 тугма янги фойдаланувчида ҳам ДОИМ кўринади («Маҳсулот сотмоқчиман» яширилмайди).
+    testWidgets('янги: савол + [AVA\'ни таништир] + ёзиш майдони ва 4 тугма; мавжуд кичик қаторлар остида', (t) async {
       await open(t, isNew: true);
       expect(find.text("Сизга AVA'ни таништирайми ёки эълон берасизми?"), findsOneWidget);
       expect(find.text("AVA'ни таништир"), findsOneWidget);
-      expect(find.text('Эълон бераман'), findsOneWidget);
-      expect(find.byKey(const ValueKey('robot_mode_btn_sell')), findsNothing);
+      expect(find.byKey(const ValueKey('robot_more_help')), findsNothing);
+      for (final m in RobotMode.values) {
+        expect(find.byKey(ValueKey('robot_mode_btn_${m.name}')), findsOneWidget, reason: m.name);
+      }
+      expect(find.byKey(const ValueKey('robot_nav_input')), findsOneWidget);
       expect(find.text('Сизга қандай ёрдам берай?'), findsNothing);
       for (final b in AvaRobotButton.values) {
         expect(find.byKey(ValueKey('ava_robot_btn_${b.name}')), findsOneWidget, reason: b.name);
       }
       expect(find.textContaining(RegExp(r'\bAI\b')), findsNothing);
-    });
-
-    testWidgets('«Бошқа ёрдам ▾» — ёзиш майдони ва 4 тугма очилади', (t) async {
-      await open(t, isNew: true);
-      await t.tap(find.byKey(const ValueKey('robot_more_help')));
-      await t.pumpAndSettle();
-      for (final m in RobotMode.values) {
-        expect(find.byKey(ValueKey('robot_mode_btn_${m.name}')), findsOneWidget, reason: m.name);
-      }
-      expect(find.byKey(const ValueKey('robot_nav_input')), findsOneWidget);
     });
 
     testWidgets('[AVA\'ни таништир] — мавжуд тур амали (Иловани таништир тугмаси билан бир хил)', (t) async {
@@ -126,9 +120,9 @@ void main() {
       expect(r.pushed, isEmpty);
     });
 
-    testWidgets('[Эълон бераман] — тўлиқ экран «Эълон бермоқчиман» оқимида', (t) async {
+    testWidgets('янги: «Маҳсулот сотмоқчиман» ва «Эълон бермоқчиман» — тўлиқ экран ўша оқимда', (t) async {
       final r = await open(t, isNew: true);
-      await t.tap(find.byKey(const ValueKey('robot_new_announce')));
+      await t.tap(find.byKey(const ValueKey('robot_mode_btn_announce')));
       await t.pumpAndSettle();
       expect((r.pushed.single as AvaHelperScreen).mode, RobotMode.announce);
     });
@@ -140,13 +134,8 @@ void main() {
       expect(find.byKey(const ValueKey('robot_mode_btn_service')), findsOneWidget);
     });
 
-    testWidgets('катта шрифт 2.0 — тошмайди (янги блок ва очилган «Бошқа ёрдам»)', (t) async {
+    testWidgets('катта шрифт 2.0 — тошмайди (янги блок 4 тугма билан)', (t) async {
       await open(t, isNew: true, scale: 2);
-      expect(t.takeException(), isNull);
-      await t.ensureVisible(find.byKey(const ValueKey('robot_more_help')));
-      await t.pumpAndSettle();
-      await t.tap(find.byKey(const ValueKey('robot_more_help')));
-      await t.pumpAndSettle();
       expect(t.takeException(), isNull);
       expect(find.byKey(const ValueKey('robot_mode_btn_service')), findsOneWidget);
     });

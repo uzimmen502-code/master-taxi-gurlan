@@ -17,10 +17,12 @@ import '../../tv_market/widgets/tv_clip_link_widgets.dart';
 /// Хато йўли: турни танлашсиз эълон юбормайди. Ҳар бир тур ўз муддатига эга.
 /// Юборилди: сервер ҳолати (`active` — дарҳол лентада, бошқаси — текширувда); `null` — юборилмади (йўриқнома
 /// маслаҳати учун, эга 2026-12-20 G2).
+/// [initialTitle] (эга 2026-12-23, «AVA ёрдамчиси»): сарлавҳа олдиндан ёзилади; юбориш — фақат фойдаланувчи босса.
 Future<String?> showAddAdSheet({
   required BuildContext context,
   required JobsController controller,
   AdKind? presetKind,
+  String initialTitle = '',
 }) {
   return showModalBottomSheet<String>(
     context: context,
@@ -31,23 +33,24 @@ Future<String?> showAddAdSheet({
           EdgeInsets.only(bottom: MediaQuery.of(sheetCtx).viewInsets.bottom),
       child: ChangeNotifierProvider<JobsController>.value(
         value: controller,
-        child: _AddAdView(presetKind: presetKind),
+        child: _AddAdView(presetKind: presetKind, initialTitle: initialTitle),
       ),
     ),
   );
 }
 
 class _AddAdView extends StatefulWidget {
-  const _AddAdView({this.presetKind});
+  const _AddAdView({this.presetKind, this.initialTitle = ''});
 
   final AdKind? presetKind;
+  final String initialTitle;
 
   @override
   State<_AddAdView> createState() => _AddAdViewState();
 }
 
 class _AddAdViewState extends State<_AddAdView> {
-  final _titleCtrl = TextEditingController();
+  late final _titleCtrl = TextEditingController(text: widget.initialTitle.trim());
   final _textCtrl = TextEditingController();
   final _priceCtrl = TextEditingController();
 

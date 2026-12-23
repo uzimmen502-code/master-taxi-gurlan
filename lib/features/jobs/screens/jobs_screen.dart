@@ -32,7 +32,11 @@ class JobsScreen extends StatelessWidget {
     this.openAddSheet = false,
     this.highlightAdId = '',
     this.initialQuery = '',
+    this.initialTitle = '',
   });
+
+  /// [openAddSheet] варағида сарлавҳа олдиндан (эга 2026-12-23, «AVA ёрдамчиси»: «Сантехник» → хизмат эълони).
+  final String initialTitle;
 
   /// Экран очилганда қидирув қаторига ёзиладиган сўз (эга 2026-12-23, «AVA ёрдамчиси»: «Хизмат керак» + «сантехник»
   /// → хизматлар рўйхати шу сўз бўйича). Мавжуд қидирув ([JobsController.setSearch]) — янги фильтр йўқ.
@@ -65,6 +69,7 @@ class JobsScreen extends StatelessWidget {
         openAddSheet: openAddSheet,
         highlightAdId: highlightAdId,
         initialQuery: initialQuery,
+        initialTitle: initialTitle,
       ),
     );
   }
@@ -87,12 +92,14 @@ class _JobsView extends StatefulWidget {
     this.openAddSheet = false,
     this.highlightAdId = '',
     this.initialQuery = '',
+    this.initialTitle = '',
   });
 
   final AdKind kind;
   final bool openAddSheet;
   final String highlightAdId;
   final String initialQuery;
+  final String initialTitle;
 
   @override
   State<_JobsView> createState() => _JobsViewState();
@@ -154,7 +161,7 @@ class _JobsViewState extends State<_JobsView> {
     if (widget.openAddSheet) {
       // `JobsController` provider'и тайёр бўлгач — биринчи frame'дан кейин.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _openAddAdSheet();
+        if (mounted) _openAddAdSheet(title: widget.initialTitle);
       });
     } else {
       // Бўлим йўриқномаси (эга 2026-12-20, G2): ① қидирув ② ҳудуд ③ «Хизмат/Эълон қўшиш».
@@ -177,12 +184,13 @@ class _JobsViewState extends State<_JobsView> {
     context.read<JobsController>().setSearch(v);
   }
 
-  void _openAddAdSheet() {
+  void _openAddAdSheet({String title = ''}) {
     final c = context.read<JobsController>();
     showAddAdSheet(
       context: context,
       controller: c,
       presetKind: widget.kind,
+      initialTitle: title,
     ).then((status) {
       if (status == null || !mounted) return;
       // Йўриқнома (G2): юборилди — ҳолатини «Менинг эълонларим»да кузатиш (бир марта). Хизмат — фақат текширувда.

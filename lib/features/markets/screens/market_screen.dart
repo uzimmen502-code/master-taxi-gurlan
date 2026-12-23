@@ -59,10 +59,15 @@ class MarketScreen extends StatefulWidget {
     this.openDetail,
     this.pageSize = 20,
     this.initialCategory = '',
+    this.initialQuery = '',
     this.partsHeader,
     this.cachedItems,
     this.qurbonCheck,
   });
+
+  /// Очилишда бозор ичидаги қидирувга ёзиладиган сўз (эга 2026-12-23, «AVA ёрдамчиси»: «сигир оламан» → Мол бозори
+  /// «сигир» бўйича). Мавжуд қидирув ([_onQuery]) — янги фильтр йўқ.
+  final String initialQuery;
 
   /// Қурбон ҳайит даври шу бозор учун фаолми (эга 2026-11-27). Тест учун; бўлмаса — байрам каталоги кешидан
   /// ([qurbonMarketActive]; бозор id байрам `target`идан).
@@ -184,6 +189,13 @@ class _MarketScreenState extends State<MarketScreen> {
       _loadTaxonomy();
     }
     unawaited(_checkQurbon());
+    final q = widget.initialQuery.trim();
+    if (q.isNotEmpty) {
+      _searchCtrl.text = q;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _onQuery(q);
+      });
+    }
   }
 
   @override

@@ -194,6 +194,25 @@ void main() {
     expect(find.byKey(const ValueKey('market_card_q1')), findsOneWidget);
   });
 
+  // Эга 2026-12-23 («AVA ёрдамчиси» → «Сотиб оламан»): бозор шу сўз бўйича очилади — мавжуд қидирув.
+  testWidgets('initialQuery: қидирув қаторида сўз, рўйхат шу бўйича', (tester) async {
+    final src = _FakeSource([
+      _it('b1', 'meat', category: 'beef'),
+      _TitledItem.of('q1', 'meat', 'Қўй гўшти янги'),
+    ]);
+    await _pump(
+      tester,
+      MarketScreen(marketId: 'meat', source: src, loadTaxonomy: () async => kTaxonomyV1, initialQuery: 'қўй'),
+    );
+    await tester.pumpAndSettle();
+    final field = tester.widget<EditableText>(
+      find.descendant(of: find.byKey(const ValueKey('market_search')), matching: find.byType(EditableText)).first,
+    );
+    expect(field.controller.text, 'қўй');
+    expect(find.byKey(const ValueKey('market_card_q1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('market_card_b1')), findsNothing);
+  });
+
   test('marketItemMatchesQuery: бўш — ҳаммаси; сарлавҳа/тавсиф/сотувчи', () {
     final i = _TitledItem.of('z', 'farm', 'Олма', description: 'Наманган олмаси');
     expect(marketItemMatchesQuery(i, ''), isTrue);

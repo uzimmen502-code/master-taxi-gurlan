@@ -11,7 +11,7 @@ import 'screens/market_screen.dart';
 /// Бозор экранига кириш — ЯГОНА йўл (бош экран кейинги босқичда шуни чақиради). Модул дарвозаси (фаол туман)
 /// таксономиядаги `moduleId` бўйича: ёпиқ бўлса — мавжуд «Тез кунда / мавжуд эмас» хабари.
 /// `loadTaxonomy`, `canOpen`, `push` — тест учун. [initialCategory] — очилишда танланган бўлим (9-босқич; тиллада
-/// ҳозирча эътиборсиз — витрина P3).
+/// ҳозирча эътиборсиз — витрина P3). [initialQuery] — бозор ичидаги қидирув сўзи (эга 2026-12-23; тиллада эътиборсиз).
 Future<void> openMarket(
   BuildContext context,
   String marketId, {
@@ -19,6 +19,7 @@ Future<void> openMarket(
   bool Function(String moduleId)? canOpen,
   Future<void> Function(Widget screen)? push,
   String initialCategory = '',
+  String initialQuery = '',
 }) async {
   // «Тилла бозори» (эга 2026-12-18): умумий бозор экрани эмас — ўз экранлари (AI `market.home {marketId:'gold'}`,
   // байрам карточкаси ва бошқа барча чақирувлар шу ердан ўтади). Дарвоза — `gold_market`.
@@ -32,7 +33,12 @@ Future<void> openMarket(
     return;
   }
   if (!context.mounted) return;
-  final screen = MarketScreen(marketId: marketId, loadTaxonomy: loadTaxonomy, initialCategory: initialCategory);
+  final screen = MarketScreen(
+    marketId: marketId,
+    loadTaxonomy: loadTaxonomy,
+    initialCategory: initialCategory,
+    initialQuery: initialQuery,
+  );
   await (push ?? (s) => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => s)))(screen);
 }
 

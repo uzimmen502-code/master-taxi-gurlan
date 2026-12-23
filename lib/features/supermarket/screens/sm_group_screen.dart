@@ -590,12 +590,13 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
                 ),
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
-                sliver: SliverGrid(
+                // Қатор баландлиги карта энидан (расм энига боғлиқ) — кенг экранда ҳам тошмайди (эга 2026-12-23).
+                sliver: SliverLayoutBuilder(builder: (context, box) => SliverGrid(
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: 2,
                     mainAxisSpacing: 10,
                     crossAxisSpacing: 10,
-                    mainAxisExtent: SmBazaarOfferCard.extentFor(context),
+                    mainAxisExtent: SmBazaarOfferCard.extentFor(context, (box.crossAxisExtent - 10) / 2),
                   ),
                   delegate: SliverChildBuilderDelegate(
                     (context, i) {
@@ -617,7 +618,7 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
                     },
                     childCount: offers.length,
                   ),
-                ),
+                )),
               ),
             ],
           );

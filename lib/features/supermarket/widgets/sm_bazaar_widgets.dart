@@ -389,8 +389,15 @@ class SmBazaarOfferCard extends StatelessWidget {
   final ValueChanged<bool> onCompare;
   final VoidCallback onOpen;
 
-  /// Карта баландлиги (2 устунли тўр учун; катта шрифтда — кўпаяди).
-  static double extentFor(BuildContext context) => 260 + MediaQuery.textScalerOf(context).scale(112);
+  /// Расм эни/бўйи нисбати (карта тепаси).
+  static const imageAspect = 1.45;
+
+  /// Карта баландлиги [cardWidth] эни учун (2 устунли тўр): расм — энига боғлиқ ([imageAspect]), остидаги қисм —
+  /// қатъий 148 + матн (катта шрифтда кўпаяди). Эга 2026-12-23: аввал баландлик энидан қатъи назар 260 + матн эди —
+  /// телефонда (карта ≈ 163 px) сиғарди, кенг экранда (800 px → карта 383 px, расм 264 px) карта 102 px тошарди.
+  /// 360 px экранда натижа аввалгидек.
+  static double extentFor(BuildContext context, double cardWidth) =>
+      cardWidth / imageAspect + 148 + MediaQuery.textScalerOf(context).scale(112);
 
   @override
   Widget build(BuildContext context) {
@@ -410,7 +417,7 @@ class SmBazaarOfferCard extends StatelessWidget {
         onTap: onOpen,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           AspectRatio(
-            aspectRatio: 1.45,
+            aspectRatio: imageAspect,
             child: Stack(fit: StackFit.expand, children: [
               SmCoverImage(url: o.imageUrl, cacheWidth: 400),
               if (badges.isNotEmpty)

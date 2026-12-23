@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
@@ -13,6 +15,9 @@ import '../widgets/sm_showcase_widgets.dart' show SmInCartButton;
 import '../widgets/sm_widgets.dart';
 import 'sm_group_screen.dart' show smAddToCartWithSnack;
 import 'sm_offer_detail_screen.dart' show smOfferArea;
+
+/// Матн қатори баландлиги (шрифт ўлчамига нисбатан; Inter ≈ 1,21 — захира билан).
+const _kLineHeight = 1.35;
 
 /// «Солиштириш» (эга 2026-12-22, бозор таклифлари): белгиланган таклифлар ёнма-ён устунларда — расм, нави, келиб
 /// чиқиши, бирлик нархи, қолдиқ, танланган миқдор жами; энг яхши қиймат яшил ([smCompareBest]). Иккита — экранга
@@ -53,17 +58,23 @@ class SmOfferCompareScreen extends StatelessWidget {
               TextStyle(fontSize: 14, fontWeight: win ? FontWeight.w800 : FontWeight.w500, color: win ? t.ok : t.ink);
           Widget text(String s, {Key? key, TextStyle? style}) =>
               Align(alignment: Alignment.centerLeft, child: Text(s, key: key, maxLines: 2, overflow: TextOverflow.ellipsis, style: style));
+          // Қатор баландлиги — матн ўлчами билан (эга 2026-12-23: 2.0× шрифтда «Жами» катаги 21 px тошарди). Оддий
+          // шрифтда аввалги қийматлар ([base]) ўзгармайди; катта шрифтда — [lines] қатор матн + [pad] сиғади.
+          final scaler = MediaQuery.textScalerOf(context);
+          double fit(double base, List<double> lines, double pad) =>
+              math.max(base, lines.fold<double>(pad, (h, f) => h + scaler.scale(f) * _kLineHeight));
+          final textRow = fit(48, const [14, 14], 8);
           final rows = <({String label, double h, Widget Function(SmOffer o) cell})>[
             (label: '', h: 72, cell: (o) => Align(alignment: Alignment.centerLeft, child: SmThumb(url: o.imageUrl, size: 60))),
             (
               label: context.tr('sm_cmp_variety'),
-              h: 48,
+              h: textRow,
               cell: (o) => text(o.varietyNames.isNotEmpty ? o.varietyName(lang) : (o.name.isNotEmpty ? o.name : group.name(lang)),
                   style: value(false)),
             ),
             (
               label: context.tr('sm_cmp_origin'),
-              h: 48,
+              h: textRow,
               cell: (o) {
                 final a = smOfferArea(o, group, lang);
                 return text(a.isEmpty ? context.tr('sm_cmp_none') : a, style: a.isEmpty ? TextStyle(fontSize: 13, color: t.ink3) : value(false));
@@ -71,7 +82,7 @@ class SmOfferCompareScreen extends StatelessWidget {
             ),
             (
               label: context.tr('sm_cmp_unit_price'),
-              h: 48,
+              h: textRow,
               cell: (o) {
                 final u = smUnitLabel(context, smOfferPerUnit(o));
                 final win = best.perUnit == o.id;
@@ -81,13 +92,13 @@ class SmOfferCompareScreen extends StatelessWidget {
             ),
             (
               label: context.tr('sm_cmp_stock'),
-              h: 48,
+              h: textRow,
               cell: (o) => text(smStockShown(o) ? '${smFormatQty(o.stockMilli!)} ${smOfferUnitLabel(context, o)}'.trim() : '—',
                   style: value(false)),
             ),
             (
               label: context.tr('sm_cmp_total'),
-              h: 56,
+              h: fit(56, const [13, 14], 12),
               cell: (o) {
                 final win = best.total == o.id;
                 return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -99,7 +110,7 @@ class SmOfferCompareScreen extends StatelessWidget {
             ),
             (
               label: '',
-              h: 56,
+              h: fit(56, const [14], 32),
               cell: (o) {
                 final inCart = c.cart.qtyOf(o.id);
                 if (inCart > 0) {

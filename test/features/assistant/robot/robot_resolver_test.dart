@@ -204,6 +204,13 @@ void main() {
       _target(_open('сантехник', mode: RobotMode.announce), 'jobs.add', {'kind': 'service'});
     });
 
+    test('«оламан» (PROPOSED) — сотиб олиш; узун тасдиқланган иборалар устун', () {
+      _target(_open('сигир оламан'), 'market.home', {'marketId': 'livestock'});
+      _target(_open('сабзи оламан'), 'market.home', {'marketId': 'farm', 'category': 'vegetables'});
+      _target(_open('ишга оламан'), 'vacancy.add');
+      _target(_open('квартирант оламан'), 'realty.add');
+    });
+
     test('матндаги ният тугмадан устун: «Сотиб олмоқчиман» + «сигир сотаман» → эълон', () {
       _target(_open('сигир сотаман', mode: RobotMode.buy), 'market.add', {'marketId': 'livestock'});
     });

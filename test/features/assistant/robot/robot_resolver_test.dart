@@ -59,7 +59,8 @@ void main() {
         d += ((i as Map)['words'] as List).length;
       }
       expect(a, 360);
-      expect(b + (pay['words'] as List).length, 216, reason: 'тўлов умумий иборалари В бўлимидаги саволга кўчди');
+      // 216 (тасдиқланган қоралама) + 1 «менга иш керак» (эга 2026-12-23, иш излаш — «Менга иш керак» контексти).
+      expect(b + (pay['words'] as List).length, 217, reason: 'тўлов умумий иборалари В бўлимидаги саволга кўчди');
       expect(amb.length - 1, 22);
       expect(d, 42);
     });
@@ -173,7 +174,12 @@ void main() {
       _target(_open('Сантехник керак'), 'services.search', {'query': 'сантехник'});
     });
 
-    test('«Иш керак» → вакансиялар РЎЙХАТИ (иш қидирувчи)', () => _target(_open('Иш керак'), 'vacancies.home'));
+    // Эга 2026-12-23 «бу очилмасин»: вакансиялар рўйхати эмас — «Менга иш керак» контексти (ўз хизматини таклиф).
+    test('«Иш керак» → иш контексти («Қандай иш қила оласиз?»); «вакансиялар» — рўйхат', () {
+      expect((_r.resolve('Иш керак') as RobotPrompt).mode, RobotMode.job);
+      expect((_r.resolve('ищу работу') as RobotPrompt).mode, RobotMode.job);
+      _target(_open('вакансиялар'), 'vacancies.home');
+    });
 
     test('«Ходим керак» → вакансия ҚЎШИШ шакли', () => _target(_open('Ходим керак'), 'vacancy.add'));
 
@@ -234,7 +240,7 @@ void main() {
       _target(_open('santexnikman'), 'jobs.add', {'kind': 'service'});
       _target(_open('santexnik kerak'), 'services.search', {'query': 'сантехник'});
       _target(_open('xodim kerak'), 'vacancy.add');
-      _target(_open('ish kerak'), 'vacancies.home');
+      expect((_r.resolve('ish kerak') as RobotPrompt).mode, RobotMode.job);
       _target(_open('qöy sotaman'), 'market.add', {'marketId': 'livestock', 'category': 'sheep_goat'});
       _target(_open("qo'y sotaman"), 'market.add', {'marketId': 'livestock', 'category': 'sheep_goat'});
       _target(_open('нужен сантехник'), 'services.search', {'query': 'сантехник'});

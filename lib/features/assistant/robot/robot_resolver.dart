@@ -797,6 +797,9 @@ class RobotResolver {
           RobotChoice('robot_opt_need_tutor', _open('tutors.home'), RobotIntent.need),
         ], c.raw);
       case RobotGroup.go:
+        // Эга 2026-12-23 «бу очилмасин»: «иш керак», «иш қидиряпман», «ищу работу» — вакансиялар рўйхати ЭМАС,
+        // «Менга иш керак» тугмаси билан бир хил: «Қандай иш қила оласиз?» → ўз хизматини эълон қилиш.
+        if (e.id == 'job_seek') return const RobotPrompt(RobotMode.job);
         return _smSpecific(_target(e.target!, c), c);
       case RobotGroup.sm:
         return c.smOpen;

@@ -1433,9 +1433,20 @@
    "t": "vacancies.home",
    "a": {},
    "words": [
+    "вакансиялар|vakansiya|вакансии"
+   ]
+  },
+  {
+   "id": "job_seek",
+   "name": "Иш излаш (ўз хизматини таклиф қилиш)",
+   "t": "jobs.add",
+   "a": {
+    "kind": "service"
+   },
+   "words": [
     "иш қидиряпман|ish qidiryapman|ищу работу",
     "иш керак|ish kerak|нужна работа",
-    "вакансиялар|vakansiya|вакансии",
+    "менга иш керак|menga ish kerak|мне нужна работа",
     "ишга кирмоқчиман|ishga kirmoqchiman|хочу устроиться",
     "иш борми|ish bormi|есть работа?"
    ]

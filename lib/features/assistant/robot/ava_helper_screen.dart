@@ -73,9 +73,8 @@ IconData _choiceIcon(RobotChoice c) => switch (c.intent) {
 
 /// Жорий тилдаги тугма номлари → контекст (матн айнан тугма номи бўлса).
 Map<String, RobotMode> robotModeLabels(BuildContext context) => {
-      // «Менга иш керак» ёзилса — эганинг аввалги қоидаси («иш керак» → вакансиялар рўйхати) ўзгармайди.
-      for (final e in kRobotModeLabelKeys.entries)
-        if (e.key != RobotMode.job) context.tr(e.value): e.key,
+      // Эга 2026-12-23 «бу очилмасин»: «Менга иш керак» ёзилса ҳам тугма билан бир хил — иш контексти.
+      for (final e in kRobotModeLabelKeys.entries) context.tr(e.value): e.key,
     };
 
 /// Очилгандан кейинги қисқа хабар матни.

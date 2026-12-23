@@ -8635,5 +8635,11 @@
   "robot_job_oqituvchi": "Учитель",
   "robot_job_farrosh": "Уборщица",
   "robot_job_hamshira": "Медсестра",
-  "robot_job_qorovul": "Охранник"
+  "robot_job_qorovul": "Охранник",
+  "robot_hello_what": "Что хотите?",
+  "robot_short_sell": "Продать",
+  "robot_short_buy": "Купить",
+  "robot_short_announce": "Объявление",
+  "robot_short_service": "Услуга",
+  "robot_short_job": "Работа"
 }

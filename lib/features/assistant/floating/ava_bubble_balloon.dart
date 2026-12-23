@@ -43,7 +43,11 @@ class AvaBubbleBalloon extends StatelessWidget {
     this.maxHeight,
     this.onClose,
     this.closeLabel = '',
+    this.footer,
   });
+
+  /// Матн остидаги қўшимча қатор (кунинг биринчи саломида — 5 та робот амали белгиси; эга 2026-12-23); `null` — йўқ.
+  final Widget? footer;
 
   /// Йўриқнома балони (эга 2026-12-20, G1): узун матн — карточка шу баландликдан ошмайди, мазмуни ичида айланади
   /// (катта шрифтда ҳам тошмайди); `null` — чекловсиз.
@@ -82,7 +86,7 @@ class AvaBubbleBalloon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Битта қатор/хабар (тугмасиз, 2-қаторсиз) — ихчам карточка.
-    final compact = body == null && buttons.isEmpty;
+    final compact = body == null && buttons.isEmpty && footer == null;
     final title = Text(
       text,
       key: const ValueKey('ava_bubble_balloon_text'),
@@ -107,6 +111,7 @@ class AvaBubbleBalloon extends StatelessWidget {
             style: const TextStyle(color: _kText, fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.4),
           ),
         ),
+      if (footer != null) Padding(padding: const EdgeInsets.only(top: 8), child: footer),
       if (buttons.isNotEmpty)
         Padding(
           padding: const EdgeInsets.only(top: 11),
@@ -163,7 +168,7 @@ class AvaBubbleBalloon extends StatelessWidget {
     return Material(
       type: MaterialType.transparency,
       child: Semantics(
-        button: buttons.isEmpty,
+        button: buttons.isEmpty && footer == null,
         label: text,
         child: GestureDetector(
           key: const ValueKey('ava_bubble_balloon'),

@@ -13,6 +13,8 @@ import '../../supermarket/domain/sm_holiday.dart' show smTashkentDate;
 import '../digest/ava_digest_hub.dart' show openAvaDigestScreen;
 import '../digest/ava_digest_repository.dart' show AvaDigestRepository;
 import '../guide/ava_guide.dart';
+import '../robot/ava_helper_screen.dart' show AvaHelperScreen, kRobotModeIcons;
+import '../robot/robot_resolver.dart' show RobotMode, kRobotModeLabelKeys;
 import 'ava_bubble_balloon.dart';
 import 'ava_bubble_controller.dart';
 import 'ava_bubble_messages.dart';
@@ -75,8 +77,11 @@ const kAvaBalloonShow = Duration(seconds: 6);
 /// Тугмали совуқ очилиш саломи ([avaHelloHasActions]) кўриниш вақти (батч 153 7-банд): савол + 2 тугма.
 const kAvaHelloActionsShow = Duration(seconds: 10);
 
-/// Шу куни қайта очилгандаги қисқа ибора («Яна кўришганимиздан хурсандман! 👋», тугмасиз) — эга 2026-12-23: 3 с.
-const kAvaHelloAgainShow = Duration(seconds: 3);
+/// Салом балони кўриниш вақти (соф): тугмаси бор салом — [kAvaHelloActionsShow]. Эга 2026-12-23 («ўрта йўл»): шу
+/// куни қайта очилгандаги икки шаклда ҳам [Нима истайсиз?] тугмаси бор — қисқа «Яна кўришганимиздан…» ҳам аввалги 3 с
+/// эмас, янгиликли салом билан бир хил. Кунинг биринчи саломи — аввалгидек (янгилик бор — 10 с, йўқ — 6 с).
+Duration avaHelloShowFor(AvaHelloRequest h) =>
+    avaHelloHasActions(h) || avaHelloHasWhat(h) ? kAvaHelloActionsShow : kAvaBalloonShow;
 
 /// Илова фонда шундан узоқ турса — «илова қайта очилди»: хабарлар қайта ўқилади ва кўрсатилади.
 const kAvaReopenAfter = Duration(minutes: 30);
@@ -205,6 +210,7 @@ class AvaBubbleOverlay extends StatefulWidget {
     this.now,
     this.onEvent,
     this.openNews,
+    this.openHelper,
     this.random,
     this.newsCount,
     this.holidayToday,
@@ -217,6 +223,9 @@ class AvaBubbleOverlay extends StatefulWidget {
   /// Тест учун: саломдаги [Кўриш] — туман янгиликлари (сукут — [openAvaDigestScreen] `scrollToNews`, робот
   /// варағидаги «Ҳудудингиздаги янгиликлар» билан бир хил).
   final Future<void> Function(NavigatorState nav)? openNews;
+
+  /// Тест учун: саломдаги белги — ёрдамчи тўлиқ экрани (сукут — [AvaHelperScreen] шу контекстда).
+  final Future<void> Function(NavigatorState nav, RobotMode mode)? openHelper;
 
   final Widget child;
 
@@ -1197,12 +1206,8 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
       _balloonTimer = d == null ? null : Timer(d, _hideBalloon);
       return;
     }
-    // Тугмали салом (савол + 2 тугма) — ўқиб, танлашга улгуриш учун узоқроқ; қисқа «Яна кўришганимиздан…» — 3 с.
-    final show = h == null
-        ? kAvaBalloonShow
-        : (avaHelloHasActions(h)
-            ? kAvaHelloActionsShow
-            : (h.kind == AvaHelloKind.again ? kAvaHelloAgainShow : kAvaBalloonShow));
+    // Тугмали салом — ўқиб, танлашга улгуриш учун узоқроқ ([avaHelloShowFor]).
+    final show = h == null ? kAvaBalloonShow : avaHelloShowFor(h);
     _balloonTimer = Timer(show, _hideBalloon);
   }
 
@@ -1217,6 +1222,29 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
       await (widget.openNews ?? (n) => openAvaDigestScreen(n.context, scrollToNews: true))(nav);
     } catch (e) {
       debugPrint('[AvaBubble] HELLO_NEWS_FAILED: $e');
+    }
+  }
+
+  /// Саломдаги [Нима истайсиз?] (эга 2026-12-23): балон ёпилади, робот варағи (робот босилгандек).
+  void _onHelloWhat() {
+    _interaction();
+    _emit('hello_what');
+    _hideBalloon(animate: false);
+    unawaited(_open());
+  }
+
+  /// Кунинг биринчи саломидаги белги (эга 2026-12-23): балон ёпилади, ёрдамчи тўлиқ экрани шу контекстда.
+  Future<void> _onHelloMode(RobotMode mode) async {
+    _interaction();
+    _emit('hello_mode:${mode.name}');
+    _hideBalloon(animate: false);
+    final nav = widget.navigator();
+    if (nav == null) return;
+    try {
+      await (widget.openHelper ??
+          (n, m) => n.push<void>(MaterialPageRoute<void>(builder: (_) => AvaHelperScreen(mode: m))))(nav, mode);
+    } catch (e) {
+      debugPrint('[AvaBubble] HELLO_MODE_FAILED: $e');
     }
   }
 
@@ -1760,9 +1788,18 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
             // [×]; янгилик йўқ — 2-қатор «Бугун нима арзон…», тугмасиз; шу куни қайта — битта қатор.
             final t = avaHelloText(context.tr, hello);
             final ask = avaHelloHasActions(hello);
+            // Эга 2026-12-23 («ўрта йўл»): шу куни қайта — битта қўшимча кичик [Нима истайсиз?] (робот варағи); кунинг
+            // биринчи саломи — матн остида 5 та робот амали белгиси (бир қатор).
+            final what = avaHelloHasWhat(hello);
+            final whatButton = AvaBalloonButton(
+              key: const ValueKey('ava_hello_what'),
+              label: context.tr('robot_hello_what'),
+              onTap: _onHelloWhat,
+            );
             // Баланд салом: робот экраннинг пастки ярмида бўлса — гап роботнинг пастки четига тенглашиб юқорига ўсади
             // (пастки меню ва экран четидан чиқиб кетмайди, катта шрифтда ҳам).
-            final up = hello.kind != AvaHelloKind.again && rest + kAvaBubbleSize / 2 > size.height / 2;
+            // Эга 2026-12-23: қисқа ибора ҳам энди тугмали (баландроқ) — бошқа шакллар каби юқорига ўсади.
+            final up = rest + kAvaBubbleSize / 2 > size.height / 2;
             return Positioned(
               key: const ValueKey('ava_bubble_balloon_slot'),
               top: up ? null : rest + 6,
@@ -1775,21 +1812,23 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
                   text: t.title,
                   body: t.line2.isEmpty ? null : t.line2,
                   bodyEmphasis: t.emphasis.isEmpty ? null : t.emphasis,
-                  buttons: ask
-                      ? [
-                          AvaBalloonButton(
-                            key: const ValueKey('ava_hello_view'),
-                            label: context.tr('ava_hello_view'),
-                            primary: true,
-                            onTap: () => unawaited(_onHelloNews()),
-                          ),
-                          AvaBalloonButton(
-                            key: const ValueKey('ava_hello_later'),
-                            label: context.tr('ava_hello_later'),
-                            onTap: () => _onHelloDismiss('later'),
-                          ),
-                        ]
-                      : const [],
+                  footer: avaHelloHasModes(hello) ? _HelloModes(onMode: (m) => unawaited(_onHelloMode(m))) : null,
+                  buttons: [
+                    if (ask)
+                      AvaBalloonButton(
+                        key: const ValueKey('ava_hello_view'),
+                        label: context.tr('ava_hello_view'),
+                        primary: true,
+                        onTap: () => unawaited(_onHelloNews()),
+                      ),
+                    if (what) whatButton,
+                    if (ask)
+                      AvaBalloonButton(
+                        key: const ValueKey('ava_hello_later'),
+                        label: context.tr('ava_hello_later'),
+                        onTap: () => _onHelloDismiss('later'),
+                      ),
+                  ],
                   onClose: ask ? () => _onHelloDismiss('close') : null,
                   closeLabel: context.tr('guide_close'),
                   tailAtBottom: up,
@@ -1820,5 +1859,69 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
           );
         }),
     ];
+  }
+}
+
+/// Кунинг биринчи саломидаги робот амаллари (эга 2026-12-23, «ўрта йўл»): бир қаторда 5 белги — сотиш, олиш, эълон,
+/// хизмат, «Менга иш керак»; остида жуда қисқа ном. Ҳар бири ~40 px босиш майдони, экран ўқувчисига тўлиқ ном
+/// ([kRobotModeLabelKeys]). Катта шрифтда ном кичраяди (бир қатор, тошмайди) — балон баландлашмайди.
+class _HelloModes extends StatelessWidget {
+  const _HelloModes({required this.onMode});
+
+  final ValueChanged<RobotMode> onMode;
+
+  static const _short = <RobotMode, String>{
+    RobotMode.sell: 'robot_short_sell',
+    RobotMode.buy: 'robot_short_buy',
+    RobotMode.announce: 'robot_short_announce',
+    RobotMode.service: 'robot_short_service',
+    RobotMode.job: 'robot_short_job',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      key: const ValueKey('ava_hello_modes'),
+      children: [
+        for (final m in RobotMode.values)
+          Expanded(
+            child: Semantics(
+              container: true,
+              button: true,
+              label: context.tr(kRobotModeLabelKeys[m]!),
+              excludeSemantics: true,
+              child: GestureDetector(
+                key: ValueKey('ava_hello_mode_${m.name}'),
+                behavior: HitTestBehavior.opaque,
+                onTap: () => onMode(m),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 40),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF7E8),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: const Color(0xFFFFC56B), width: 1.2),
+                      ),
+                      child: Icon(kRobotModeIcons[m], size: 19, color: const Color(0xFFC2541E)),
+                    ),
+                    const SizedBox(height: 2),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        context.tr(_short[m]!),
+                        maxLines: 1,
+                        style: const TextStyle(fontSize: 10.5, color: Color(0xFF5F5E5A), fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
   }
 }

@@ -30,7 +30,8 @@ const _kOptBorder = Color(0xFFEAD9B8);
 const _kHint = Color(0xFF888780);
 const _kToast = Color(0xFF2C2C2A);
 
-const _kModeIcons = <RobotMode, IconData>{
+/// Ёрдамчи контекстлари белгилари (варақ тугмалари ва саломдаги белгилар қатори — бир манба).
+const kRobotModeIcons = <RobotMode, IconData>{
   RobotMode.sell: Icons.sell_outlined,
   RobotMode.buy: Icons.shopping_bag_outlined,
   RobotMode.announce: Icons.campaign_outlined,
@@ -257,7 +258,7 @@ class AvaHelperBlock extends StatelessWidget {
 
   Widget _tile(BuildContext context, RobotMode m) => _BigTile(
         tileKey: ValueKey('robot_mode_btn_${m.name}'),
-        icon: _kModeIcons[m]!,
+        icon: kRobotModeIcons[m]!,
         label: context.tr(kRobotModeLabelKeys[m]!),
         onTap: () => onMode(m),
       );

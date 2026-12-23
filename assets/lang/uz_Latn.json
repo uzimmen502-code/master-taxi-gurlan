@@ -8635,5 +8635,11 @@
   "robot_job_oqituvchi": "Öqituvçi",
   "robot_job_farrosh": "Farroş",
   "robot_job_hamshira": "Hamşira",
-  "robot_job_qorovul": "Qorovul"
+  "robot_job_qorovul": "Qorovul",
+  "robot_hello_what": "Nima istaysiz?",
+  "robot_short_sell": "Sotiş",
+  "robot_short_buy": "Oliş",
+  "robot_short_announce": "E'lon",
+  "robot_short_service": "Xizmat",
+  "robot_short_job": "Iş"
 }

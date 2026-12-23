@@ -158,6 +158,12 @@ bool avaHelloHasActions(AvaHelloRequest r) => switch (r.kind) {
       AvaHelloKind.again => false,
     };
 
+/// [Нима истайсиз?] (робот варағи) — шу куни қайта очилгандаги иккала салом шаклида (эга 2026-12-23, «ўрта йўл»).
+bool avaHelloHasWhat(AvaHelloRequest r) => r.kind != AvaHelloKind.full;
+
+/// 5 та робот амали белгиси (сотиш, олиш, эълон, хизмат, «Менга иш керак») — фақат кунинг биринчи саломида.
+bool avaHelloHasModes(AvaHelloRequest r) => r.kind == AvaHelloKind.full;
+
 /// Шу куни қайта очилиш қарори (эга 2026-12-23; тоза, тестланади). [today] — Тошкент санаси (`YYYY-MM-DD`,
 /// [avaHelloKey] каби UTC+5); [lastDay]/[lastSeenNews] — қурилмадаги охирги ёзув (бузуқ тур — йўқ деб олинади).
 /// Бошқа кун ёки ёзув йўқ — тўлиқ салом. Шу кун: қўшилган (ҳозирги − охирги кўрилган) > 0 — «Сиз йўқлигингизда»,

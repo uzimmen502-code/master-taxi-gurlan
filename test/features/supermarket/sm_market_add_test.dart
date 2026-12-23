@@ -386,7 +386,7 @@ void main() {
   });
 
   group('openNewProduct: бозор «+»и', () {
-    Future<List<Widget>> run(WidgetTester t, String? market, String state, {List<String>? asked}) async {
+    Future<List<Widget>> run(WidgetTester t, String? market, String state, {List<String>? asked, String? title}) async {
       final pushed = <Widget>[];
       await t.pumpWidget(MaterialApp(
         home: Builder(
@@ -396,6 +396,7 @@ void main() {
                 onPressed: () => openNewProduct(
                   context,
                   market: market,
+                  title: title,
                   ownPhone: () async => '998901111111',
                   loadName: (_) async => 'Дўкон',
                   push: (s) async => pushed.add(s),
@@ -442,6 +443,20 @@ void main() {
         expect((await run(t, m, 'active', asked: asked)).single, isA<BusinessProductFormScreen>(), reason: '$m');
       }
       expect(asked, isEmpty, reason: 'ортиқча сервер чақируви йўқ');
+    });
+
+    // Эга 2026-12-23 («AVA ёрдамчиси»): ном олдиндан ёзилади, шакл нашр қилмайди.
+    testWidgets('title → бозор шаклида initialOffer.title; ҳамкор шаклида prefill.name; бўш — йўқ', (t) async {
+      final form = (await run(t, 'livestock', 'none', title: 'Сигир')).single as BusinessProductFormScreen;
+      expect(form.initialMarket, 'livestock');
+      expect(form.initialOffer?.title, 'Сигир');
+      final aralash = (await run(t, null, 'none', title: 'Нон')).single as BusinessProductFormScreen;
+      expect(aralash.initialOffer?.title, 'Нон');
+      final sm = (await run(t, 'farm', 'active', title: 'Картошка')).single as SmPartnerQuickAddScreen;
+      expect(sm.prefill?.name, 'Картошка');
+      expect((await run(t, 'farm', 'active')).single, isA<SmPartnerQuickAddScreen>());
+      expect(((await run(t, 'farm', 'active')).single as SmPartnerQuickAddScreen).prefill, isNull);
+      expect(((await run(t, 'livestock', 'none', title: '  ')).single as BusinessProductFormScreen).initialOffer, isNull);
     });
   });
 

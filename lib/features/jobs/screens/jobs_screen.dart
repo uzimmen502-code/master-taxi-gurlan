@@ -31,7 +31,12 @@ class JobsScreen extends StatelessWidget {
     this.kind = AdKind.ad,
     this.openAddSheet = false,
     this.highlightAdId = '',
+    this.initialQuery = '',
   });
+
+  /// Экран очилганда қидирув қаторига ёзиладиган сўз (эга 2026-12-23, «AVA ёрдамчиси»: «Хизмат керак» + «сантехник»
+  /// → хизматлар рўйхати шу сўз бўйича). Мавжуд қидирув ([JobsController.setSearch]) — янги фильтр йўқ.
+  final String initialQuery;
 
   /// [AdKind.ad] — «Эълонлар», [AdKind.service] — «Хизматлар».
   /// Эски [AdKind.work] «Эълонлар»га тушади.
@@ -59,6 +64,7 @@ class JobsScreen extends StatelessWidget {
         kind: JobsSections.sectionOf(kind),
         openAddSheet: openAddSheet,
         highlightAdId: highlightAdId,
+        initialQuery: initialQuery,
       ),
     );
   }
@@ -80,11 +86,13 @@ class _JobsView extends StatefulWidget {
     required this.kind,
     this.openAddSheet = false,
     this.highlightAdId = '',
+    this.initialQuery = '',
   });
 
   final AdKind kind;
   final bool openAddSheet;
   final String highlightAdId;
+  final String initialQuery;
 
   @override
   State<_JobsView> createState() => _JobsViewState();
@@ -129,6 +137,14 @@ class _JobsViewState extends State<_JobsView> {
     super.initState();
     unawaited(_loadLinked());
     TvClipLink.changes.addListener(_onLinkChanged);
+    final q = widget.initialQuery.trim();
+    if (q.isNotEmpty) {
+      // Эга 2026-12-23: ёрдамчидан келган сўз — қидирув қаторида кўринади ва рўйхат шу бўйича.
+      _searchCtrl.text = q;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) context.read<JobsController>().setSearch(q);
+      });
+    }
     if (widget.highlightAdId.isNotEmpty) {
       // Глобал қидирувдан келинган эълон бошқа ҳудудда бўлиши мумкин.
       WidgetsBinding.instance.addPostFrameCallback((_) {

@@ -14,7 +14,8 @@ import '../supermarket/data/supermarket_repository.dart' show FirebaseSupermarke
 import '../supermarket/domain/sm_taxonomy.dart' show kSmMarketDirections;
 import '../supermarket/partner/sm_partner_registration.dart' show SmPartnerRegInfo;
 import '../supermarket/partner/sm_partner_screen.dart' show SmPartnerQuickAddScreen;
-import '../supermarket/partner/sm_partner_service.dart' show SmPartnerRegCache, SmPartnerRegDisk, SmPartnerService;
+import '../supermarket/partner/sm_partner_service.dart'
+    show SmOfferPrefill, SmPartnerRegCache, SmPartnerRegDisk, SmPartnerService;
 import 'my_shop_presence.dart';
 import 'open_my_shop.dart';
 import 'screens/main_shop_screen.dart';
@@ -63,10 +64,14 @@ bool _newProductOpening = false;
 /// ном эса сақлашда олинади ([BusinessProductFormScreen.shopNameLater]); дискдаги ҳолат ([SmPartnerRegDisk]) «фаол»
 /// бўлса `partnerGetSmRegistration` белги билан ПАРАЛЛЕЛ бошланади (ҳамкор бўлмаганга ортиқча чақирув йўқ — аввалгидек).
 /// `ownPhone`, `loadName`, `push`, `smPartnerState`, `smRegistration`, `smCachedRegistration` — тест учун.
+/// [title] (эга 2026-12-23, «AVA ёрдамчиси»): маҳсулот номи олдиндан ёзилади — бозор шаклида
+/// [BusinessProductFormScreen.initialOffer], Супермаркет ҳамкори шаклида [SmOfferPrefill.name]. Тилла шаклида ном майдони
+/// йўқ (эътиборсиз). Шакл ҲЕЧ НАРСА нашр қилмайди — «Жойлаштириш»ни фойдаланувчи ўзи босади.
 Future<void> openNewProduct(
   BuildContext context, {
   String? market,
   String? category,
+  String? title,
   Future<String> Function()? ownPhone,
   Future<String> Function(String phone)? loadName,
   MyShopPush? push,
@@ -151,9 +156,11 @@ Future<void> openNewProduct(
               ? null
               : (title: title, kind: 'product', priceUnitWire: BusinessTypeProfile.forBusiness(business).defaultPriceUnit.wire),
         );
+    final preTitle = (title ?? '').trim();
     screen = smDirection && state == 'active'
         ? SmPartnerQuickAddScreen(
             market: m,
+            prefill: preTitle.isEmpty ? null : SmOfferPrefill(name: preTitle),
             marketForm: form,
             // 2c (эга 2026-12-13): Супермаркетга сақлангач «Бозорга ҳам эълон бериш» — шу бозор шакли тўлдирилган ҳолда.
             marketCopyForm: (copy) => BusinessProductFormScreen(
@@ -167,7 +174,7 @@ Future<void> openNewProduct(
             // Шу ерда ўқилган диск ҳолати — қайта ўқилмайди.
             loadCachedRegistration: () async => cached,
           )
-        : form();
+        : form(preTitle);
   } finally {
     // Шакл экранга чиқишидан олдин белги олинади (белги янги саҳифа устида қолмасин); ҳимоя — шакл очилгунча.
     release();

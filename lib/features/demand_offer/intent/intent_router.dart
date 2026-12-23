@@ -404,6 +404,10 @@ class IntentRouter {
   /// Паритет тести учун — `test/features/demand_offer/canon_parity_test.dart`.
   static String canonForTest(String s) => _canon(s);
 
+  /// Ўша канон шакл — бошқа луғатлар учун (эга 2026-12-23: «AVA ёрдамчиси» луғати шу нормаллаштиришни ишлатади,
+  /// иккинчи нусха ёзилмайди).
+  static String canonText(String s) => _canon(s);
+
   /// Канон шакл — сервердаги `canonText` билан бир хил натижа бериши
   /// ШАРТ (паритет тести текширади).
   /// АПОСТРОФ БУТУНЛАЙ ТУШИРИБ ЮБОРИЛАДИ.

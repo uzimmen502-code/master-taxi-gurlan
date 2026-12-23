@@ -53,6 +53,9 @@ attachAssistant(exports, {
 // оқ рўйхат + admin_audit). `requireCallerRoles` — hoisted function declaration (пастда). ──
 require('./assistant_admin').attachAssistantAdmin(exports, { functions, db, admin, requireCallerRoles });
 // ── /AVA AI созламалари ──
+// ── Робот тушунмаган сўзлар (эга 2026-12-23, robot158): robotReportUnknown (меҳмон ҳам), adminListRobotUnknownWords,
+// adminDismissRobotUnknownWord (admin_audit). ──
+require('./robot_words').attachRobotWords(exports, { functions, db, admin, requireCallerRoles });
 // Kuryerga push — token va «kim onlayn» manbalari (13.6.4).
 // `canonicalUid` — hoisted function declaration (pastda).
 const { createCourierPush } = require('./courier_push');

@@ -30,8 +30,9 @@ const _optionIntents = <String, RobotIntent>{
   'n': RobotIntent.need,
 };
 
-/// Луғат бўлими: А (сотиш шакллари), Б (`go` — экранга ўтиш), В (`amb` — битта савол).
-enum RobotGroup { market, gold, aralash, realty, services, ads, vacancies, yukDriver, tutors, go, amb }
+/// Луғат бўлими: А (сотиш шакллари), Б (`go` — экранга ўтиш), В (`amb` — битта савол); `sm` — Супермаркет / FOOD City
+/// гуруҳи (луғатда эмас — қурилмадаги СМ таксономиясидан, [RobotSmIndex]).
+enum RobotGroup { market, gold, aralash, realty, services, ads, vacancies, yukDriver, tutors, go, amb, sm }
 
 const _groupIds = <String, RobotGroup>{
   'market': RobotGroup.market,

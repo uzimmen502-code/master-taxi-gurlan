@@ -3,6 +3,9 @@ import 'dart:math' as math;
 import '../../../core/utils/uz_script.dart';
 import '../agent/ava_ai_contract.dart' show AvaTarget;
 import 'robot_dictionary.dart';
+import 'robot_sm_index.dart';
+
+export 'robot_sm_index.dart' show RobotSmIndex;
 
 // «AVA ёрдамчиси» ният+нарса аниқловчиси (эга 2026-12-23) — СОФ функция: луғат ([RobotDictionary]) + матн + танланган
 // тугма (контекст) → экран очиш / битта савол / тушунмадим. Ҳеч нарса ЯРАТМАЙДИ ва нашр қилмайди — фақат нишон.
@@ -48,6 +51,13 @@ final class RobotChoice {
         intent = null,
         labelParams = const {};
 
+  /// Жавоб кейинги қадамга ўтади: шу [retext] шу ният контекстида қайта (масалан [Сотиб оламан] → «бозорданми ёки
+  /// FOOD City'данми?»).
+  const RobotChoice.follow(this.labelKey, String this.retext, RobotIntent this.intent)
+      : label = null,
+        open = null,
+        labelParams = const {};
+
   final String labelKey;
   final Map<String, String> labelParams;
   final String? label;
@@ -59,12 +69,15 @@ final class RobotChoice {
 /// Битта қисқа савол. [text] — саволга сабаб бўлган матн (кейинги жавоб билан бирлаштириш учун); [params] — савол
 /// матнидаги `{word}`.
 final class RobotAsk extends RobotResult {
-  const RobotAsk(this.questionKey, this.choices, this.text, {this.params = const {}});
+  const RobotAsk(this.questionKey, this.choices, this.text, {this.params = const {}, this.paramKeys = const {}});
 
   final String questionKey;
   final List<RobotChoice> choices;
   final String text;
   final Map<String, String> params;
+
+  /// Савол матнидаги тил калити билан бериладиган қисм (масалан `{market}` → «Деҳқон бозори»).
+  final Map<String, String> paramKeys;
 }
 
 /// Фақат ният («сотаман», «керак») — шу тугма контекстига ўтилади.
@@ -143,6 +156,7 @@ String robotPlaceKey(String id, Map<String, String> args) => switch (id) {
       'market.add' || 'market.home' || 'market.search' =>
         _marketPlaces[args['marketId'] ?? ''] ?? 'robot_place_aralash',
       'gold.view' => 'home_module_gold_market',
+      'sm.group' => 'robot_place_food_city',
       'jobs.add' || 'jobs.home' => args['kind'] == 'service' ? 'home_module_jobs_services' : 'home_module_jobs_ads',
       _ => _placeKeys[id] ?? 'robot_nav_brand',
     };
@@ -315,12 +329,26 @@ const _intentLabels = <RobotIntent, String>{
 };
 
 class RobotResolver {
-  const RobotResolver(this.dictionary);
+  const RobotResolver(this.dictionary, {this.sm});
 
   final RobotDictionary dictionary;
 
+  /// Супермаркет / FOOD City гуруҳлари (қурилмадаги таксономия); `null` — фақат бозорлар (аввалгидек).
+  final RobotSmIndex? sm;
+
+  List<RobotPhrase> _startingWith(String t) {
+    final s = sm;
+    final d = dictionary.startingWith(t);
+    return s == null ? d : [...d, ...s.startingWith(t)];
+  }
+
+  Iterable<String> get _vocabKeys => sm == null ? dictionary.vocabulary.keys : {...dictionary.vocabulary.keys, ...sm!.vocabulary.keys};
+
+  String? _vocabWord(String t) => dictionary.vocabulary[t] ?? sm?.vocabulary[t];
+
   /// [mode] — танланган тугма; [modeLabels] — тугма номлари (жорий тилда): матн шу номнинг ўзи бўлса — шу контекст.
-  RobotResult resolve(String text, {RobotMode? mode, Map<String, RobotMode> modeLabels = const {}}) {
+  /// [preferSm] — суҳбатда аввал FOOD City / Супермаркет танланган (қайта сўралмайди).
+  RobotResult resolve(String text, {RobotMode? mode, Map<String, RobotMode> modeLabels = const {}, bool preferSm = false}) {
     final raw = text.trim();
     final words = [for (final m in _rawWordRe.allMatches(raw)) m.group(0)!];
     final toks = <_Tok>[
@@ -341,21 +369,21 @@ class RobotResolver {
       if (_known(t) || _digitsRe.hasMatch(t)) continue;
       final c = _typoCandidates(t);
       if (c.length == 1) {
-        toks[i] = _Tok(c.single, toks[i].word, fixed: dictionary.vocabulary[c.single] ?? c.single);
+        toks[i] = _Tok(c.single, toks[i].word, fixed: _vocabWord(c.single) ?? c.single);
       } else if (c.length > 1) {
         ties[i] = c;
       }
     }
 
-    final r = _resolveTokens(raw, words, toks, mode);
+    final r = _resolveTokens(raw, words, toks, mode, preferSm);
     if (ties.isNotEmpty && (r is RobotUnknown || r is RobotPrompt)) {
       final i = ties.keys.first;
       final w = toks[i].word;
       return RobotAsk('robot_q_did_you_mean', [
         for (final c in ties[i]!.take(3))
           RobotChoice.retry(
-            _cap(dictionary.vocabulary[c] ?? c),
-            [for (final (j, x) in words.indexed) j == w ? (dictionary.vocabulary[c] ?? c) : x].join(' '),
+            _cap(_vocabWord(c) ?? c),
+            [for (final (j, x) in words.indexed) j == w ? (_vocabWord(c) ?? c) : x].join(' '),
           ),
       ], raw);
     }
@@ -363,16 +391,17 @@ class RobotResolver {
   }
 
   /// Саволдан кейинги жавоб: ўзи тушунарсиз ёки фақат ният бўлса («сотаман») — олдинги матн билан бирга.
-  RobotResult resolveFollowUp(RobotAsk? pending, String text, {RobotMode? mode, Map<String, RobotMode> modeLabels = const {}}) {
-    final r = resolve(text, mode: mode, modeLabels: modeLabels);
+  RobotResult resolveFollowUp(RobotAsk? pending, String text,
+      {RobotMode? mode, Map<String, RobotMode> modeLabels = const {}, bool preferSm = false}) {
+    final r = resolve(text, mode: mode, modeLabels: modeLabels, preferSm: preferSm);
     if (pending != null && (r is RobotPrompt || r is RobotUnknown)) {
-      final c = resolve('${pending.text} $text', mode: mode);
+      final c = resolve('${pending.text} $text', mode: mode, preferSm: preferSm);
       if (c is RobotOpen || c is RobotAsk) return c;
     }
     return r;
   }
 
-  bool _inVocab(String t) => dictionary.vocabulary.containsKey(t);
+  bool _inVocab(String t) => dictionary.vocabulary.containsKey(t) || (sm?.vocabulary.containsKey(t) ?? false);
 
   bool _known(String t) =>
       _inVocab(t) ||
@@ -386,7 +415,7 @@ class RobotResolver {
     for (final form in {t, ...robotStems(t)}) {
       final budget = robotTypoBudget(form.length);
       if (budget == 0) continue;
-      for (final v in dictionary.vocabulary.keys) {
+      for (final v in _vocabKeys) {
         if (v.length < 3) continue;
         final d = robotEditDistance(form, v, budget);
         if (d > budget || d > best) continue;
@@ -400,9 +429,12 @@ class RobotResolver {
     return out.toList();
   }
 
-  RobotResult _resolveTokens(String raw, List<String> words, List<_Tok> toks, RobotMode? mode) {
+  RobotResult _resolveTokens(String raw, List<String> words, List<_Tok> toks, RobotMode? mode, bool preferSm) {
     final hits = _findHits([for (final t in toks) t.key]);
-    final entityHits = hits.where((h) => h.entry != null).toList()..sort(_Hit.compare);
+    // Супермаркет / FOOD City гуруҳлари — алоҳида: бозор сўзи билан рақобатлашмайди, фақат СОТИБ ОЛИШда қўшилади.
+    final smHits = hits.where((h) => h.entry?.group == RobotGroup.sm).toList()..sort(_Hit.compare);
+    final entityHits = hits.where((h) => h.entry != null && h.entry!.group != RobotGroup.sm).toList()
+      ..sort(_Hit.compare);
     final intentHits = hits.where((h) => h.phrase.intent != null).toList()..sort(_Hit.compare);
     final entities = <_Hit>[];
     for (final h in entityHits) {
@@ -430,6 +462,25 @@ class RobotResolver {
       _ => null,
     };
 
+    final smHit = smHits.firstOrNull;
+    final smTitle = smHit == null ? '' : _title([smHit], words, toks);
+    final smOpen = smHit == null ? null : _smOpen(smHit.entry!, smTitle);
+    bool smGo(_Hit e) => const {'supermarket.home', 'food_city.home'}.contains(e.entry!.target?.id);
+    // «Супермаркетдан …» / «FOOD City …» деб ёзилган ёки суҳбатда аввал танланган — қайта сўралмайди.
+    final viaSm = preferSm || entities.any(smGo);
+    if (smHit != null && smOpen != null && !announce && entities.every((e) => !e.overlaps(smHit) && smGo(e))) {
+      // Фақат СМ гуруҳи («туалет қоғози»): сотиб олиш — дарҳол гуруҳ; сотиш — СМга эмас, бозор шакли (аввалгидек).
+      final add = _open('market.add', {if (smTitle.isNotEmpty) 'title': smTitle}, smTitle.isEmpty ? null : smTitle);
+      if (intent == RobotIntent.need || (viaSm && intent != RobotIntent.sell)) return smOpen;
+      if (intent == RobotIntent.sell) return add;
+      return RobotAsk(
+        'robot_q_sell_buy',
+        [RobotChoice('robot_opt_sell', add, RobotIntent.sell), RobotChoice('robot_opt_buy', smOpen, RobotIntent.need)],
+        raw,
+        params: {'word': smTitle},
+      );
+    }
+
     if (entities.isEmpty) {
       if (intents.isEmpty) return RobotUnknown(raw);
       return switch (intent) {
@@ -455,6 +506,10 @@ class RobotResolver {
           word: span.first.phrase.primary,
           intent: i,
           announce: announce,
+          smOpen: smOpen,
+          // Шу маҳсулотнинг ўзи СМ гуруҳида ҳам бор («картошка» — Деҳқон бозори ҳам, FOOD City ҳам).
+          smSame: smHit != null && span.any((h) => h.overlaps(smHit)),
+          preferSm: viaSm,
         );
 
     // Шу ўриндаги бошқа маънолар (масалан «сартарош» — хизмат ҳам, лавозим ҳам).
@@ -516,7 +571,7 @@ class RobotResolver {
       if (t.length >= 6 && t.endsWith('man')) firsts.putIfAbsent(t.substring(0, t.length - 3), () => (false, true));
       for (final f in firsts.entries) {
         final (exact0, offer) = f.value;
-        for (final p in dictionary.startingWith(f.key)) {
+        for (final p in _startingWith(f.key)) {
           if (i + p.tokens.length > toks.length) continue;
           if (offer && p.tokens.length > 1) continue;
           var exact = exact0;
@@ -580,15 +635,49 @@ class RobotResolver {
   /// Ниятсиз маҳсулот — тахмин эмас: битта савол («{Сигир} сотмоқчимисиз ёки сотиб олмоқчимисиз?»).
   RobotResult _sellOrBuy(RobotOpen add, RobotOpen view, _Ctx c) {
     final i = c.intent;
-    if (i == RobotIntent.need) return view;
+    final sm = c.smSame ? c.smOpen : null;
+    if (i == RobotIntent.need) {
+      if (sm == null) return view;
+      if (c.preferSm) return sm;
+      // Бозорда ҳам, СМда ҳам — битта савол: «{Картошка}ни Деҳқон бозоридан оласизми ёки … FOOD City'дан?».
+      return RobotAsk(
+        sm.placeKey == 'robot_place_food_city' ? 'robot_q_market_or_food' : 'robot_q_market_or_sm',
+        [RobotChoice(view.placeKey, view, RobotIntent.need), RobotChoice(sm.placeKey, sm, RobotIntent.need)],
+        c.raw,
+        params: {'word': c.title},
+        paramKeys: {'market': view.placeKey},
+      );
+    }
     if (i == RobotIntent.sell || c.announce) return add;
     return RobotAsk(
       'robot_q_sell_buy',
-      [RobotChoice('robot_opt_sell', add, RobotIntent.sell), RobotChoice('robot_opt_buy', view, RobotIntent.need)],
+      [
+        RobotChoice('robot_opt_sell', add, RobotIntent.sell),
+        // СМда ҳам бор — [Сотиб оламан] дан кейин қаердан олиш саволи (тахмин эмас).
+        if (sm != null)
+          RobotChoice.follow('robot_opt_buy', c.raw, RobotIntent.need)
+        else
+          RobotChoice('robot_opt_buy', view, RobotIntent.need),
+      ],
       c.raw,
       params: {'word': c.title},
     );
   }
+
+  /// Супермаркет / FOOD City гуруҳи таклифлари, бозор кўринишида.
+  static RobotOpen _smOpen(RobotEntry e, String title) => RobotOpen(
+        AvaTarget('sm.group', {'groupId': e.id}),
+        placeKey: e.marketId == 'food' ? 'robot_place_food_city' : 'robot_place_supermarket',
+        query: title.isEmpty ? null : title,
+      );
+
+  /// Умумий Супермаркет / FOOD City нишони — СМ гуруҳи топилган бўлса шу гуруҳ (сотиб олишда).
+  RobotOpen _smSpecific(RobotOpen o, _Ctx c) =>
+      (o.target.id == 'supermarket.home' || o.target.id == 'food_city.home') &&
+              c.smOpen != null &&
+              c.intent != RobotIntent.sell
+          ? c.smOpen!
+          : o;
 
   /// Бўлим қоидаси: ният → нишон; `null` — бу маънода нишон йўқ (бошқа маъно синалади).
   RobotResult? _entity(RobotEntry e, String category, _Ctx c) {
@@ -656,14 +745,19 @@ class RobotResolver {
           RobotChoice('robot_opt_need_tutor', _open('tutors.home'), RobotIntent.need),
         ], c.raw);
       case RobotGroup.go:
-        return _target(e.target!, c);
+        return _smSpecific(_target(e.target!, c), c);
+      case RobotGroup.sm:
+        return c.smOpen;
       case RobotGroup.amb:
         final want = i != null ? {i} : (c.announce ? _announceIntents : null);
         if (want == null) return _askAll(e, c);
         final choices = <RobotChoice>[];
         for (final o in e.options) {
           final hit = o.targets.entries.where((t) => want.contains(t.key)).firstOrNull;
-          if (hit != null) choices.add(RobotChoice(o.labelKey, _target(hit.value, c, category: category), hit.key));
+          if (hit != null) {
+            final t = _target(hit.value, c, category: category);
+            choices.add(RobotChoice(o.labelKey, c.smSame ? _smSpecific(t, c) : t, hit.key));
+          }
         }
         if (choices.isEmpty) return null;
         if (choices.length == 1) return choices.single.open;
@@ -681,7 +775,22 @@ class RobotResolver {
 }
 
 class _Ctx {
-  const _Ctx({required this.raw, required this.title, required this.word, required this.intent, required this.announce});
+  const _Ctx({
+    required this.raw,
+    required this.title,
+    required this.word,
+    required this.intent,
+    required this.announce,
+    this.smOpen,
+    this.smSame = false,
+    this.preferSm = false,
+  });
+
+  /// Матндаги СМ гуруҳи (сотиб олиш учун); [smSame] — шу маҳсулотнинг ўзи; [preferSm] — FOOD City / Супермаркет
+  /// аввал танланган ёки матнда айтилган.
+  final RobotOpen? smOpen;
+  final bool smSame;
+  final bool preferSm;
 
   /// Фойдаланувчи матни (бутун).
   final String raw;

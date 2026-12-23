@@ -450,6 +450,13 @@ class SmTaxonomyCache {
   static Future<SmTaxonomy>? _inflight;
   static Future<void>? _revalidating;
 
+  /// Сессияда аллақачон ўқилган нусха ([staleMax] дан янги) ёки `null`. Тармоққа ва дискка чиқмайди (эга 2026-12-23:
+  /// «AVA ёрдамчиси» маҳсулот сўзини СМ гуруҳига боғлаш учун — ортиқча сўров йўқ).
+  static SmTaxonomy? peek(SupermarketApi api) {
+    final v = identical(_owner, api) ? _value : null;
+    return v != null && DateTime.now().difference(v.fetched) < staleMax ? v.tx : null;
+  }
+
   static Future<SmTaxonomy> get(SupermarketApi api) {
     final v = identical(_owner, api) ? _value : null;
     if (v != null && DateTime.now().difference(v.fetched) < staleMax) {
@@ -541,6 +548,13 @@ Future<SmTaxonomy> smTaxonomyCachedOrLoad([SupermarketApi? api]) {
   final a = api ?? FirebaseSupermarketApi.shared;
   final hit = SmCatalogCache.peek(a);
   return hit != null ? Future.value(hit.data.taxonomy) : SmTaxonomyCache.get(a);
+}
+
+/// [smTaxonomyCachedOrLoad] нинг тармоқсиз шакли: каталог кеши ([SmCatalogCache.peek]) ёки сессия кеши
+/// ([SmTaxonomyCache.peek]); юкланмаган — `null`.
+SmTaxonomy? smTaxonomyPeek([SupermarketApi? api]) {
+  final a = api ?? FirebaseSupermarketApi.shared;
+  return SmCatalogCache.peek(a)?.data.taxonomy ?? SmTaxonomyCache.peek(a);
 }
 
 /// Саватни қурилмада сақлаш (илова қайта очилганда ҳам), фойдаланувчи телефони бўйича ажратилган

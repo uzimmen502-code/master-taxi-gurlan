@@ -20,16 +20,20 @@ Future<void> openSmGroupDirect(
   NavigatorState nav, {
   required String groupId,
   SupermarketController? controller,
+  bool bazaar = false,
 }) =>
     nav.push(MaterialPageRoute<void>(
       settings: const RouteSettings(name: kSmHomeRouteName),
-      builder: (_) => SmGroupEntryScreen(groupId: groupId, controller: controller),
+      builder: (_) => SmGroupEntryScreen(groupId: groupId, controller: controller, bazaar: bazaar),
     ));
 
 /// Юкланаётганда/хатода — ўз қобиғи; юклангач — мавжуд [SmGroupScreen]. Гуруҳ каталогда йўқ бўлса (олиб
 /// ташланган) — одатдаги [SupermarketHomeScreen] (шу контроллер билан).
 class SmGroupEntryScreen extends StatefulWidget {
-  const SmGroupEntryScreen({super.key, required this.groupId, this.controller});
+  const SmGroupEntryScreen({super.key, required this.groupId, this.controller, this.bazaar = false});
+
+  /// Бозор кўриниши ([SmGroupScreen.bazaar]; эга 2026-12-23: «AVA ёрдамчиси» → FOOD City / Супермаркет гуруҳи).
+  final bool bazaar;
 
   final String groupId;
 
@@ -61,7 +65,7 @@ class _SmGroupEntryScreenState extends State<SmGroupEntryScreen> {
       listenable: _c,
       builder: (context, _) {
         final group = _c.taxonomy.group(widget.groupId);
-        if (group != null) return SmGroupScreen(controller: _c, group: group);
+        if (group != null) return SmGroupScreen(controller: _c, group: group, bazaar: widget.bazaar);
         final loaded = !_c.loading && _c.loadErrorKey == null && _c.taxonomy.categories.isNotEmpty;
         if (loaded) return SupermarketHomeScreen(controller: _c);
         return _shell(context);

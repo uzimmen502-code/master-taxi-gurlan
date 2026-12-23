@@ -6,6 +6,7 @@ import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../agent/ava_agent_runtime.dart';
 import '../agent/ava_ai_contract.dart' show AvaTarget;
+import '../../supermarket/data/supermarket_repository.dart' show smTaxonomyPeek;
 import '../floating/ava_robot.dart';
 import 'robot_dictionary.dart';
 import 'robot_resolver.dart';
@@ -83,6 +84,21 @@ String robotToastText(BuildContext context, RobotOpen o) {
   }
   return context.trMsg('robot_toast_open', params: {'place': place});
 }
+
+/// Қурилмада юкланган СМ таксономиясидан гуруҳлар (тармоқсиз); йўқ — `null` (фақат бозорлар).
+RobotSmIndex? robotSmIndexPeek() {
+  try {
+    final t = smTaxonomyPeek();
+    return t == null || t.categories.isEmpty ? null : RobotSmIndex.fromTaxonomy(t);
+  } catch (e) {
+    debugPrint('[Robot] ROBOT_SM_INDEX_UNAVAILABLE: $e');
+    return null;
+  }
+}
+
+/// Танлов FOOD City / Супермаркетга олиб борадими (кейинги гапда «қаердан?» қайта сўралмайди).
+bool robotChoiceIsSm(RobotChoice c) =>
+    const {'sm.group', 'supermarket.home', 'food_city.home'}.contains(c.open?.target.id);
 
 /// Танловдан кейинги суҳбат контексти (эга 2026-12-23: жавоб кейинги гапда эсда қолади).
 RobotMode? robotModeAfterChoice(RobotChoice c) {
@@ -251,17 +267,24 @@ class _Msg {
       : me = true,
         ready = true,
         params = const {},
+        paramKeys = const {},
         chips = const [],
         choices = const [],
         places = const [];
   const _Msg.robot(this.text,
-      {this.ready = false, this.params = const {}, this.chips = const [], this.choices = const [], this.places = const []})
+      {this.ready = false,
+      this.params = const {},
+      this.paramKeys = const {},
+      this.chips = const [],
+      this.choices = const [],
+      this.places = const []})
       : me = false;
 
   final bool me;
 
-  /// Савол матнидаги `{word}`.
+  /// Савол матнидаги `{word}`; [paramKeys] — тил калити билан (`{market}`).
   final Map<String, String> params;
+  final Map<String, String> paramKeys;
 
   /// Робот матни — тил калити; [ready] — тайёр матн (очилгандан кейинги хабар).
   final String text;
@@ -286,7 +309,11 @@ class AvaHelperScreen extends StatefulWidget {
     this.resolver,
     this.open,
     this.reportUnknown,
+    this.smIndex,
   });
+
+  /// СМ гуруҳлари манбаи (сукут [robotSmIndexPeek]; [resolver] берилса — ишлатилмайди).
+  final RobotSmIndex? Function()? smIndex;
 
   final RobotMode? mode;
   final String? initialText;
@@ -306,6 +333,9 @@ class _AvaHelperScreenState extends State<AvaHelperScreen> {
   RobotResolver? _resolver;
   bool _opening = false;
 
+  /// Суҳбатда FOOD City / Супермаркет танланган — кейинги маҳсулотда «қаердан?» сўралмайди.
+  bool _preferSm = false;
+
   @override
   void initState() {
     super.initState();
@@ -316,7 +346,7 @@ class _AvaHelperScreenState extends State<AvaHelperScreen> {
     if (_resolver == null) {
       unawaited(RobotDictionary.load().then((d) {
         if (!mounted) return;
-        setState(() => _resolver = RobotResolver(d));
+        setState(() => _resolver = RobotResolver(d, sm: (widget.smIndex ?? robotSmIndexPeek)()));
         _startText();
       }, onError: (Object e) {
         // Луғат ўқилмади — тушунмадим жавоби ва бўлимлар (экран бўш қолмасин).
@@ -354,11 +384,12 @@ class _AvaHelperScreenState extends State<AvaHelperScreen> {
     });
   }
 
-  void _submit(String text) {
+  void _submit(String text, {bool echo = true}) {
     final r = _resolver;
     if (r == null) return;
-    _add(_Msg.me(text));
-    final res = r.resolveFollowUp(_pending, text, mode: _mode, modeLabels: robotModeLabels(context));
+    if (echo) _add(_Msg.me(text));
+    final res =
+        r.resolveFollowUp(_pending, text, mode: _mode, modeLabels: robotModeLabels(context), preferSm: _preferSm);
     debugPrint('[Robot] action=resolve result=${res.runtimeType}');
     switch (res) {
       case RobotOpen():
@@ -366,7 +397,7 @@ class _AvaHelperScreenState extends State<AvaHelperScreen> {
         unawaited(_openTarget(res));
       case RobotAsk():
         _pending = res;
-        _add(_Msg.robot(res.questionKey, params: res.params, choices: res.choices));
+        _add(_Msg.robot(res.questionKey, params: res.params, paramKeys: res.paramKeys, choices: res.choices));
       case RobotPrompt():
         _pending = null;
         setState(() => _mode = res.mode);
@@ -385,6 +416,7 @@ class _AvaHelperScreenState extends State<AvaHelperScreen> {
       final ok = await (widget.open ?? AvaAgentRuntime.navigator.open)(context, o.target);
       debugPrint('[Robot] action=open target=${o.target.id} result=${ok ? 'ok' : 'fail'}');
       if (!ok || !mounted) return;
+      if (const {'sm.group', 'supermarket.home', 'food_city.home'}.contains(o.target.id)) _preferSm = true;
       final text = robotToastText(context, o);
       showAvaHelperToast(context, text);
       _add(_Msg.robot(text, ready: true));
@@ -397,22 +429,29 @@ class _AvaHelperScreenState extends State<AvaHelperScreen> {
       c.label ?? (c.labelParams.isEmpty ? context.tr(c.labelKey) : context.trMsg(c.labelKey, params: c.labelParams));
 
   void _choose(RobotChoice c) {
-    final retext = c.retext;
-    if (retext != null) {
-      // «Шуни назарда тутдингизми?» — тузатилган матн ёзилгандек.
-      _pending = null;
-      _submit(retext);
-      return;
-    }
     _pending = null;
     final m = robotModeAfterChoice(c);
     if (m != null) setState(() => _mode = m);
+    if (robotChoiceIsSm(c)) _preferSm = true;
+    final retext = c.retext;
+    if (retext != null) {
+      if (c.label != null) {
+        // «Шуни назарда тутдингизми?» — тузатилган матн ёзилгандек.
+        _submit(retext);
+      } else {
+        // Кейинги қадам (масалан [Сотиб оламан] → «қаердан?»): тугма номи — фойдаланувчи жавоби.
+        _add(_Msg.me(_choiceLabel(c)));
+        _submit(retext, echo: false);
+      }
+      return;
+    }
     _add(_Msg.me(_choiceLabel(c)));
     unawaited(_openTarget(c.open!));
   }
 
   Widget _bubble(_Msg m) {
-    final text = m.ready ? m.text : (m.params.isEmpty ? context.tr(m.text) : context.trMsg(m.text, params: m.params));
+    final params = {...m.params, for (final e in m.paramKeys.entries) e.key: context.tr(e.value)};
+    final text = m.ready ? m.text : (params.isEmpty ? context.tr(m.text) : context.trMsg(m.text, params: params));
     final bubble = Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(

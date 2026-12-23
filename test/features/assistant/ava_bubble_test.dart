@@ -1954,6 +1954,9 @@ void main() {
           service: _FakeService(_status()),
           push: (w) async => pushed.add(w)));
       await tester.pumpAndSettle();
+      // Эга 2026-12-23: тепада «AVA ёрдамчиси» блоки — чат кириши пастда, варақ сурилади.
+      await tester.ensureVisible(find.byKey(const ValueKey('ava_quick_full')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('ava_quick_full')));
       await tester.pumpAndSettle();
       expect((pushed.single as AssistantChatScreen).initialPrompt, isNull);
@@ -1979,6 +1982,8 @@ void main() {
           push: (w) async => pushed.add(w)));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const ValueKey('ava_quick_input')), '  Гуруч қаерда арзон?  ');
+      await tester.ensureVisible(find.byKey(const ValueKey('ava_quick_send')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('ava_quick_send')));
       await tester.pumpAndSettle();
       expect((pushed.single as AssistantChatScreen).initialPrompt, 'Гуруч қаерда арзон?');

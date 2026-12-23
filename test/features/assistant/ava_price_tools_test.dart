@@ -514,6 +514,9 @@ void main() {
         ),
       ));
       await tester.pumpAndSettle();
+      // Эга 2026-12-23: тепада «AVA ёрдамчиси» блоки — восита пастда, варақ сурилади.
+      await tester.ensureVisible(_k('ava_price_regions_chip'));
+      await tester.pumpAndSettle();
       await tester.tap(_k('ava_price_regions_chip'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
@@ -613,7 +616,12 @@ void main() {
           api: _FakeApi(region: _regionIdx(day: today), group: _groupIdx(day: today)),
           groups: groups));
       await tester.pumpAndSettle();
+      // Эга 2026-12-23: тепада «AVA ёрдамчиси» блоки — восита пастда, варақ сурилади.
+      await tester.ensureVisible(_k('ava_price_drops_chip'));
+      await tester.pumpAndSettle();
       await tester.tap(_k('ava_price_drops_chip'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(_k('ava_price_drop_1'));
       await tester.pumpAndSettle();
       await tester.tap(_k('ava_price_drop_1')); // картошка
       await tester.pumpAndSettle();

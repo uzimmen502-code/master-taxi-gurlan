@@ -20,6 +20,8 @@ import '../digest/ava_digest_hub.dart' show openAvaDigestScreen;
 import '../guide/ava_guide.dart' show AvaGuideHub;
 import '../models/assistant_chat_context.dart';
 import '../models/assistant_status.dart';
+import '../robot/ava_helper_screen.dart';
+import '../robot/robot_resolver.dart' show RobotMode;
 import '../screens/assistant_chat_screen.dart';
 import '../screens/price_search_screen.dart';
 import '../services/assistant_service.dart';
@@ -147,26 +149,49 @@ class AvaQuickResult {
   const AvaQuickResult(this.prompt)
       : groupId = null,
         button = null,
-        about = false;
+        about = false,
+        helper = false,
+        helperMode = null,
+        helperText = null;
   const AvaQuickResult.openGroup(String this.groupId)
       : prompt = null,
         button = null,
-        about = false;
+        about = false,
+        helper = false,
+        helperMode = null,
+        helperText = null;
   const AvaQuickResult.button(AvaRobotButton this.button)
       : prompt = null,
         groupId = null,
-        about = false;
+        about = false,
+        helper = false,
+        helperMode = null,
+        helperText = null;
 
   /// «Бу экран ҳақида» (эга 2026-12-20, G1) — шу бўлим таништируви қайта ([AvaGuideHub.about]).
   const AvaQuickResult.about()
       : prompt = null,
         groupId = null,
         button = null,
-        about = true;
+        about = true,
+        helper = false,
+        helperMode = null,
+        helperText = null;
+
+  /// «AVA ёрдамчиси» (эга 2026-12-23): 4 тугмадан бири ёки ёзилган матн → тўлиқ экран [AvaHelperScreen].
+  const AvaQuickResult.helper({this.helperMode, this.helperText})
+      : prompt = null,
+        groupId = null,
+        button = null,
+        about = false,
+        helper = true;
   final String? prompt;
   final String? groupId;
   final AvaRobotButton? button;
   final bool about;
+  final bool helper;
+  final RobotMode? helperMode;
+  final String? helperText;
 }
 
 /// Эркин AI савол-жавоби (саволлар, ёзиш майдони, «Тўлиқ чат») кўринадими: фақат сервер калити ЁҚИҚ бўлса
@@ -293,11 +318,18 @@ Future<void> openAvaBubbleAssistant(
   );
   final kind = r == null
       ? 'closed'
-      : (r.about
-          ? 'about'
-          : (r.button != null ? 'button' : (r.groupId != null ? 'group' : (r.prompt == null ? 'full' : 'ask'))));
+      : (r.helper
+          ? 'helper'
+          : (r.about
+              ? 'about'
+              : (r.button != null ? 'button' : (r.groupId != null ? 'group' : (r.prompt == null ? 'full' : 'ask')))));
   debugPrint('[AvaBubble] open module=$module registered=$registered result=$kind');
   if (r == null) return;
+  if (r.helper) {
+    // Меҳмонга ҳам: экранлар очилишида телефон/дарвоза навигаторда текширилади.
+    await pushScreen(AvaHelperScreen(mode: r.helperMode, initialText: r.helperText));
+    return;
+  }
   if (r.about) {
     if (aboutSection != null) hub.about(aboutSection.id);
     return;
@@ -403,14 +435,27 @@ class _AvaQuickSheetState extends State<AvaQuickSheet> {
     Navigator.pop(context, AvaQuickResult(t));
   }
 
-  Widget _button(BuildContext context, AvaRobotButton b) => ListTile(
+  /// Мавжуд бандлар — «AVA ёрдамчиси» блоки остида кичик қатор (эга 2026-12-23, намуна v2).
+  Widget _row(BuildContext context, {required Key key, required IconData icon, required String text, required VoidCallback onTap}) =>
+      InkWell(
+        key: key,
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 9),
+          decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Color(0xFFF5EBD7)))),
+          child: Row(children: [
+            Icon(icon, size: 18, color: const Color(0xFF854F0B)),
+            const SizedBox(width: 10),
+            Expanded(child: Text(text, style: const TextStyle(fontSize: 13.5, color: Color(0xFF5F5E5A)))),
+          ]),
+        ),
+      );
+
+  Widget _button(BuildContext context, AvaRobotButton b) => _row(
+        context,
         key: ValueKey('ava_robot_btn_${b.name}'),
-        dense: true,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-        leading: Icon(_kAvaRobotButtonIcons[b]),
-        title: Text(context.tr(kAvaRobotButtonKeys[b]!),
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-        trailing: const Icon(Icons.chevron_right_rounded),
+        icon: _kAvaRobotButtonIcons[b]!,
+        text: context.tr(kAvaRobotButtonKeys[b]!),
         onTap: () => Navigator.pop(context, AvaQuickResult.button(b)),
       );
 
@@ -434,29 +479,38 @@ class _AvaQuickSheetState extends State<AvaQuickSheet> {
                 animate: widget.animateRobot,
               ),
               const SizedBox(width: 10),
+              // Эга 2026-12-23: сарлавҳа «AVA ёрдамчиси» (робот AI эмас). Ухлаб турган AI чат калити ёқилсагина —
+              // аввалги сарлавҳа ва изоҳ (чат йўли ўзгармайди).
               Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(context.tr('ava_bubble_title'),
-                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-                  Text(context.tr(ai ? 'ava_bubble_sub' : 'robot_sheet_sub'),
-                      style: TextStyle(fontSize: 12.5, color: Colors.grey.shade700)),
-                ]),
+                child: ai
+                    ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(context.tr('ava_bubble_title'),
+                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                        Text(context.tr('ava_bubble_sub'), style: TextStyle(fontSize: 12.5, color: Colors.grey.shade700)),
+                      ])
+                    : Text(context.tr('robot_nav_brand'),
+                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: Color(0xFF854F0B))),
               ),
             ]),
-            const SizedBox(height: 8),
-            // Эга 2026-12-17: AI'сиз тугмалар — доим (меҳмонга ҳам), AI модели чақирилмайди.
+            const SizedBox(height: 10),
+            // «AVA ёрдамчиси» (эга 2026-12-23) — БИРИНЧИ: ёзиш майдони ва 4 тугма → тўлиқ экран.
+            AvaHelperBlock(
+              onMode: (m) => Navigator.pop(context, AvaQuickResult.helper(helperMode: m)),
+              onText: (t) => Navigator.pop(context, AvaQuickResult.helper(helperText: t)),
+            ),
+            const SizedBox(height: 12),
+            // Эга 2026-12-17: AI'сиз тугмалар — доим (меҳмонга ҳам), AI модели чақирилмайди. 12-23: кичик қаторлар.
             Column(
               key: const ValueKey('ava_robot_buttons'),
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (widget.about)
-                  ListTile(
+                  _row(
+                    context,
                     key: const ValueKey('ava_robot_btn_about'),
-                    dense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                    leading: const Icon(Icons.lightbulb_outline_rounded),
-                    title: Text(context.tr('guide_about'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-                    trailing: const Icon(Icons.chevron_right_rounded),
+                    icon: Icons.lightbulb_outline_rounded,
+                    text: context.tr('guide_about'),
                     onTap: () => Navigator.pop(context, const AvaQuickResult.about()),
                   ),
                 for (final b in AvaRobotButton.values) _button(context, b),

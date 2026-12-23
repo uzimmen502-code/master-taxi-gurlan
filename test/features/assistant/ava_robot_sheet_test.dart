@@ -144,7 +144,13 @@ void main() {
         }
         expect(AvaRobotButton.values, hasLength(6));
         expect(find.text('robot_btn_where'), findsOneWidget, reason: 'чат калити ўчиқ — нарх қидируви тугмаси бор');
-        expect(find.text('robot_sheet_sub'), findsOneWidget);
+        // Эга 2026-12-23: сарлавҳа «AVA ёрдамчиси», биринчи блок — ёрдамчи; мавжуд бандлар унинг остида.
+        expect(find.text('robot_nav_brand'), findsOneWidget);
+        expect(find.text('ava_bubble_title'), findsNothing);
+        final block = find.byKey(const ValueKey('robot_nav_block'));
+        expect(block, findsOneWidget);
+        expect(tester.getTopLeft(find.byKey(const ValueKey('ava_robot_buttons'))).dy,
+            greaterThan(tester.getBottomLeft(block).dy - 1));
         for (final k in ['ava_quick_ai', 'ava_quick_q0', 'ava_quick_agent_q0', 'ava_quick_input', 'ava_quick_full']) {
           expect(find.byKey(ValueKey(k)), findsNothing, reason: k);
         }

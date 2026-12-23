@@ -314,6 +314,9 @@ void main() {
         push: (w) async => pushed.add(w),
       ));
       await tester.pumpAndSettle();
+      // Эга 2026-12-23: тепада «AVA ёрдамчиси» блоки — чат кириши пастда, варақ сурилади.
+      await tester.ensureVisible(find.byKey(const ValueKey('ava_quick_full')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('ava_quick_full')));
       await tester.pumpAndSettle();
       expect((pushed.single as AssistantChatScreen).initialContext!.toPayload(), {'activeDistrictId': 'gurlan'});

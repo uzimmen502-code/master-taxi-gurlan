@@ -8622,5 +8622,18 @@
   "robot_new_title": "Сизга AVA'ни таништирайми ёки эълон берасизми?",
   "robot_new_tour": "AVA'ни таништир",
   "robot_new_announce": "Эълон бераман",
-  "robot_more_help": "Бошқа ёрдам"
+  "robot_more_help": "Бошқа ёрдам",
+  "robot_mode_job": "Менга иш керак",
+  "robot_ask_job": "Қандай иш қила оласиз?",
+  "robot_hint_job": "Масалан: ҳайдовчиман",
+  "robot_job_haydovchi": "Ҳайдовчи",
+  "robot_job_sotuvchi": "Сотувчи",
+  "robot_job_kuryer": "Курьер",
+  "robot_job_qurilishchi": "Қурилишчи",
+  "robot_job_oshpaz": "Ошпаз",
+  "robot_job_tikuvchi": "Тикувчи",
+  "robot_job_oqituvchi": "Ўқитувчи",
+  "robot_job_farrosh": "Фаррош",
+  "robot_job_hamshira": "Ҳамшира",
+  "robot_job_qorovul": "Қоровул"
 }

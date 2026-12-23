@@ -14,28 +14,32 @@ export 'robot_sm_index.dart' show RobotSmIndex;
 // олмоқчимисиз?»; ниятсиз касб («Сантехник») — «керакми ёки хизматингизни эълон қиласизми?»; ниятлар зид бўлса ёки
 // хато ёзилган сўз иккита сўзга бир хил яқин бўлса — битта савол. Ният ва нарса гапнинг исталган жойида.
 
-/// Варақдаги 4 катта тугма — суҳбат контексти.
-enum RobotMode { sell, buy, announce, service }
+/// Варақдаги катта тугмалар — суҳбат контексти. [job] (эга 2026-12-23) — «Менга иш керак»: иш қидирувчи ўз
+/// хизматини / касбини эълон қилади (хизмат эълони шакли).
+enum RobotMode { sell, buy, announce, service, job }
 
 const kRobotModeLabelKeys = <RobotMode, String>{
   RobotMode.sell: 'robot_mode_sell',
   RobotMode.buy: 'robot_mode_buy',
   RobotMode.announce: 'robot_mode_announce',
   RobotMode.service: 'robot_mode_service',
+  RobotMode.job: 'robot_mode_job',
 };
 
 sealed class RobotResult {
   const RobotResult();
 }
 
-/// Экран дарҳол очилади. [title] — шаклга ёзилган ном (хабар «номни ёзиб қўйдим»), [query] — хизматлар қидируви сўзи.
+/// Экран дарҳол очилади. [title] — шаклга ёзилган ном (хабар «номни ёзиб қўйдим»), [query] — хизматлар қидируви сўзи;
+/// [reportText] — луғатда топилмаган сўз (шакл барибир очилади, сўз серверга юборилади).
 final class RobotOpen extends RobotResult {
-  const RobotOpen(this.target, {required this.placeKey, this.title, this.query});
+  const RobotOpen(this.target, {required this.placeKey, this.title, this.query, this.reportText});
 
   final AvaTarget target;
   final String placeKey;
   final String? title;
   final String? query;
+  final String? reportText;
 }
 
 /// Савол танлови (тугма): [open] — экран; [retext] — шу матн қайта ёзилгандек (хато ёзувни тузатиш).
@@ -161,8 +165,8 @@ String robotPlaceKey(String id, Map<String, String> args) => switch (id) {
       _ => _placeKeys[id] ?? 'robot_nav_brand',
     };
 
-RobotOpen _open(String id, [Map<String, String> args = const {}, String? title, String? query]) =>
-    RobotOpen(AvaTarget(id, args), placeKey: robotPlaceKey(id, args), title: title, query: query);
+RobotOpen _open(String id, [Map<String, String> args = const {}, String? title, String? query, String? reportText]) =>
+    RobotOpen(AvaTarget(id, args), placeKey: robotPlaceKey(id, args), title: title, query: query, reportText: reportText);
 
 /// Тушунмаганда кўрсатиладиган бозор ва бўлимлар (эга, намуна 6).
 final List<RobotOpen> kRobotUnknownChoices = [
@@ -212,7 +216,36 @@ const kRobotModeChips = <RobotMode, List<String>>{
     'robot_chip_fotograf',
     'robot_chip_tozalash',
   ],
+  // «Менга иш керак» (эга 2026-12-23): кўп учрайдиган касблар (луғат лавозим/хизмат рўйхатидан; «қурилишчи» — эга
+  // рўйхатидан, луғатда йўқ) + «Бошқа». Чип босилса — хизмат эълони шакли, сарлавҳа шу касб ([kRobotJobOtherChip] —
+  // сарлавҳасиз).
+  RobotMode.job: [
+    'robot_job_haydovchi',
+    'robot_job_sotuvchi',
+    'robot_job_kuryer',
+    'robot_job_qurilishchi',
+    'robot_chip_elektrik',
+    'robot_chip_santexnik',
+    'robot_job_oshpaz',
+    'robot_job_tikuvchi',
+    'robot_job_oqituvchi',
+    'robot_job_farrosh',
+    'robot_job_hamshira',
+    'robot_job_qorovul',
+    kRobotJobOtherChip,
+  ],
 };
+
+/// «Менга иш керак» → «Бошқа» чипи.
+const kRobotJobOtherChip = 'robot_ann_other';
+
+/// «Менга иш керак»: хизмат эълони шакли, сарлавҳа — касб ([title] бўш — сарлавҳасиз). Ҳеч нарса нашр қилинмайди.
+RobotOpen robotJobAd(String title, {String? reportText}) {
+  final t = title.trim();
+  final cut = t.length > 80 ? t.substring(0, 80).trim() : t;
+  final titled = cut.isEmpty ? null : cut[0].toUpperCase() + cut.substring(1);
+  return _open('jobs.add', {'kind': 'service', if (titled != null) 'title': titled}, titled, null, reportText);
+}
 
 // ── Сўз ўзаги ─────────────────────────────────────────────────────────
 
@@ -375,6 +408,7 @@ class RobotResolver {
       }
     }
 
+    if (mode == RobotMode.job) return _resolveJob(raw, words, toks);
     final r = _resolveTokens(raw, words, toks, mode, preferSm);
     if (ties.isNotEmpty && (r is RobotUnknown || r is RobotPrompt)) {
       final i = ties.keys.first;
@@ -400,6 +434,24 @@ class RobotResolver {
     }
     return r;
   }
+
+  /// «Менга иш керак» контексти: ҲАР ДОИМ хизмат эълони шакли (бошқа экран тахмин қилинмайди). Касб топилса —
+  /// сарлавҳа шу касб (луғатдаги шакли); топилмаса — фойдаланувчи ёзганидек ва сўз серверга юборилади.
+  RobotOpen _resolveJob(String raw, List<String> words, List<_Tok> toks) {
+    final hits = _findHits([for (final t in toks) t.key]).where((h) => _kJobGroups.contains(h.entry?.group)).toList()
+      ..sort(_Hit.compare);
+    final prof = hits.firstOrNull;
+    if (prof != null) return robotJobAd(_title([prof], words, toks));
+    return robotJobAd(raw, reportText: raw);
+  }
+
+  static const _kJobGroups = {
+    RobotGroup.services,
+    RobotGroup.vacancies,
+    RobotGroup.tutors,
+    RobotGroup.yukDriver,
+    RobotGroup.amb,
+  };
 
   bool _inVocab(String t) => dictionary.vocabulary.containsKey(t) || (sm?.vocabulary.containsKey(t) ?? false);
 

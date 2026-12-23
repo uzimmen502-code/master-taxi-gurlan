@@ -8622,5 +8622,18 @@
   "robot_new_title": "Познакомить вас с AVA или хотите дать объявление?",
   "robot_new_tour": "Познакомь с AVA",
   "robot_new_announce": "Дам объявление",
-  "robot_more_help": "Другая помощь"
+  "robot_more_help": "Другая помощь",
+  "robot_mode_job": "Мне нужна работа",
+  "robot_ask_job": "Какую работу вы умеете делать?",
+  "robot_hint_job": "Например: я водитель",
+  "robot_job_haydovchi": "Водитель",
+  "robot_job_sotuvchi": "Продавец",
+  "robot_job_kuryer": "Курьер",
+  "robot_job_qurilishchi": "Строитель",
+  "robot_job_oshpaz": "Повар",
+  "robot_job_tikuvchi": "Швея",
+  "robot_job_oqituvchi": "Учитель",
+  "robot_job_farrosh": "Уборщица",
+  "robot_job_hamshira": "Медсестра",
+  "robot_job_qorovul": "Охранник"
 }

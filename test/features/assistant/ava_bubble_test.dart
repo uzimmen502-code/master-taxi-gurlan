@@ -1936,6 +1936,9 @@ void main() {
       ));
       await tester.pumpAndSettle();
       expect(find.text('ava_q_topup'), findsOneWidget);
+      // Эга 2026-12-23: тепада ёрдамчи блоки (5 тугма) — саволлар пастда, варақ сурилади.
+      await tester.ensureVisible(find.byKey(const ValueKey('ava_quick_q0')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('ava_quick_q0')));
       await tester.pumpAndSettle();
       final chat = pushed.single as AssistantChatScreen;

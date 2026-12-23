@@ -8622,5 +8622,18 @@
   "robot_new_title": "Sizga AVA'ni taniştiraymi yoki e'lon berasizmi?",
   "robot_new_tour": "AVA'ni taniştir",
   "robot_new_announce": "E'lon beraman",
-  "robot_more_help": "Boşqa yordam"
+  "robot_more_help": "Boşqa yordam",
+  "robot_mode_job": "Menga iş kerak",
+  "robot_ask_job": "Qanday iş qila olasiz?",
+  "robot_hint_job": "Masalan: haydovçiman",
+  "robot_job_haydovchi": "Haydovçi",
+  "robot_job_sotuvchi": "Sotuvçi",
+  "robot_job_kuryer": "Kuryer",
+  "robot_job_qurilishchi": "Qurilişçi",
+  "robot_job_oshpaz": "Oşpaz",
+  "robot_job_tikuvchi": "Tikuvçi",
+  "robot_job_oqituvchi": "Öqituvçi",
+  "robot_job_farrosh": "Farroş",
+  "robot_job_hamshira": "Hamşira",
+  "robot_job_qorovul": "Qorovul"
 }

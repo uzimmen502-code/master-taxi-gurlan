@@ -35,6 +35,7 @@ const _kModeIcons = <RobotMode, IconData>{
   RobotMode.buy: Icons.shopping_bag_outlined,
   RobotMode.announce: Icons.campaign_outlined,
   RobotMode.service: Icons.handyman_outlined,
+  RobotMode.job: Icons.work_outline,
 };
 
 const _kModeTitleKeys = <RobotMode, String>{
@@ -42,6 +43,7 @@ const _kModeTitleKeys = <RobotMode, String>{
   RobotMode.buy: 'robot_title_buy',
   RobotMode.announce: 'robot_title_announce',
   RobotMode.service: 'robot_title_service',
+  RobotMode.job: 'robot_mode_job',
 };
 
 const _kModeAskKeys = <RobotMode, String>{
@@ -49,6 +51,7 @@ const _kModeAskKeys = <RobotMode, String>{
   RobotMode.buy: 'robot_ask_buy',
   RobotMode.announce: 'robot_ask_announce',
   RobotMode.service: 'robot_ask_service',
+  RobotMode.job: 'robot_ask_job',
 };
 
 const _kModeHintKeys = <RobotMode, String>{
@@ -56,6 +59,7 @@ const _kModeHintKeys = <RobotMode, String>{
   RobotMode.buy: 'robot_hint_buy',
   RobotMode.announce: 'robot_hint_announce',
   RobotMode.service: 'robot_hint_service',
+  RobotMode.job: 'robot_hint_job',
 };
 
 IconData _choiceIcon(RobotChoice c) => switch (c.intent) {
@@ -69,7 +73,9 @@ IconData _choiceIcon(RobotChoice c) => switch (c.intent) {
 
 /// Жорий тилдаги тугма номлари → контекст (матн айнан тугма номи бўлса).
 Map<String, RobotMode> robotModeLabels(BuildContext context) => {
-      for (final e in kRobotModeLabelKeys.entries) context.tr(e.value): e.key,
+      // «Менга иш керак» ёзилса — эганинг аввалги қоидаси («иш керак» → вакансиялар рўйхати) ўзгармайди.
+      for (final e in kRobotModeLabelKeys.entries)
+        if (e.key != RobotMode.job) context.tr(e.value): e.key,
     };
 
 /// Очилгандан кейинги қисқа хабар матни.
@@ -278,6 +284,9 @@ class AvaHelperBlock extends StatelessWidget {
         _row(context, RobotMode.sell, RobotMode.buy),
         const SizedBox(height: 9),
         _row(context, RobotMode.announce, RobotMode.service),
+        // Эга 2026-12-23: 5-тугма «Менга иш керак» — бутун эни (иш қидирувчи ўз хизматини эълон қилади).
+        const SizedBox(height: 9),
+        _tile(context, RobotMode.job),
       ],
     );
   }
@@ -470,6 +479,8 @@ class _AvaHelperScreenState extends State<AvaHelperScreen> {
     switch (res) {
       case RobotOpen():
         _pending = null;
+        final unknown = res.reportText;
+        if (unknown != null) (widget.reportUnknown ?? RobotUnknownReporter.report)(unknown);
         unawaited(_openTarget(res));
       case RobotAsk():
         _pending = res;
@@ -499,6 +510,19 @@ class _AvaHelperScreenState extends State<AvaHelperScreen> {
     } finally {
       _opening = false;
     }
+  }
+
+  /// Чип: «Менга иш керак»да — дарҳол хизмат эълони (сарлавҳа — шу касб; «Бошқа» — сарлавҳасиз); бошқа контекстда —
+  /// ёзилгандек.
+  void _onChip(String key) {
+    final label = context.tr(key);
+    if (_mode != RobotMode.job) {
+      _submit(label);
+      return;
+    }
+    _pending = null;
+    _add(_Msg.me(label));
+    unawaited(_openTarget(robotJobAd(key == kRobotJobOtherChip ? '' : label)));
   }
 
   String _choiceLabel(RobotChoice c) =>
@@ -620,7 +644,7 @@ class _AvaHelperScreenState extends State<AvaHelperScreen> {
             padding: const EdgeInsets.only(left: 38, top: 6),
             child: Wrap(spacing: 6, runSpacing: 6, children: [
               for (final (i, k) in m.chips.indexed)
-                _chip(context.tr(k), () => _submit(context.tr(k)), ValueKey('robot_chip_$i')),
+                _chip(context.tr(k), () => _onChip(k), ValueKey('robot_chip_$i')),
             ]),
           ),
         if (last && m.places.isNotEmpty)

@@ -711,7 +711,12 @@ void main() {
           loadRegionNames: (_) async => _names,
           openGroup: opener));
       await settle();
+      // Эга 2026-12-23: тепада ёрдамчи блоки (5 тугма) — восита пастда, варақ сурилади.
+      await tester.ensureVisible(_k('ava_price_drops_chip'));
+      await settle();
       await tester.tap(_k('ava_price_drops_chip'));
+      await settle();
+      await tester.ensureVisible(_k('ava_price_drop_0'));
       await settle();
       await tester.tap(_k('ava_price_drop_0')); // пиёз
       await settle();

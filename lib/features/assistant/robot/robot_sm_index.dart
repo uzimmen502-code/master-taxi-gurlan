@@ -1,7 +1,7 @@
 import '../../supermarket/domain/sm_taxonomy.dart';
 import 'robot_dictionary.dart';
 
-// «AVA ёрдамчиси» → Супермаркет / FOOD City гуруҳлари (эга 2026-12-23 «Қил»): СОТИБ ОЛИШ маъносидаги маҳсулот сўзи
+// «AVA ёрдамчиси» → Супермаркет гуруҳлари (эга 2026-12-23 «Қил»; озиқ-овқат ҳам Супермаркетга): СОТИБ ОЛИШ маъносидаги маҳсулот сўзи
 // СМ гуруҳи номлари (3 тил) ва `synonyms` бўйича топилади — луғатнинг ўша нормаллаштириши, қўшимча ва хато ёзув
 // қоидалари ([RobotResolver]). Манба — қурилмада аллақачон юкланган таксономия: тармоққа чиқилмайди; йўқ бўлса —
 // [RobotResolver] аввалгидек (фақат бозорлар).
@@ -21,14 +21,13 @@ class RobotSmIndex {
 
   bool get isEmpty => _byFirst.isEmpty;
 
-  /// [RobotEntry.id] — гуруҳ id, [RobotEntry.marketId] — `food` (Озиқ-овқат йўналиши → FOOD City) ёки `sm`
-  /// (бошқа йўналиш → Супермаркет).
+  /// [RobotEntry.id] — гуруҳ id. Эга 2026-12-23: озиқ-овқат ҳам, бошқаси ҳам — Супермаркет (FOOD City эмас).
   factory RobotSmIndex.fromTaxonomy(SmTaxonomy t) {
     final byFirst = <String, List<RobotPhrase>>{};
     final vocab = <String, String>{};
     for (final c in t.categories) {
       for (final g in c.groups) {
-        final entry = RobotEntry(id: g.id, group: RobotGroup.sm, marketId: t.isFoodGroup(g.id) ? 'food' : 'sm');
+        final entry = RobotEntry(id: g.id, group: RobotGroup.sm);
         final primary = g.names['uz_Cyrl'] ?? (g.names.isEmpty ? g.id : g.names.values.first);
         final forms = <String>{
           for (final f in [...g.names.values, ...g.synonyms]) ...{f.trim(), f.replaceAll(_paren, '').trim()},

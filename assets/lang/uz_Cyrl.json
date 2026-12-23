@@ -8618,6 +8618,5 @@
   "robot_q_did_you_mean": "Қайси бирини назарда тутдингиз?",
   "robot_q_intent": "Нима қилмоқчисиз?",
   "robot_toast_search": "{place}: «{query}» бўйича очдим",
-  "robot_q_market_or_food": "{word}ни {market}дан оласизми ёки уйгача етказиб берадиган FOOD City'дан?",
   "robot_q_market_or_sm": "{word}ни {market}дан оласизми ёки уйгача етказиб берадиган Супермаркетдан?"
 }

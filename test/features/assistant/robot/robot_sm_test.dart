@@ -1,4 +1,4 @@
-// «AVA ёрдамчиси» → Супермаркет / FOOD City (эга 2026-12-23 «Қил»): СОТИБ ОЛИШда маҳсулот сўзи СМ гуруҳига ҳам
+// «AVA ёрдамчиси» → Супермаркет (эга 2026-12-23 «Қил»; озиқ-овқат ҳам — FOOD City эмас): СОТИБ ОЛИШда маҳсулот сўзи СМ гуруҳига ҳам
 // боғланади (номлар 3 тилда + synonyms, луғатнинг ўша нормаллаштириши, қўшимча ва хато ёзув қоидалари). Бозорда ҳам,
 // СМда ҳам — битта савол; фақат СМда — дарҳол гуруҳ (бозор кўриниши); сотиш — ўзгармайди; таксономия юкланмаган —
 // аввалгидек.
@@ -6,15 +6,20 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:ava_gurlan/core/service_config_holder.dart';
 import 'package:ava_gurlan/features/assistant/agent/ava_ai_contract.dart';
 import 'package:ava_gurlan/features/assistant/agent/ava_navigator.dart';
 import 'package:ava_gurlan/features/assistant/robot/ava_helper_screen.dart';
 import 'package:ava_gurlan/features/assistant/robot/robot_dictionary.dart';
 import 'package:ava_gurlan/features/assistant/robot/robot_resolver.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_taxonomy.dart';
-import 'package:ava_gurlan/features/supermarket/screens/sm_group_entry_screen.dart';
+import 'package:ava_gurlan/features/supermarket/screens/sm_department_screen.dart';
+import 'package:ava_gurlan/features/supermarket/screens/sm_food_city_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_group_screen.dart';
+import 'package:ava_gurlan/features/supermarket/screens/supermarket_home_screen.dart';
 import 'package:ava_gurlan/features/supermarket/supermarket_controller.dart';
+import 'package:ava_gurlan/features/supermarket/widgets/sm_widgets.dart' show kSmHomeRouteName;
+import 'package:ava_gurlan/models/service_module_config.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -59,12 +64,12 @@ void main() {
     _r = RobotResolver(_dict, sm: RobotSmIndex.fromTaxonomy(_tx));
   });
 
-  test('«картошка оламан» → битта савол: Деҳқон бозори ёки FOOD City', () {
+  test('«картошка оламан» → битта савол: Деҳқон бозори ёки Супермаркет (озиқ-овқат ҳам — FOOD City эмас)', () {
     final a = _r.resolve('картошка оламан') as RobotAsk;
-    expect(a.questionKey, 'robot_q_market_or_food');
+    expect(a.questionKey, 'robot_q_market_or_sm');
     expect(a.params, {'word': 'Картошка'});
     expect(a.paramKeys, {'market': 'home_module_farm_market'});
-    expect(a.choices.map((c) => c.labelKey), ['home_module_farm_market', 'robot_place_food_city']);
+    expect(a.choices.map((c) => c.labelKey), ['home_module_farm_market', 'robot_place_supermarket']);
     final market = a.choices.first.open!.target;
     expect(market.id, 'market.search');
     expect(market.param('marketId'), 'farm');
@@ -78,7 +83,7 @@ void main() {
     for (final t in ['kartoshka olaman', 'Kartoşka olaman', 'куплю картофель', 'картошкани оламан', 'картшка оламан']) {
       final a = _r.resolve(t);
       expect(a, isA<RobotAsk>(), reason: t);
-      expect((a as RobotAsk).questionKey, 'robot_q_market_or_food', reason: t);
+      expect((a as RobotAsk).questionKey, 'robot_q_market_or_sm', reason: t);
       expect(a.choices.last.open!.target.param('groupId'), 'potato', reason: t);
     }
   });
@@ -107,12 +112,17 @@ void main() {
     expect(buy.open, isNull);
     expect(buy.retext, 'картошка');
     expect(buy.intent, RobotIntent.need);
-    expect((_r.resolve(buy.retext!, mode: RobotMode.buy) as RobotAsk).questionKey, 'robot_q_market_or_food');
+    expect((_r.resolve(buy.retext!, mode: RobotMode.buy) as RobotAsk).questionKey, 'robot_q_market_or_sm');
   });
 
-  test('FOOD City / Супермаркет аввал танланган ёки матнда айтилган — қайта сўралмайди', () {
-    expect((_r.resolve('картошка оламан', preferSm: true) as RobotOpen).target.id, 'sm.group');
-    expect((_r.resolve('FOOD Cityдан картошка') as RobotOpen).target.param('groupId'), 'potato');
+
+  test('Супермаркет аввал танланган ёки матнда айтилган («FOOD City …» ҳам) — қайта сўралмайди, Супермаркетга', () {
+    final p = _r.resolve('картошка оламан', preferSm: true) as RobotOpen;
+    expect(p.target.id, 'sm.group');
+    expect(p.placeKey, 'robot_place_supermarket');
+    final f = _r.resolve('FOOD Cityдан картошка') as RobotOpen;
+    expect(f.target.param('groupId'), 'potato');
+    expect(f.placeKey, 'robot_place_supermarket', reason: 'FOOD City деб ёзилса ҳам — Супермаркет');
     expect((_r.resolve('супермаркетдан туалет қоғози') as RobotOpen).target.param('groupId'), 'toilet_paper');
   });
 
@@ -132,17 +142,19 @@ void main() {
     expect(robotSmIndexPeek(), isNull, reason: 'кеш бўш — тармоққа чиқилмайди');
   });
 
-  test('савол матни 3 тилда (калитлар бор)', () {
+  test('савол матни 3 тилда; харид матнларида «FOOD City» йўқ', () {
     for (final l in ['uz_Cyrl', 'uz_Latn', 'ru']) {
       final m = loadLang(l);
-      for (final k in ['robot_q_market_or_food', 'robot_q_market_or_sm']) {
-        expect(m[k], contains('{word}'), reason: '$l $k');
-        expect(m[k], contains('{market}'), reason: '$l $k');
+      expect(m['robot_q_market_or_sm'], contains('{word}'), reason: l);
+      expect(m['robot_q_market_or_sm'], contains('{market}'), reason: l);
+      expect(m['robot_q_market_or_food'], isNull, reason: '$l: эски FOOD City саволи олиб ташланди');
+      for (final k in ['robot_q_market_or_sm', 'robot_q_sell_buy', 'robot_opt_buy', 'robot_toast_search']) {
+        expect(m[k], isNot(contains('FOOD City')), reason: '$l $k');
       }
     }
   });
 
-  testWidgets('тўлиқ экран: савол «Картошкани Деҳқон бозоридан …»; [FOOD City] → sm.group; кейинги маҳсулот — савол йўқ',
+  testWidgets('тўлиқ экран: «Картошкани Деҳқон бозоридан … Супермаркетдан?»; [Супермаркет] → sm.group; кейин савол йўқ',
       (tester) async {
     tester.view.physicalSize = const Size(360 * 2, 720 * 2);
     tester.view.devicePixelRatio = 2;
@@ -161,18 +173,19 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
-    expect(find.text("Картошкани Деҳқон бозоридан оласизми ёки уйгача етказиб берадиган FOOD City'дан?"), findsOneWidget);
-    await tester.tap(find.text('FOOD City'));
+    expect(find.text('Картошкани Деҳқон бозоридан оласизми ёки уйгача етказиб берадиган Супермаркетдан?'), findsOneWidget);
+    expect(find.textContaining('FOOD City'), findsNothing);
+    await tester.tap(find.text('Супермаркет'));
     await tester.pumpAndSettle();
     expect(opened.single.id, 'sm.group');
     expect(opened.single.param('groupId'), 'potato');
     await tester.enterText(find.byKey(const ValueKey('robot_screen_input')), 'картошка оламан');
     await tester.testTextInput.receiveAction(TextInputAction.send);
     await tester.pump();
-    expect(opened.last.id, 'sm.group', reason: 'FOOD City танланган — қайта сўралмайди');
+    expect(opened.last.id, 'sm.group', reason: 'Супермаркет танланган — қайта сўралмайди');
   });
 
-  group('нишон sm.group → гуруҳ таклифлари бозор кўринишида', () {
+  group('нишон sm.group → Супермаркет ичида гуруҳ «Бозор»да; орқага — Супермаркет йўналиши', () {
     test('навигатор нишони — шартномадан ташқарида, groupId мажбурий', () {
       expect(kRobotNavSpecs['sm.group']!.module, 'supermarket');
       expect(kAvaTargetIds.contains('sm.group'), isFalse);
@@ -180,7 +193,32 @@ void main() {
       expect(AvaNavigator().canHandle(const AvaTarget('sm.group', {'groupId': 'potato'})), isTrue);
     });
 
-    testWidgets('openSmGroupDirect(bazaar: true) → SmGroupScreen(bazaar) potato', (t) async {
+    testWidgets('навигатор: Супермаркет илдиз маршрути (FOOD City қобиғи эмас), гуруҳ «Бозор»да', (t) async {
+      ServiceConfigHolder.setForTest(
+        defaults: ServiceModuleConfig({for (final id in kKnownModuleIds) id: ModuleStatus.enabled}),
+        enforce: true,
+      );
+      addTearDown(ServiceConfigHolder.resetForTest);
+      final pushed = <Route<dynamic>>[];
+      late BuildContext ctx;
+      await t.pumpWidget(MaterialApp(
+        navigatorObservers: [_Rec(pushed)],
+        home: Scaffold(body: Builder(builder: (c) {
+          ctx = c;
+          return const SizedBox.shrink();
+        })),
+      ));
+      pushed.clear();
+      final nav = AvaNavigator(deps: AvaNavDeps(readPhone: () async => '', rootNavigator: () => null));
+      expect(await nav.open(ctx, const AvaTarget('sm.group', {'groupId': 'potato'})), isTrue);
+      final route = pushed.single as MaterialPageRoute;
+      expect(route.settings.name, kSmHomeRouteName);
+      final home = route.builder(ctx) as SupermarketHomeScreen;
+      expect(home.initialGroupId, 'potato');
+      expect(home.initialGroupBazaar, isTrue);
+    });
+
+    testWidgets('стек: Супермаркет → йўналиш бозори → гуруҳ (bazaar); орқага — йўналиш, кейин Супермаркет', (t) async {
       t.view.physicalSize = const Size(412 * 2, 915 * 2);
       t.view.devicePixelRatio = 2;
       addTearDown(t.view.reset);
@@ -193,11 +231,29 @@ void main() {
           return const Scaffold(body: Text('robot'));
         }),
       ));
-      unawaited(openSmGroupDirect(nav, groupId: 'potato', controller: c, bazaar: true));
+      unawaited(openSupermarketWith(nav, controller: c, initialGroupId: 'potato', initialGroupBazaar: true));
       await t.pumpAndSettle();
       final s = t.widget<SmGroupScreen>(find.byType(SmGroupScreen));
-      expect(s.bazaar, isTrue);
-      expect(s.group.id, 'potato');
+      expect([s.bazaar, s.group.id], [true, 'potato']);
+      expect(find.byType(SmFoodCityScreen), findsNothing, reason: 'FOOD City қобиғи йўқ');
+      nav.pop();
+      await t.pumpAndSettle();
+      final d = t.widget<SmDepartmentScreen>(find.byType(SmDepartmentScreen));
+      expect([d.bazaar, d.department.id], [true, 'food'], reason: 'орқага — Супермаркет йўналишининг бозори');
+      nav.pop();
+      await t.pumpAndSettle();
+      expect(find.byType(SupermarketHomeScreen), findsOneWidget);
+      nav.pop();
+      await t.pumpAndSettle();
+      expect(find.text('robot'), findsOneWidget);
     });
   });
+}
+
+class _Rec extends NavigatorObserver {
+  _Rec(this.pushed);
+  final List<Route<dynamic>> pushed;
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) => pushed.add(route);
 }

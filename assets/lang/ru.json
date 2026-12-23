@@ -8618,6 +8618,5 @@
   "robot_q_did_you_mean": "Что вы имели в виду?",
   "robot_q_intent": "Что хотите сделать?",
   "robot_toast_search": "{place}: открыл по запросу «{query}»",
-  "robot_q_market_or_food": "{word}: купить — {market} или FOOD City с доставкой до дома?",
   "robot_q_market_or_sm": "{word}: купить — {market} или Супермаркет с доставкой до дома?"
 }

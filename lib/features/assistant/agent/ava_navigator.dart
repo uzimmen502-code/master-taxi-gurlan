@@ -201,7 +201,7 @@ const Map<String, AvaNavSpec> kRobotNavSpecs = {
   'gold.add': AvaNavSpec(module: kGoldModuleId, optional: {'category': _text}, needsPhone: true),
   // «Сотиб оламан» (эга 2026-12-23): бозор шу маҳсулот бўйича (мавжуд қидирув ва бўлим). Дарвоза — [markets.openMarket].
   'market.search': AvaNavSpec(required: {'marketId': _id}, optional: {'category': _text, 'query': _query}),
-  // «Сотиб оламан» → FOOD City / Супермаркет гуруҳи таклифлари, бозор кўринишида (эга 2026-12-23 «Қил»).
+  // «Сотиб оламан» → Супермаркет гуруҳи таклифлари, бозор кўринишида (эга 2026-12-23; озиқ-овқат ҳам — FOOD City эмас).
   'sm.group': AvaNavSpec(module: 'supermarket', required: {'groupId': _id}),
   // Тилла: бўлим бўлса — шу бўлим витринаси, бўлмаса — тилла бозори.
   'gold.view': AvaNavSpec(module: kGoldModuleId, optional: {'category': _text}),
@@ -674,7 +674,8 @@ class AvaNavigator implements AvaNavigatorApi {
       case 'gold.view':
         return _started(_deps.openGoldView(ui, p('category')));
       case 'sm.group':
-        return _started(openSmGroupDirect(nav, groupId: p('groupId')!, bazaar: true));
+        // Эга 2026-12-23: Супермаркет ичида (FOOD City қобиғида эмас) — орқага Супермаркет йўналишининг бозори.
+        return _started(openSupermarketWith(nav, initialGroupId: p('groupId'), initialGroupBazaar: true));
       case 'realty.add':
         return _push(nav, (_) => const AddRealtyListingScreen());
       case 'jobs.add':

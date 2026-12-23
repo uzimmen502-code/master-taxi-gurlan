@@ -54,6 +54,8 @@ Future<void> openSupermarket(BuildContext context, {SupermarketController? contr
 /// фақат пуфакча йўли `true` беради (эга 2026-12-14, қарор 1 = B).
 /// [initialOfferId] — [initialGroupId] гуруҳи очилгач шу таклифнинг тафсилоти ([SmOfferDetailScreen]; «Қаердан олсам
 /// арзон?» натижасидан, эга 2026-12-18); каталогда йўқ бўлса — фақат гуруҳ.
+/// [initialGroupBazaar] — гуруҳ «Бозор» кўринишида, шу гуруҳ йўналишининг бозори устида (орқага — Супермаркет
+/// йўналиши, кейин бош саҳифа; эга 2026-12-23: «AVA ёрдамчиси» → «Сотиб оламан» → [Супермаркет]).
 Future<void> openSupermarketWith(
   NavigatorState nav, {
   SupermarketController? controller,
@@ -61,6 +63,7 @@ Future<void> openSupermarketWith(
   String? initialOfferId,
   String? initialWeeklyListId,
   bool initialFromBubble = false,
+  bool initialGroupBazaar = false,
 }) {
   return nav.push(MaterialPageRoute<void>(
     settings: const RouteSettings(name: kSmHomeRouteName),
@@ -70,6 +73,7 @@ Future<void> openSupermarketWith(
       initialOfferId: initialOfferId,
       initialWeeklyListId: initialWeeklyListId,
       initialFromBubble: initialFromBubble,
+      initialGroupBazaar: initialGroupBazaar,
     ),
   ));
 }
@@ -88,12 +92,16 @@ class SupermarketHomeScreen extends StatefulWidget {
     this.initialOfferId,
     this.initialWeeklyListId,
     this.initialFromBubble = false,
+    this.initialGroupBazaar = false,
     this.listsStore,
     this.ordersLoader,
     this.loadOnStart = false,
   });
 
   final String? initialGroupId;
+
+  /// [initialGroupId] «Бозор» кўринишида, йўналиш бозори устида ([openSupermarketWith]).
+  final bool initialGroupBazaar;
 
   /// [initialGroupId] очилгач — шу таклиф тафсилоти ([openSupermarketWith]).
   final String? initialOfferId;
@@ -214,6 +222,19 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
     final g = id == null ? null : _c.taxonomy.group(id);
     if (g == null) return;
     final nav = Navigator.of(context);
+    if (widget.initialGroupBazaar) {
+      // Эга 2026-12-23: гуруҳ таклифлари «Бозор»да; остида шу гуруҳ йўналишининг бозори (орқага — Супермаркет).
+      final dept = _c.taxonomy.departments.where((d) => d.categoryIds.contains(g.categoryId)).firstOrNull;
+      if (dept != null) {
+        nav.push(MaterialPageRoute<void>(
+          builder: (_) => SmDepartmentScreen(controller: _c, department: dept, bazaar: true, ordersLoader: widget.ordersLoader),
+        ));
+      }
+      nav.push(MaterialPageRoute<void>(
+        builder: (_) => SmGroupScreen(controller: _c, group: g, bazaar: true, ordersLoader: widget.ordersLoader),
+      ));
+      return;
+    }
     nav.push(MaterialPageRoute<void>(builder: (_) => SmGroupScreen(controller: _c, group: g)));
     // «Қаердан олсам арзон?» натижаси (эга 2026-12-18): гуруҳ устида шу таклиф тафсилоти — саватга ўша ердан. Таклиф
     // каталогда йўқ (сотилиб кетди / бошқа вилоят) — гуруҳ экрани қолади.

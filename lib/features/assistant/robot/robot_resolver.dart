@@ -52,7 +52,7 @@ final class RobotChoice {
         labelParams = const {};
 
   /// Жавоб кейинги қадамга ўтади: шу [retext] шу ният контекстида қайта (масалан [Сотиб оламан] → «бозорданми ёки
-  /// FOOD City'данми?»).
+  /// Супермаркетданми?»).
   const RobotChoice.follow(this.labelKey, String this.retext, RobotIntent this.intent)
       : label = null,
         open = null,
@@ -156,7 +156,7 @@ String robotPlaceKey(String id, Map<String, String> args) => switch (id) {
       'market.add' || 'market.home' || 'market.search' =>
         _marketPlaces[args['marketId'] ?? ''] ?? 'robot_place_aralash',
       'gold.view' => 'home_module_gold_market',
-      'sm.group' => 'robot_place_food_city',
+      'sm.group' => 'robot_place_supermarket',
       'jobs.add' || 'jobs.home' => args['kind'] == 'service' ? 'home_module_jobs_services' : 'home_module_jobs_ads',
       _ => _placeKeys[id] ?? 'robot_nav_brand',
     };
@@ -333,7 +333,7 @@ class RobotResolver {
 
   final RobotDictionary dictionary;
 
-  /// Супермаркет / FOOD City гуруҳлари (қурилмадаги таксономия); `null` — фақат бозорлар (аввалгидек).
+  /// Супермаркет гуруҳлари (қурилмадаги таксономия); `null` — фақат бозорлар (аввалгидек).
   final RobotSmIndex? sm;
 
   List<RobotPhrase> _startingWith(String t) {
@@ -507,7 +507,7 @@ class RobotResolver {
           intent: i,
           announce: announce,
           smOpen: smOpen,
-          // Шу маҳсулотнинг ўзи СМ гуруҳида ҳам бор («картошка» — Деҳқон бозори ҳам, FOOD City ҳам).
+          // Шу маҳсулотнинг ўзи СМ гуруҳида ҳам бор («картошка» — Деҳқон бозори ҳам, Супермаркет ҳам).
           smSame: smHit != null && span.any((h) => h.overlaps(smHit)),
           preferSm: viaSm,
         );
@@ -639,9 +639,9 @@ class RobotResolver {
     if (i == RobotIntent.need) {
       if (sm == null) return view;
       if (c.preferSm) return sm;
-      // Бозорда ҳам, СМда ҳам — битта савол: «{Картошка}ни Деҳқон бозоридан оласизми ёки … FOOD City'дан?».
+      // Бозорда ҳам, СМда ҳам — битта савол: «{Картошка}ни Деҳқон бозоридан оласизми ёки … Супермаркетдан?».
       return RobotAsk(
-        sm.placeKey == 'robot_place_food_city' ? 'robot_q_market_or_food' : 'robot_q_market_or_sm',
+        'robot_q_market_or_sm',
         [RobotChoice(view.placeKey, view, RobotIntent.need), RobotChoice(sm.placeKey, sm, RobotIntent.need)],
         c.raw,
         params: {'word': c.title},
@@ -664,10 +664,10 @@ class RobotResolver {
     );
   }
 
-  /// Супермаркет / FOOD City гуруҳи таклифлари, бозор кўринишида.
+  /// Супермаркет гуруҳи таклифлари, бозор кўринишида (эга 2026-12-23: озиқ-овқат ҳам Супермаркетга, FOOD City'га эмас).
   static RobotOpen _smOpen(RobotEntry e, String title) => RobotOpen(
         AvaTarget('sm.group', {'groupId': e.id}),
-        placeKey: e.marketId == 'food' ? 'robot_place_food_city' : 'robot_place_supermarket',
+        placeKey: 'robot_place_supermarket',
         query: title.isEmpty ? null : title,
       );
 

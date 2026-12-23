@@ -1,9 +1,15 @@
+import 'dart:math' as math;
+
+import '../../../core/utils/uz_script.dart';
 import '../agent/ava_ai_contract.dart' show AvaTarget;
 import 'robot_dictionary.dart';
 
 // «AVA ёрдамчиси» ният+нарса аниқловчиси (эга 2026-12-23) — СОФ функция: луғат ([RobotDictionary]) + матн + танланган
 // тугма (контекст) → экран очиш / битта савол / тушунмадим. Ҳеч нарса ЯРАТМАЙДИ ва нашр қилмайди — фақат нишон.
 // Қарор тартиби (луғат Е бўлими): аввал узун ибора, кейин ният, кейин нарса; икки маъноли сўз — битта савол.
+// Эга 2026-12-23 (2-қарор): робот мақсадни ТАХМИН ҚИЛМАЙДИ. Ниятсиз маҳсулот («Сигир») — «сотмоқчимисиз ёки сотиб
+// олмоқчимисиз?»; ниятсиз касб («Сантехник») — «керакми ёки хизматингизни эълон қиласизми?»; ниятлар зид бўлса ёки
+// хато ёзилган сўз иккита сўзга бир хил яқин бўлса — битта савол. Ният ва нарса гапнинг исталган жойида.
 
 /// Варақдаги 4 катта тугма — суҳбат контексти.
 enum RobotMode { sell, buy, announce, service }
@@ -29,22 +35,36 @@ final class RobotOpen extends RobotResult {
   final String? query;
 }
 
-/// Савол танлови (тугма).
+/// Савол танлови (тугма): [open] — экран; [retext] — шу матн қайта ёзилгандек (хато ёзувни тузатиш).
 final class RobotChoice {
-  const RobotChoice(this.labelKey, this.open, [this.intent]);
+  const RobotChoice(this.labelKey, RobotOpen this.open, [this.intent, this.labelParams = const {}])
+      : label = null,
+        retext = null;
+
+  /// «Шуни назарда тутдингизми?» тугмаси: [label] — луғатдаги сўз, [retext] — тузатилган матн.
+  const RobotChoice.retry(String this.label, String this.retext)
+      : labelKey = '',
+        open = null,
+        intent = null,
+        labelParams = const {};
 
   final String labelKey;
-  final RobotOpen open;
+  final Map<String, String> labelParams;
+  final String? label;
+  final RobotOpen? open;
+  final String? retext;
   final RobotIntent? intent;
 }
 
-/// Битта қисқа савол. [text] — саволга сабаб бўлган матн (кейинги жавоб билан бирлаштириш учун).
+/// Битта қисқа савол. [text] — саволга сабаб бўлган матн (кейинги жавоб билан бирлаштириш учун); [params] — савол
+/// матнидаги `{word}`.
 final class RobotAsk extends RobotResult {
-  const RobotAsk(this.questionKey, this.choices, this.text);
+  const RobotAsk(this.questionKey, this.choices, this.text, {this.params = const {}});
 
   final String questionKey;
   final List<RobotChoice> choices;
   final String text;
+  final Map<String, String> params;
 }
 
 /// Фақат ният («сотаман», «керак») — шу тугма контекстига ўтилади.
@@ -120,7 +140,9 @@ const _placeKeys = <String, String>{
 
 /// Нишоннинг фойдаланувчига кўринадиган номи (хабар ва тугмалар учун тил калити).
 String robotPlaceKey(String id, Map<String, String> args) => switch (id) {
-      'market.add' || 'market.home' => _marketPlaces[args['marketId'] ?? ''] ?? 'robot_place_aralash',
+      'market.add' || 'market.home' || 'market.search' =>
+        _marketPlaces[args['marketId'] ?? ''] ?? 'robot_place_aralash',
+      'gold.view' => 'home_module_gold_market',
       'jobs.add' || 'jobs.home' => args['kind'] == 'service' ? 'home_module_jobs_services' : 'home_module_jobs_ads',
       _ => _placeKeys[id] ?? 'robot_nav_brand',
     };
@@ -209,12 +231,39 @@ List<String> robotStems(String t) {
 
 bool _tokMatch(String input, String phrase) => input == phrase || robotStems(input).contains(phrase);
 
+// ── Хато ёзув (луғат сўзларига яқинлик) ────────────────────────────────
+
+/// Левенштейн масофаси, [max] дан ошса — `max + 1` (тез тўхтайди).
+int robotEditDistance(String a, String b, int max) {
+  if ((a.length - b.length).abs() > max) return max + 1;
+  var prev = List<int>.generate(b.length + 1, (i) => i);
+  for (var i = 1; i <= a.length; i++) {
+    final cur = List<int>.filled(b.length + 1, 0);
+    cur[0] = i;
+    var rowMin = i;
+    for (var j = 1; j <= b.length; j++) {
+      final cost = a.codeUnitAt(i - 1) == b.codeUnitAt(j - 1) ? 0 : 1;
+      cur[j] = math.min(math.min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
+      if (cur[j] < rowMin) rowMin = cur[j];
+    }
+    if (rowMin > max) return max + 1;
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+/// Рухсат этилган хато: 4–7 ҳарф — 1 та, 8 ва ундан узун — 2 та; қисқа сўзлар фақат аниқ.
+int robotTypoBudget(int length) => length >= 8 ? 2 : (length >= 4 ? 1 : 0);
+
 // ── Топилмалар ────────────────────────────────────────────────────────
 
 class _Tok {
-  const _Tok(this.key, this.word);
+  const _Tok(this.key, this.word, {this.fixed});
   final String key;
   final int word;
+
+  /// Хато ёзилган сўз тузатилган бўлса — луғатдаги ёзилиши.
+  final String? fixed;
 }
 
 class _Hit {
@@ -230,6 +279,7 @@ class _Hit {
 
   int get end => start + len;
   bool overlaps(_Hit o) => start < o.end && o.start < end;
+  bool within(_Hit o) => start >= o.start && end <= o.end;
   RobotEntry? get entry => phrase.entry;
 
   int get _priority => switch (phrase.entry?.group) {
@@ -249,10 +299,20 @@ class _Hit {
 }
 
 final _rawWordRe = RegExp("[\\p{L}\\p{N}'`ʻʼ‘’´]+", unicode: true);
+final _digitsRe = RegExp(r'^\d+$');
 
 const _intentOrder = [RobotIntent.hire, RobotIntent.rentOut, RobotIntent.offer, RobotIntent.sell, RobotIntent.need];
 
 const _announceIntents = {RobotIntent.sell, RobotIntent.rentOut, RobotIntent.offer, RobotIntent.hire};
+
+/// Зид ниятлар саволидаги тугма номи.
+const _intentLabels = <RobotIntent, String>{
+  RobotIntent.sell: 'robot_opt_sell',
+  RobotIntent.need: 'robot_opt_buy',
+  RobotIntent.rentOut: 'robot_opt_rent_out',
+  RobotIntent.offer: 'robot_opt_offer_ad',
+  RobotIntent.hire: 'robot_opt_hire',
+};
 
 class RobotResolver {
   const RobotResolver(this.dictionary);
@@ -273,6 +333,74 @@ class RobotResolver {
       if (robotTokens(e.key).join(' ') == joined) return RobotPrompt(e.value);
     }
 
+    // Хато ёзилган сўз: ФАҚАТ луғат сўзларига; битта энг яқини бўлса — тузатилади, иккитаси тенг бўлса — тахмин
+    // қилинмайди (кейин савол).
+    final ties = <int, List<String>>{};
+    for (var i = 0; i < toks.length; i++) {
+      final t = toks[i].key;
+      if (_known(t) || _digitsRe.hasMatch(t)) continue;
+      final c = _typoCandidates(t);
+      if (c.length == 1) {
+        toks[i] = _Tok(c.single, toks[i].word, fixed: dictionary.vocabulary[c.single] ?? c.single);
+      } else if (c.length > 1) {
+        ties[i] = c;
+      }
+    }
+
+    final r = _resolveTokens(raw, words, toks, mode);
+    if (ties.isNotEmpty && (r is RobotUnknown || r is RobotPrompt)) {
+      final i = ties.keys.first;
+      final w = toks[i].word;
+      return RobotAsk('robot_q_did_you_mean', [
+        for (final c in ties[i]!.take(3))
+          RobotChoice.retry(
+            _cap(dictionary.vocabulary[c] ?? c),
+            [for (final (j, x) in words.indexed) j == w ? (dictionary.vocabulary[c] ?? c) : x].join(' '),
+          ),
+      ], raw);
+    }
+    return r;
+  }
+
+  /// Саволдан кейинги жавоб: ўзи тушунарсиз ёки фақат ният бўлса («сотаман») — олдинги матн билан бирга.
+  RobotResult resolveFollowUp(RobotAsk? pending, String text, {RobotMode? mode, Map<String, RobotMode> modeLabels = const {}}) {
+    final r = resolve(text, mode: mode, modeLabels: modeLabels);
+    if (pending != null && (r is RobotPrompt || r is RobotUnknown)) {
+      final c = resolve('${pending.text} $text', mode: mode);
+      if (c is RobotOpen || c is RobotAsk) return c;
+    }
+    return r;
+  }
+
+  bool _inVocab(String t) => dictionary.vocabulary.containsKey(t);
+
+  bool _known(String t) =>
+      _inVocab(t) ||
+      robotStems(t).any(_inVocab) ||
+      (t.length >= 6 && t.endsWith('man') && _inVocab(t.substring(0, t.length - 3)));
+
+  /// Энг яқин луғат сўзлари (сўзнинг ўзи ва қўшимчасиз шакли бўйича).
+  List<String> _typoCandidates(String t) {
+    var best = 1 << 20;
+    final out = <String>{};
+    for (final form in {t, ...robotStems(t)}) {
+      final budget = robotTypoBudget(form.length);
+      if (budget == 0) continue;
+      for (final v in dictionary.vocabulary.keys) {
+        if (v.length < 3) continue;
+        final d = robotEditDistance(form, v, budget);
+        if (d > budget || d > best) continue;
+        if (d < best) {
+          best = d;
+          out.clear();
+        }
+        out.add(v);
+      }
+    }
+    return out.toList();
+  }
+
+  RobotResult _resolveTokens(String raw, List<String> words, List<_Tok> toks, RobotMode? mode) {
     final hits = _findHits([for (final t in toks) t.key]);
     final entityHits = hits.where((h) => h.entry != null).toList()..sort(_Hit.compare);
     final intentHits = hits.where((h) => h.phrase.intent != null).toList()..sort(_Hit.compare);
@@ -288,17 +416,13 @@ class RobotResolver {
       intents.add(h);
     }
 
-    RobotIntent? intent;
-    for (final i in _intentOrder) {
-      if (intents.any((h) => h.phrase.intent == i)) {
-        intent = i;
-        break;
-      }
-    }
+    final textIntents = <RobotIntent>{for (final h in intents) h.phrase.intent!};
     // «-ман» билан тугаган касб/ибора («сантехникман», «мебель ясайман») — ўзим таклиф қиламан.
-    intent ??= entities.any((h) => h.offerSuffix || (h.phrase.tokens.last.endsWith('man') && h.len == h.phrase.tokens.length))
-        ? RobotIntent.offer
-        : null;
+    if (textIntents.isEmpty &&
+        entities.any((h) => h.offerSuffix || (h.phrase.tokens.last.endsWith('man') && h.len == h.phrase.tokens.length))) {
+      textIntents.add(RobotIntent.offer);
+    }
+    RobotIntent? intent = _intentOrder.where(textIntents.contains).firstOrNull;
     final announce = intent == null && mode == RobotMode.announce;
     intent ??= switch (mode) {
       RobotMode.sell => RobotIntent.sell,
@@ -323,39 +447,62 @@ class RobotResolver {
     final same = [
       for (final e in entities)
         if (e.entry!.group == primary.entry!.group && e.entry!.id == primary.entry!.id) e,
-    ];
-    final start = same.map((e) => e.start).reduce((a, b) => a < b ? a : b);
-    final end = same.map((e) => e.end).reduce((a, b) => a > b ? a : b);
+    ]..sort((a, b) => a.start - b.start);
     final category = same.map((e) => e.entry!.category).firstWhere((c) => c.isNotEmpty, orElse: () => '');
-    final title = _title(words.sublist(toks[start].word, toks[end - 1].word + 1));
-    final ctx = _Ctx(raw: raw, title: title, word: primary.phrase.primary, intent: intent, announce: announce);
+    _Ctx ctx(List<_Hit> span, RobotIntent? i) => _Ctx(
+          raw: raw,
+          title: _title(span, words, toks),
+          word: span.first.phrase.primary,
+          intent: i,
+          announce: announce,
+        );
 
     // Шу ўриндаги бошқа маънолар (масалан «сартарош» — хизмат ҳам, лавозим ҳам).
     final alts = [
       for (final h in entityHits)
         if (h.start == primary.start && h.len == primary.len && !identical(h, primary)) h,
     ];
-    if (intent == RobotIntent.hire) {
-      final vac = alts.where((h) => h.entry!.group == RobotGroup.vacancies).firstOrNull;
-      if (vac != null && primary.entry!.group != RobotGroup.amb) return _entity(vac.entry!, category, ctx)!;
-    }
-    final r = _entity(primary.entry!, category, ctx);
-    if (r != null) return r;
-    for (final a in alts) {
-      final x = _entity(a.entry!, a.entry!.category, ctx);
-      if (x != null) return x;
-    }
-    return _askAll(primary.entry!, ctx);
-  }
 
-  /// Саволдан кейинги жавоб: ўзи тушунарсиз ёки фақат ният бўлса («сотаман») — олдинги матн билан бирга.
-  RobotResult resolveFollowUp(RobotAsk? pending, String text, {RobotMode? mode, Map<String, RobotMode> modeLabels = const {}}) {
-    final r = resolve(text, mode: mode, modeLabels: modeLabels);
-    if (pending != null && (r is RobotPrompt || r is RobotUnknown)) {
-      final c = resolve('${pending.text} $text', mode: mode);
-      if (c is RobotOpen || c is RobotAsk) return c;
+    RobotResult resolveWith(RobotIntent? i) {
+      final c = ctx(same, i);
+      // «сигир олмоқчиман → Мол бозори» каби ибора ичида маҳсулот бўлса — бозор шу маҳсулот бўйича.
+      final pt = primary.entry!.target;
+      if (primary.entry!.group == RobotGroup.go && pt != null && pt.id == 'market.home') {
+        final inner = entityHits
+            .where((h) =>
+                h.within(primary) &&
+                const {RobotGroup.market, RobotGroup.gold, RobotGroup.aralash}.contains(h.entry!.group))
+            .firstOrNull;
+        if (inner != null) {
+          return _entity(inner.entry!, inner.entry!.category, ctx([inner], RobotIntent.need)) ?? _target(pt, c);
+        }
+      }
+      if (i == RobotIntent.hire) {
+        final vac = alts.where((h) => h.entry!.group == RobotGroup.vacancies).firstOrNull;
+        if (vac != null && primary.entry!.group != RobotGroup.amb) return _entity(vac.entry!, category, c)!;
+      }
+      final r = _entity(primary.entry!, category, c);
+      if (r != null) return r;
+      for (final a in alts) {
+        final x = _entity(a.entry!, a.entry!.category, c);
+        if (x != null) return x;
+      }
+      return _askAll(primary.entry!, c);
     }
-    return r;
+
+    // Матнда бир нечта ният («сотаман ҳам, оламан ҳам») ва улар турли экранга олиб борса — тахмин эмас, савол.
+    if (textIntents.length > 1) {
+      final choices = <RobotChoice>[];
+      final seen = <String>{};
+      for (final i in _intentOrder.where(textIntents.contains)) {
+        final r = resolveWith(i);
+        if (r is! RobotOpen) continue;
+        final key = '${r.target.id}|${(r.target.params.entries.map((e) => '${e.key}=${e.value}').toList()..sort()).join('&')}';
+        if (seen.add(key)) choices.add(RobotChoice(_intentLabels[i]!, r, i));
+      }
+      if (choices.length > 1) return RobotAsk('robot_q_intent', choices, raw);
+    }
+    return resolveWith(intent);
   }
 
   List<_Hit> _findHits(List<String> toks) {
@@ -391,11 +538,25 @@ class RobotResolver {
     return hits;
   }
 
-  static String _title(List<String> words) {
-    final s = words.join(' ').trim();
+  static String _cap(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+
+  /// Шакл номи: аниқ ёзилган бўлса — фойдаланувчи ёзганидек; қўшимча («сигирим») ёки хато («сигр») бўлса —
+  /// луғатдаги шакли (ёзув лотин бўлса — лотинда).
+  static String _title(List<_Hit> span, List<String> words, List<_Tok> toks) {
+    final parts = <String>[];
+    for (final h in span) {
+      final fixed = toks.sublist(h.start, h.end).any((t) => t.fixed != null);
+      final own = words.sublist(toks[h.start].word, toks[h.end - 1].word + 1).join(' ');
+      if (h.exact && !fixed) {
+        parts.add(own);
+      } else {
+        final form = h.phrase.form.isNotEmpty ? h.phrase.form : h.phrase.primary;
+        parts.add(UzScript.hasCyrillic(own) || !UzScript.hasCyrillic(form) ? form : UzScript.toLatin(form));
+      }
+    }
+    final s = parts.join(' ').trim();
     if (s.isEmpty) return '';
-    final t = s.length > 80 ? s.substring(0, 80).trim() : s;
-    return t[0].toUpperCase() + t.substring(1);
+    return _cap(s.length > 80 ? s.substring(0, 80).trim() : s);
   }
 
   RobotOpen _target(RobotTarget t, _Ctx c, {String category = ''}) {
@@ -416,44 +577,69 @@ class RobotResolver {
     return _open(t.id, args, withTitle ? c.title : null, t.id == 'services.search' ? c.title : null);
   }
 
+  /// Ниятсиз маҳсулот — тахмин эмас: битта савол («{Сигир} сотмоқчимисиз ёки сотиб олмоқчимисиз?»).
+  RobotResult _sellOrBuy(RobotOpen add, RobotOpen view, _Ctx c) {
+    final i = c.intent;
+    if (i == RobotIntent.need) return view;
+    if (i == RobotIntent.sell || c.announce) return add;
+    return RobotAsk(
+      'robot_q_sell_buy',
+      [RobotChoice('robot_opt_sell', add, RobotIntent.sell), RobotChoice('robot_opt_buy', view, RobotIntent.need)],
+      c.raw,
+      params: {'word': c.title},
+    );
+  }
+
   /// Бўлим қоидаси: ният → нишон; `null` — бу маънода нишон йўқ (бошқа маъно синалади).
   RobotResult? _entity(RobotEntry e, String category, _Ctx c) {
     final i = c.intent;
-    String? cat() => category.isEmpty ? null : category;
+    final cat = category.isEmpty ? null : category;
+    final titled = c.title.isEmpty ? null : c.title;
     switch (e.group) {
       case RobotGroup.market:
-        final args = {'marketId': e.marketId, if (cat() != null) 'category': category};
-        if (i == RobotIntent.need) return _open('market.home', args);
-        return _open('market.add', {...args, if (c.title.isNotEmpty) 'title': c.title}, c.title.isEmpty ? null : c.title);
+        return _sellOrBuy(
+          _open('market.add', {'marketId': e.marketId, if (cat != null) 'category': cat, if (titled != null) 'title': titled},
+              titled),
+          _open('market.search', {'marketId': e.marketId, if (cat != null) 'category': cat, 'query': c.word}, null, titled),
+          c,
+        );
       case RobotGroup.gold:
-        if (i == RobotIntent.need) return _open('market.home', {'marketId': e.marketId});
-        return _open('gold.add', {if (cat() != null) 'category': category});
+        return _sellOrBuy(
+          _open('gold.add', {if (cat != null) 'category': cat}),
+          _open('gold.view', {if (cat != null) 'category': cat}),
+          c,
+        );
       case RobotGroup.aralash:
-        if (i == RobotIntent.need) return _open('aralash.home', {'query': c.word});
-        return _open('market.add', {if (c.title.isNotEmpty) 'title': c.title}, c.title.isEmpty ? null : c.title);
+        return _sellOrBuy(
+          _open('market.add', {if (titled != null) 'title': titled}, titled),
+          _open('aralash.home', {'query': c.word}, null, titled),
+          c,
+        );
       case RobotGroup.realty:
         if (i == RobotIntent.need) return _open('realty.home');
-        if (i != null || e.rent) return _open('realty.add');
+        if (i == RobotIntent.sell || i == RobotIntent.rentOut || (i == null && e.rent)) return _open('realty.add');
         return RobotAsk('robot_q_uy', [
           RobotChoice('robot_opt_sell', _open('realty.add'), RobotIntent.sell),
           RobotChoice('robot_opt_rent_out', _open('realty.add'), RobotIntent.rentOut),
           if (!c.announce) RobotChoice('robot_opt_search', _open('realty.home'), RobotIntent.need),
         ], c.raw);
       case RobotGroup.services:
-        final search = _open('services.search', {'query': c.word}, null, c.title);
+        final search = _open('services.search', {'query': c.word}, null, titled);
+        final ad = _open('jobs.add', {'kind': 'service', if (titled != null) 'title': titled}, titled);
         if (i == RobotIntent.need) return search;
+        if (i == RobotIntent.offer || c.announce) return ad;
         if (i == RobotIntent.hire) return _open('vacancy.add');
-        if (i != null || c.announce) return _open('jobs.add', {'kind': 'service'});
-        return RobotAsk('robot_q_service_kind', [
-          RobotChoice('robot_opt_need_service', search, RobotIntent.need),
-          RobotChoice('robot_opt_offer_service', _open('jobs.add', {'kind': 'service'}), RobotIntent.offer),
-        ], c.raw);
+        // Ниятсиз касб — «{Сантехник} керакми ёки ўз хизматингизни эълон қилмоқчимисиз?».
+        return RobotAsk('robot_q_need_offer', [
+          RobotChoice('robot_opt_need_word', search, RobotIntent.need, {'word': c.title}),
+          RobotChoice('robot_opt_offer_ad', ad, RobotIntent.offer),
+        ], c.raw, params: {'word': c.title});
       case RobotGroup.ads:
         if (i == RobotIntent.need) return _open('jobs.home', {'kind': 'ad'});
         return _open('jobs.add', {'kind': 'ad'});
       case RobotGroup.vacancies:
+        if (i == RobotIntent.hire || i == RobotIntent.need) return _open('vacancy.add');
         if (i == RobotIntent.offer) return _open('vacancies.home');
-        if (i != null || c.announce) return _open('vacancy.add');
         return RobotAsk('robot_q_vacancy_kind', [
           RobotChoice('robot_opt_hire', _open('vacancy.add'), RobotIntent.hire),
           RobotChoice('robot_opt_find_job', _open('vacancies.home'), RobotIntent.offer),
@@ -464,7 +650,7 @@ class RobotResolver {
       case RobotGroup.tutors:
         if (i == RobotIntent.need) return _open('tutors.home');
         if (i == RobotIntent.hire) return _open('vacancy.add');
-        if (i != null || c.announce) return _open('tutors.join');
+        if (i == RobotIntent.offer || c.announce) return _open('tutors.join');
         return RobotAsk('robot_q_tutor_kind', [
           RobotChoice('robot_opt_teach', _open('tutors.join'), RobotIntent.offer),
           RobotChoice('robot_opt_need_tutor', _open('tutors.home'), RobotIntent.need),
@@ -500,7 +686,7 @@ class _Ctx {
   /// Фойдаланувчи матни (бутун).
   final String raw;
 
-  /// Топилган ибора — фойдаланувчи ёзганидек, бош ҳарфи катта (шакл номи).
+  /// Топилган ибора — фойдаланувчи ёзганидек (ёки луғатдаги шакли), бош ҳарфи катта (шакл номи).
   final String title;
 
   /// Луғатдаги асосий (ўзбек кирилл) шакли — қидирув сўзи.

@@ -8558,7 +8558,6 @@
   "robot_q_osh": "Ош буюртма қиласизми ёки ошпаз керакми?",
   "robot_q_baliq": "Балиқ гўштими ёки тирик (малёк)ми?",
   "robot_q_pay": "Қайси тўлов иловаси?",
-  "robot_q_service_kind": "Хизмат керакми ёки ўзингиз шу хизматни кўрсатасизми?",
   "robot_q_vacancy_kind": "Ходим керакми ёки иш қидиряпсизми?",
   "robot_q_tutor_kind": "Дарс берасизми ёки репетитор керакми?",
   "robot_opt_alive": "Тирик",
@@ -8603,8 +8602,6 @@
   "robot_opt_rent_take": "Ижарага оламан",
   "robot_opt_need_cook": "Ошпаз керак",
   "robot_opt_fish_alive": "Тирик (малёк)",
-  "robot_opt_need_service": "Хизмат керак",
-  "robot_opt_offer_service": "Ўзим шу хизматни кўрсатаман",
   "robot_opt_find_job": "Иш қидиряпман",
   "robot_admin_title": "Робот: топилмаган сўзлар",
   "robot_admin_empty": "Ҳозирча сўз йўқ",
@@ -8613,5 +8610,12 @@
   "robot_admin_dismiss": "Кўриб чиқилди",
   "robot_admin_dismiss_failed": "Белгилаб бўлмади.",
   "robot_admin_load_failed": "Юклаб бўлмади ({code})",
-  "robot_admin_reload": "Янгилаш"
+  "robot_admin_reload": "Янгилаш",
+  "robot_q_sell_buy": "{word} сотмоқчимисиз ёки сотиб олмоқчимисиз?",
+  "robot_q_need_offer": "{word} керакми ёки ўз хизматингизни эълон қилмоқчимисиз?",
+  "robot_opt_need_word": "{word} керак",
+  "robot_opt_offer_ad": "Хизматимни эълон қиламан",
+  "robot_q_did_you_mean": "Қайси бирини назарда тутдингиз?",
+  "robot_q_intent": "Нима қилмоқчисиз?",
+  "robot_toast_search": "{place}: «{query}» бўйича очдим"
 }

@@ -8558,7 +8558,6 @@
   "robot_q_osh": "Заказать плов или нужен повар?",
   "robot_q_baliq": "Рыба на мясо или живая (малёк)?",
   "robot_q_pay": "Какое платёжное приложение?",
-  "robot_q_service_kind": "Нужна услуга или вы сами её оказываете?",
   "robot_q_vacancy_kind": "Нужен сотрудник или ищете работу?",
   "robot_q_tutor_kind": "Даёте уроки или нужен репетитор?",
   "robot_opt_alive": "Живая",
@@ -8603,8 +8602,6 @@
   "robot_opt_rent_take": "Сниму",
   "robot_opt_need_cook": "Нужен повар",
   "robot_opt_fish_alive": "Живая (малёк)",
-  "robot_opt_need_service": "Нужна услуга",
-  "robot_opt_offer_service": "Сам оказываю эту услугу",
   "robot_opt_find_job": "Ищу работу",
   "robot_admin_title": "Робот: ненайденные слова",
   "robot_admin_empty": "Пока слов нет",
@@ -8613,5 +8610,12 @@
   "robot_admin_dismiss": "Просмотрено",
   "robot_admin_dismiss_failed": "Не удалось отметить.",
   "robot_admin_load_failed": "Не удалось загрузить ({code})",
-  "robot_admin_reload": "Обновить"
+  "robot_admin_reload": "Обновить",
+  "robot_q_sell_buy": "{word}: продаёте или покупаете?",
+  "robot_q_need_offer": "{word}: нужен мастер или хотите предложить свою услугу?",
+  "robot_opt_need_word": "Нужен: {word}",
+  "robot_opt_offer_ad": "Объявлю свою услугу",
+  "robot_q_did_you_mean": "Что вы имели в виду?",
+  "robot_q_intent": "Что хотите сделать?",
+  "robot_toast_search": "{place}: открыл по запросу «{query}»"
 }

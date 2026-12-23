@@ -75,8 +75,25 @@ Map<String, RobotMode> robotModeLabels(BuildContext context) => {
 String robotToastText(BuildContext context, RobotOpen o) {
   final place = context.tr(o.placeKey);
   if (o.title != null) return context.trMsg('robot_toast_title', params: {'place': place});
-  if (o.query != null) return context.trMsg('robot_toast_services', params: {'query': o.query!});
+  final q = o.query;
+  if (q != null && q.isNotEmpty) {
+    return o.target.id == 'services.search'
+        ? context.trMsg('robot_toast_services', params: {'query': q})
+        : context.trMsg('robot_toast_search', params: {'place': place, 'query': q});
+  }
   return context.trMsg('robot_toast_open', params: {'place': place});
+}
+
+/// Танловдан кейинги суҳбат контексти (эга 2026-12-23: жавоб кейинги гапда эсда қолади).
+RobotMode? robotModeAfterChoice(RobotChoice c) {
+  final id = c.open?.target.id;
+  if (id == 'services.search' || id == 'jobs.home' || id == 'demand.composer') return RobotMode.service;
+  return switch (c.intent) {
+    RobotIntent.sell => RobotMode.sell,
+    RobotIntent.need => RobotMode.buy,
+    RobotIntent.offer || RobotIntent.hire || RobotIntent.rentOut => RobotMode.announce,
+    null => null,
+  };
 }
 
 /// Пастда 2 сониялик хабар (намуна: тўқ, роботча белгиси билан). Илова даражасидаги [ScaffoldMessenger] — очилган
@@ -233,13 +250,18 @@ class _Msg {
   const _Msg.me(this.text)
       : me = true,
         ready = true,
+        params = const {},
         chips = const [],
         choices = const [],
         places = const [];
-  const _Msg.robot(this.text, {this.ready = false, this.chips = const [], this.choices = const [], this.places = const []})
+  const _Msg.robot(this.text,
+      {this.ready = false, this.params = const {}, this.chips = const [], this.choices = const [], this.places = const []})
       : me = false;
 
   final bool me;
+
+  /// Савол матнидаги `{word}`.
+  final Map<String, String> params;
 
   /// Робот матни — тил калити; [ready] — тайёр матн (очилгандан кейинги хабар).
   final String text;
@@ -344,7 +366,7 @@ class _AvaHelperScreenState extends State<AvaHelperScreen> {
         unawaited(_openTarget(res));
       case RobotAsk():
         _pending = res;
-        _add(_Msg.robot(res.questionKey, choices: res.choices));
+        _add(_Msg.robot(res.questionKey, params: res.params, choices: res.choices));
       case RobotPrompt():
         _pending = null;
         setState(() => _mode = res.mode);
@@ -371,14 +393,26 @@ class _AvaHelperScreenState extends State<AvaHelperScreen> {
     }
   }
 
+  String _choiceLabel(RobotChoice c) =>
+      c.label ?? (c.labelParams.isEmpty ? context.tr(c.labelKey) : context.trMsg(c.labelKey, params: c.labelParams));
+
   void _choose(RobotChoice c) {
+    final retext = c.retext;
+    if (retext != null) {
+      // «Шуни назарда тутдингизми?» — тузатилган матн ёзилгандек.
+      _pending = null;
+      _submit(retext);
+      return;
+    }
     _pending = null;
-    _add(_Msg.me(context.tr(c.labelKey)));
-    unawaited(_openTarget(c.open));
+    final m = robotModeAfterChoice(c);
+    if (m != null) setState(() => _mode = m);
+    _add(_Msg.me(_choiceLabel(c)));
+    unawaited(_openTarget(c.open!));
   }
 
   Widget _bubble(_Msg m) {
-    final text = m.ready ? m.text : context.tr(m.text);
+    final text = m.ready ? m.text : (m.params.isEmpty ? context.tr(m.text) : context.trMsg(m.text, params: m.params));
     final bubble = Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
@@ -454,7 +488,7 @@ class _AvaHelperScreenState extends State<AvaHelperScreen> {
                 Icon(_choiceIcon(c), color: _kAccent, size: 22),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text(context.tr(c.labelKey),
+                  child: Text(_choiceLabel(c),
                       style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _kInk)),
                 ),
               ]),

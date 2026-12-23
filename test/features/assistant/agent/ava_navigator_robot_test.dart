@@ -41,6 +41,8 @@ class _Fakes {
   final gates = <String>[];
   final tiles = <String>[];
   final pays = <String>[];
+  final searches = <String>[];
+  final golds = <String>[];
   final blocked = <String>[];
   final messages = <String>[];
   int phonePrompts = 0;
@@ -64,6 +66,11 @@ class _Fakes {
           pays.add(id);
           return pay;
         },
+        openMarketSearch: (ctx, marketId, {push, initialCategory = '', initialQuery = ''}) async {
+          searches.add('$marketId|$initialCategory|$initialQuery');
+          if (gate) await push?.call(const Placeholder());
+        },
+        openGoldView: (ctx, category) async => golds.add(category ?? ''),
       );
 }
 
@@ -160,13 +167,34 @@ void main() {
     });
   }
 
+  testWidgets('market.search — бозор бўлим ва сўз билан; дарвоза ёпиқ — очилмайди', (tester) async {
+    final h = await _host(tester);
+    final f = _Fakes();
+    const t = AvaTarget('market.search', {'marketId': 'livestock', 'category': 'cattle', 'query': 'сигир'});
+    expect(await AvaNavigator(deps: f.deps()).open(h.ctx, t), isTrue);
+    expect(f.searches, ['livestock|cattle|сигир']);
+    expect(h.rec.pushed, hasLength(1));
+    expect(AvaNavigator(deps: f.deps()).canHandle(const AvaTarget('market.search')), isFalse, reason: 'marketId мажбурий');
+    final closed = _Fakes(gate: false);
+    expect(await AvaNavigator(deps: closed.deps()).open(h.ctx, t), isFalse);
+  });
+
+  testWidgets('gold.view — бўлим витринаси; бўлимсиз — тилла бозори', (tester) async {
+    final h = await _host(tester);
+    final f = _Fakes();
+    expect(await AvaNavigator(deps: f.deps()).open(h.ctx, const AvaTarget('gold.view', {'category': 'rings'})), isTrue);
+    expect(await AvaNavigator(deps: _Fakes().deps()).open(h.ctx, const AvaTarget('gold.view')), isTrue);
+    expect(f.golds, ['rings']);
+  });
+
   testWidgets('jobs.add — хизмат / эълон варағи дарров; services.search — хизматлар шу сўз бўйича', (tester) async {
     final h = await _host(tester);
     final nav = AvaNavigator(deps: _Fakes().deps());
-    expect(await nav.open(h.ctx, const AvaTarget('jobs.add', {'kind': 'service'})), isTrue);
+    expect(await nav.open(h.ctx, const AvaTarget('jobs.add', {'kind': 'service', 'title': 'Сантехник'})), isTrue);
     var page = _page(h.rec.pushed.last, h.ctx) as JobsScreen;
     expect(page.kind, AdKind.service);
     expect(page.openAddSheet, isTrue);
+    expect(page.initialTitle, 'Сантехник', reason: 'хизмат эълони сарлавҳаси олдиндан');
     expect(AvaNavigator(deps: _Fakes().deps()).canHandle(const AvaTarget('jobs.add')), isFalse, reason: 'kind мажбурий');
     expect(await AvaNavigator(deps: _Fakes().deps()).open(h.ctx, const AvaTarget('services.search', {'query': 'сантехник'})),
         isTrue);

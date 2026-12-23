@@ -149,8 +149,37 @@ void main() {
       expect(find.byKey(const ValueKey('ava_helper_toast')), findsNothing, reason: '2 сониядан кейин йўқолади');
     });
 
-    testWidgets('«сигир» → Мол бозори шакли ДАРРОВ, ном ёзилган; хабар «номни ёзиб қўйдим»', (tester) async {
-      final o = await _screen(tester, text: 'сигир');
+    testWidgets('«Сигир» → битта савол; [Сотиб оламан] → бозор «сигир» бўйича; кейинги «нон» — контекст эсда',
+        (tester) async {
+      final o = await _screen(tester, text: 'Сигир');
+      expect(o.targets, isEmpty, reason: 'тахмин йўқ — аввал савол');
+      expect(find.text('Сигир сотмоқчимисиз ёки сотиб олмоқчимисиз?'), findsOneWidget);
+      expect(find.text('Сотаман'), findsOneWidget);
+      await tester.tap(find.text('Сотиб оламан'));
+      await tester.pump();
+      expect(o.targets.single.id, 'market.search');
+      expect(o.targets.single.param('query'), 'сигир');
+      expect(find.text('Мол бозори: «Сигир» бўйича очдим'), findsWidgets);
+      expect(find.text('Сотиб олиш'), findsOneWidget, reason: 'контекст «Сотиб олмоқчиман» эсда');
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('robot_screen_input')), 'нон');
+      // Хабар (toast) майдон устида турибди — клавиатуранинг «юбориш» тугмаси.
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pump();
+      expect(o.targets.last.id, 'bread.home', reason: 'олдинги жавоб контексти: савол берилмайди');
+    });
+
+    testWidgets('«Сантехник» → савол; [Сантехник керак] → хизматлар рўйхати', (tester) async {
+      final o = await _screen(tester, text: 'Сантехник');
+      expect(find.text('Сантехник керакми ёки ўз хизматингизни эълон қилмоқчимисиз?'), findsOneWidget);
+      expect(find.text('Хизматимни эълон қиламан'), findsOneWidget);
+      await tester.tap(find.text('Сантехник керак'));
+      await tester.pump();
+      expect(o.targets.single.id, 'services.search');
+    });
+
+    testWidgets('«сигир сотаман» → Мол бозори шакли ДАРРОВ, ном ёзилган; хабар «номни ёзиб қўйдим»', (tester) async {
+      final o = await _screen(tester, text: 'сигир сотаман');
       final t = o.targets.single;
       expect(t.id, 'market.add');
       expect(t.param('marketId'), 'livestock');

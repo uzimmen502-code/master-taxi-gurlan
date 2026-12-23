@@ -115,7 +115,14 @@ class RobotEntry {
 
 /// Луғатдаги битта ибора шакли (токенлар — [robotTokens]).
 class RobotPhrase {
-  const RobotPhrase({required this.tokens, required this.strong, required this.primary, this.entry, this.intent});
+  const RobotPhrase({
+    required this.tokens,
+    required this.strong,
+    required this.primary,
+    this.form = '',
+    this.entry,
+    this.intent,
+  });
 
   final List<String> tokens;
 
@@ -124,6 +131,9 @@ class RobotPhrase {
 
   /// Ўзбек кирилл асосий шакли (қидирув сўзи учун).
   final String primary;
+
+  /// Шу ибора шаклининг ўзи (масалан рус «корова») — қўшимча ёки хато ёзилганда шакл номи учун.
+  final String form;
   final RobotEntry? entry;
   final RobotIntent? intent;
 }
@@ -157,15 +167,26 @@ class RobotDictionary {
   RobotDictionary._(this.phrases, this.version) {
     for (final p in phrases) {
       _byFirst.putIfAbsent(p.tokens.first, () => []).add(p);
+      final words = [for (final m in _wordRe.allMatches(p.form)) m.group(0)!];
+      for (final (i, t) in p.tokens.indexed) {
+        // Луғатдаги сўз (хато ёзувни тузатиш ва «Шуни назарда тутдингизми?» тугмаси учун).
+        _vocab.putIfAbsent(t, () => p.tokens.length == words.length ? words[i].toLowerCase() : t);
+      }
     }
   }
+
+  static final _wordRe = RegExp("[\\p{L}\\p{N}'`ʻʼ‘’´]+", unicode: true);
 
   final List<RobotPhrase> phrases;
   final int version;
   final _byFirst = <String, List<RobotPhrase>>{};
+  final _vocab = <String, String>{};
 
   /// Биринчи токени [token] бўлган иборалар.
   List<RobotPhrase> startingWith(String token) => _byFirst[token] ?? const [];
+
+  /// Луғатдаги барча токенлар → ёзилиши (кирилл ёки луғатдаги шакл).
+  Map<String, String> get vocabulary => _vocab;
 
   /// Луғатдаги барча сўз шакллари сони (тест: ҳеч бир тасдиқланган сўз йўқолмасин).
   int get size => phrases.length;
@@ -181,7 +202,14 @@ class RobotDictionary {
         for (final alt in _alternatives(form)) {
           final tokens = robotTokens(alt);
           if (tokens.isEmpty) continue;
-          out.add(RobotPhrase(tokens: tokens, strong: strong, primary: primary, entry: entry, intent: intent));
+          out.add(RobotPhrase(
+            tokens: tokens,
+            strong: strong,
+            primary: primary,
+            form: alt.trim(),
+            entry: entry,
+            intent: intent,
+          ));
         }
       }
 

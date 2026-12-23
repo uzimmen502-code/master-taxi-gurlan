@@ -8558,7 +8558,6 @@
   "robot_q_osh": "Oş buyurtma qilasizmi yoki oşpaz kerakmi?",
   "robot_q_baliq": "Baliq göştimi yoki tirik (malyok)mi?",
   "robot_q_pay": "Qaysi tölov ilovasi?",
-  "robot_q_service_kind": "Xizmat kerakmi yoki özingiz şu xizmatni körsatasizmi?",
   "robot_q_vacancy_kind": "Xodim kerakmi yoki iş qidiryapsizmi?",
   "robot_q_tutor_kind": "Dars berasizmi yoki repetitor kerakmi?",
   "robot_opt_alive": "Tirik",
@@ -8603,8 +8602,6 @@
   "robot_opt_rent_take": "Ijaraga olaman",
   "robot_opt_need_cook": "Oşpaz kerak",
   "robot_opt_fish_alive": "Tirik (malyok)",
-  "robot_opt_need_service": "Xizmat kerak",
-  "robot_opt_offer_service": "Özim şu xizmatni körsataman",
   "robot_opt_find_job": "Iş qidiryapman",
   "robot_admin_title": "Robot: topilmagan sözlar",
   "robot_admin_empty": "Hozirça söz yöq",
@@ -8613,5 +8610,12 @@
   "robot_admin_dismiss": "Körib çiqildi",
   "robot_admin_dismiss_failed": "Belgilab bölmadi.",
   "robot_admin_load_failed": "Yuklab bölmadi ({code})",
-  "robot_admin_reload": "Yangilaş"
+  "robot_admin_reload": "Yangilaş",
+  "robot_q_sell_buy": "{word} sotmoqçimisiz yoki sotib olmoqçimisiz?",
+  "robot_q_need_offer": "{word} kerakmi yoki öz xizmatingizni e'lon qilmoqçimisiz?",
+  "robot_opt_need_word": "{word} kerak",
+  "robot_opt_offer_ad": "Xizmatimni e'lon qilaman",
+  "robot_q_did_you_mean": "Qaysi birini nazarda tutdingiz?",
+  "robot_q_intent": "Nima qilmoqçisiz?",
+  "robot_toast_search": "{place}: «{query}» böyiça oçdim"
 }

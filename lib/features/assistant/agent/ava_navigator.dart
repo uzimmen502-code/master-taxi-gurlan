@@ -33,7 +33,9 @@ import '../../demand_offer/presentation/demand_composer/demand_composer_screen.d
 import '../../demand_offer/ui_adapters/demand_ui_adapter.dart' show IntentResult;
 import '../../ev_charging/screens/ev_charging_map_screen.dart';
 import '../../factories/screens/factories_screen.dart';
-import '../../gold_market/domain/gold_market.dart' show kGoldMarketId, kGoldModuleId;
+import '../../gold_market/domain/gold_market.dart' show kGoldCategoryIds, kGoldMarketId, kGoldModuleId;
+import '../../gold_market/gold_nav.dart' show openGoldShowcase;
+import '../../gold_market/open_gold_market.dart' show openGoldMarket;
 import '../../home/home_intent_router.dart' show demandPointFromAddress;
 import '../../home/home_module_gate.dart';
 import '../../home/home_screen.dart'
@@ -197,8 +199,12 @@ const Map<String, AvaNavSpec> kRobotNavSpecs = {
   // Модул дарвозаси [AvaNavDeps.marketGate] ичида (таксономиядаги `moduleId`; бозорсиз — «Аралаш»).
   'market.add': AvaNavSpec(optional: {'marketId': _id, 'category': _text, 'title': _text}, needsPhone: true),
   'gold.add': AvaNavSpec(module: kGoldModuleId, optional: {'category': _text}, needsPhone: true),
+  // «Сотиб оламан» (эга 2026-12-23): бозор шу маҳсулот бўйича (мавжуд қидирув ва бўлим). Дарвоза — [markets.openMarket].
+  'market.search': AvaNavSpec(required: {'marketId': _id}, optional: {'category': _text, 'query': _query}),
+  // Тилла: бўлим бўлса — шу бўлим витринаси, бўлмаса — тилла бозори.
+  'gold.view': AvaNavSpec(module: kGoldModuleId, optional: {'category': _text}),
   'realty.add': AvaNavSpec(module: 'realty', needsPhone: true),
-  'jobs.add': AvaNavSpec(module: 'jobs', required: {'kind': AvaParamKind.kind}, needsPhone: true),
+  'jobs.add': AvaNavSpec(module: 'jobs', required: {'kind': AvaParamKind.kind}, optional: {'title': _text}, needsPhone: true),
   'vacancy.add': AvaNavSpec(module: 'jobs', needsPhone: true),
   'yuk_local.driver_add': AvaNavSpec(module: 'yuk_local', needsPhone: true),
   'tutors.join': AvaNavSpec(module: 'tutors', needsPhone: true),
@@ -272,6 +278,15 @@ typedef AvaOpenNewProduct = Future<void> Function(
   String? title,
 });
 
+/// Бозор — бўлим ва қидирув сўзи билан ([markets.openMarket]).
+typedef AvaOpenMarketSearch = Future<void> Function(
+  BuildContext context,
+  String marketId, {
+  Future<void> Function(Widget screen)? push,
+  String initialCategory,
+  String initialQuery,
+});
+
 /// Навигатор боғлиқликлари — сукут: ҳақиқий репозиторийлар ва мавжуд ёрдамчилар; тестда фейклар.
 class AvaNavDeps {
   const AvaNavDeps({
@@ -296,7 +311,15 @@ class AvaNavDeps {
     this.marketGate = _marketGate,
     this.openHomeTile = _openHomeTile,
     this.openPayment = _openPayment,
+    this.openMarketSearch = markets.openMarket,
+    this.openGoldView = _openGoldView,
   });
+
+  /// «Сотиб оламан»: бозор шу маҳсулот бўйича.
+  final AvaOpenMarketSearch openMarketSearch;
+
+  /// Тилла: бўлим витринаси ([openGoldShowcase]) ёки тилла бозори ([openGoldMarket]).
+  final Future<void> Function(BuildContext context, String? category) openGoldView;
 
   /// «AVA ёрдамчиси» (эга 2026-12-23): бозор эълон шакли.
   final AvaOpenNewProduct openNewProduct;
@@ -358,6 +381,11 @@ Future<bool> _openHomeTile(BuildContext context, String tileId) async {
   unawaited(run(context, AvaDigestAction('tile', tileId)));
   return true;
 }
+
+Future<void> _openGoldView(BuildContext context, String? category) =>
+    category != null && kGoldCategoryIds.contains(category)
+        ? openGoldShowcase(context, category: category)
+        : openGoldMarket(context);
 
 Future<bool> _openPayment(String targetId) async {
   final app = _kPayApps[targetId];
@@ -628,12 +656,31 @@ class AvaNavigator implements AvaNavigatorApi {
         ));
       case 'gold.add':
         return _started(_deps.openNewProduct(ui, market: kGoldMarketId, category: p('category')));
+      case 'market.search':
+        var opened = false;
+        await _deps.openMarketSearch(
+          ui,
+          p('marketId')!,
+          initialCategory: p('category') ?? '',
+          initialQuery: p('query') ?? '',
+          push: (screen) async {
+            opened = true;
+            _push(nav, (_) => screen);
+          },
+        );
+        return opened ? 'OK' : 'AVA_NAV_GATE_CLOSED';
+      case 'gold.view':
+        return _started(_deps.openGoldView(ui, p('category')));
       case 'realty.add':
         return _push(nav, (_) => const AddRealtyListingScreen());
       case 'jobs.add':
         return _push(
           nav,
-          (_) => JobsScreen(kind: p('kind') == 'service' ? AdKind.service : AdKind.ad, openAddSheet: true),
+          (_) => JobsScreen(
+            kind: p('kind') == 'service' ? AdKind.service : AdKind.ad,
+            openAddSheet: true,
+            initialTitle: p('title') ?? '',
+          ),
         );
       case 'vacancy.add':
         return _push(nav, (_) => const VacancyFormScreen());

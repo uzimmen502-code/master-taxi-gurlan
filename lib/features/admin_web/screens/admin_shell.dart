@@ -80,6 +80,7 @@ import 'car_insurance_admin_screen.dart';
 import 'tutors_admin_screen.dart';
 import 'ava_bonus_admin_screen.dart';
 import 'ava_ai_admin_screen.dart';
+import 'robot_unknown_words_admin_screen.dart';
 import 'service_config_admin_screen.dart';
 import 'splash_taglines_screen.dart';
 import 'users_devices_screen.dart';
@@ -599,6 +600,15 @@ class _AdminShellState extends State<AdminShell> {
       description: 'Модел, агент босқичи, синовчилар, кунлик бюджет ва лимитлар',
       access: _SectionAccess.users,
     ),
+    // «AVA ёрдамчиси» (эга 2026-12-23): луғатда топилмаган сўзлар (фақат сўз). Сервер `adminListRobotUnknownWords` /
+    // `adminDismissRobotUnknownWord` — фақат админ.
+    _AdminSection(
+      group: 'Фойдаланувчилар ва созламалар',
+      label: 'Робот: топилмаган сўзлар',
+      icon: Icons.manage_search,
+      description: 'Ёрдамчи тушунмаган сўзлар — неча марта ва охирги марта',
+      access: _SectionAccess.users,
+    ),
 
     // ── Молия ───────────────────────────────────────────────────────
     _AdminSection(
@@ -876,6 +886,9 @@ class _AdminShellState extends State<AdminShell> {
     }
     if (section.label == 'AVA AI') {
       return const AvaAiAdminSection();
+    }
+    if (section.label == 'Робот: топилмаган сўзлар') {
+      return const RobotUnknownWordsAdminSection();
     }
     if (section.label == 'Маҳсулoтлaр') {
       return const ProductsManagerScreen();

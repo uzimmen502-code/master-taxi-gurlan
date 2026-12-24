@@ -167,7 +167,7 @@ class FamilyChip extends StatelessWidget {
       );
 }
 
-/// Асосий тугма (бренд фони, тўқ матн — [AvaLight.brandInk]).
+/// Асосий тугма ([AvaLight.button] фони, тўқ матн — [AvaLight.brandInk]).
 class FamilyPrimaryButton extends StatelessWidget {
   const FamilyPrimaryButton({super.key, required this.label, required this.onPressed, this.icon, this.busy = false});
 
@@ -182,7 +182,8 @@ class FamilyPrimaryButton extends StatelessWidget {
         width: double.infinity,
         child: FilledButton(
           style: FilledButton.styleFrom(
-            backgroundColor: AvaLight.brand,
+            // Илова қоидаси (app_colors_usage_test): тугма фони — [AvaLight.button], тўқ сариқ (brand) эмас.
+            backgroundColor: AvaLight.button,
             foregroundColor: AvaLight.brandInk,
             disabledBackgroundColor: AvaLight.line,
             disabledForegroundColor: AvaLight.ink2,

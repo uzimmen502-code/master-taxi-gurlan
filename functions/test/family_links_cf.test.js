@@ -120,11 +120,15 @@ async function main() {
     assert.strictEqual(bonus.length, 2);
     assert.ok(bonus.find((m) => m.userId === A).body.includes('10 000 сўм AVA бонуси') && bonus.find((m) => m.userId === A).body.includes('30 кун'));
     assert.ok(sent.some((m) => m.source === 'family_link' && m.userId === A));
-    // Махфийлик: B рўйхатида A — фақат исм ва туғилган кун (телефон/манзил йўқ).
-    const pb = await get(`relatives/${B}/people/link_${A}_${B}`);
+    // Махфийлик: B рўйхатида A — фақат исм ва туғилган кун (телефон/манзил йўқ). Ёзув id'си тасодифий (олдиндан билиб
+    // бўладиган `link_<тел>_<тел>` эмас — шарҳ 2026-12-24), `linkPairKey` бўйича топилади.
+    const pbDocs = (await db.collection(`relatives/${B}/people`).where('linkPairKey', '==', `${A}_${B}`).get()).docs;
+    assert.strictEqual(pbDocs.length, 1);
+    assert.ok(!pbDocs[0].id.startsWith('link_'), pbDocs[0].id);
+    const pb = pbDocs[0].data();
     assert.deepStrictEqual([pb.fullName, pb.phone, pb.address], ['Ali Valiyev', '', '']);
     assert.strictEqual(new Date(pb.birthDate.toMillis() + 5 * 3600000).toISOString().slice(0, 10), '1990-07-10');
-    assert.strictEqual((await self(B)).spouseId, `link_${A}_${B}`);
+    assert.strictEqual((await self(B)).spouseId, pbDocs[0].id);
     assert.strictEqual((await call('respondSpouseInvite', { inviteId: `${A}_${B}`, accept: true }, B)).result, 'duplicate');
     assert.strictEqual((await get(`users/${B9}`)).incentiveBalance, 10000, 'қайта бонус йўқ');
   });
@@ -150,6 +154,10 @@ async function main() {
     sent.length = 0;
     const acc = await call('respondSpouseInvite', { inviteId: inv.inviteId, accept: true }, B);
     assert.deepStrictEqual([acc.result, acc.bonus], ['accepted', 'duplicate']);
+    // Қайта боғланишда B рўйхатида такрор ёзув пайдо бўлмайди (аввалгиси linkPairKey бўйича қайта ишлатилади).
+    const again = (await db.collection(`relatives/${B}/people`).where('linkPairKey', '==', `${A}_${B}`).get()).docs;
+    assert.strictEqual(again.length, 1);
+    assert.strictEqual((await self(B)).spouseId, again[0].id);
     assert.strictEqual(sent.filter((m) => m.source === 'family_bonus').length, 0);
     assert.strictEqual((await get('incentive_programs/spouse_link')).counters.grantedCount, 2);
   });

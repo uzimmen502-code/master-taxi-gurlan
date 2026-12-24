@@ -441,6 +441,18 @@ function attachFamilyLinks(exportsObj, deps) {
     });
     return ref.id;
   }
+  /**
+   * Қабул қилувчи рўйхатидаги боғланган шахс: аввалги ёзуви (`linkPairKey` бўйича — getMyFamilyLinks/unlink каби)
+   * ёки ТАСОДИФИЙ id билан янгиси. Аввал id `link_<тел>_<тел>` эди — олдиндан билиш мумкин: бегона одам ўз рўйхатида
+   * шу id'ни олдиндан яратиб, шажара тугунини эгаллаб оларди ва бу ёзув шажарага ўтмасди (шарҳ 2026-12-24; триггер
+   * энди бегона тугунга ёзмайди). Эски `link_…` ёзувлар `linkPairKey` орқали топилади ва ишлатилаверади.
+   */
+  async function ensureLinkedPerson(ownerKey, pairKey, fields) {
+    const s = await db.collection('relatives').doc(ownerKey).collection('people')
+      .where('linkPairKey', '==', pairKey).limit(1).get();
+    if (!s.empty) return s.docs[0].id;
+    return ensurePerson(ownerKey, '', { ...fields, linkPairKey: pairKey });
+  }
   /** «Мен» ёзувининг spouseId'си (саватча сарлавҳаси, эслатмалар). [only] — фақат шу қиймат бўлса тозалаш. */
   async function setSelfSpouse(ownerKey, spouseId, { only } = {}) {
     const snap = await db.collection('relatives').doc(ownerKey).collection('people').where('isSelf', '==', true).limit(1).get();
@@ -561,8 +573,8 @@ function attachFamilyLinks(exportsObj, deps) {
       try {
         await ensurePerson(x.fromKey, x.personId, { name: x.name, birthKey: x.birthDate, linkPairKey: x.pairKey });
         const theirBirth = from ? userBirthKey(from.data.birthDate) : null;
-        const myPid = await ensurePerson(me, `link_${x.pairKey}`, {
-          name: displayName(from) || x.fromKey.slice(-4), birthKey: theirBirth, linkPairKey: x.pairKey,
+        const myPid = await ensureLinkedPerson(me, x.pairKey, {
+          name: displayName(from) || x.fromKey.slice(-4), birthKey: theirBirth,
           relationLabel: RELATION_NAMES[x.reverse][LANG_IDX[langOf(meDoc)]],
         });
         if (x.kind === 'spouse') {

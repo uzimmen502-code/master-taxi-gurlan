@@ -17,6 +17,7 @@
  *   node functions/tools/migrate_family_links_to_tree.js --project <id> --verify [--run <runId>]
  *   node functions/tools/migrate_family_links_to_tree.js --project <id> --rollback-run <runId> [--apply]
  *   node functions/tools/migrate_family_links_to_tree.js --project <id> --restore <backup.ndjson> [--apply]
+ *     (--restore — фақат --rollback-run'дан КЕЙИН: claim ҳали accepted/claiming бўлса рад этилади — before-image тўлиқ эмас)
  *   Эмулятор: FIRESTORE_EMULATOR_HOST=127.0.0.1:<p> … --project demo-xxx. Production — раҳбарнинг ADC'си
  *   (service-account файли ИШЛАТИЛМАЙДИ).
  */
@@ -159,7 +160,11 @@ async function runVerify(deps, args, log = () => {}) {
   let q = db.collection('family_links').where('treePlacement.status', '==', 'placed');
   if (args.run) q = q.where('treePlacement.runId', '==', args.run);
   const s = await q.get();
-  const out = { checked: 0, bad: 0, rows: [] };
+  const out = { checked: 0, bad: 0, rows: [], stuckClaims: 0 };
+  // Аудит F2: осилиб қолган claim'лар (`claiming`, TREE_CLAIM_STALE_MS'дан эски) — рўйхат (janitor давом эттиради).
+  const stuck = await core.stuckClaims();
+  out.stuckClaims = stuck.length;
+  for (const d of stuck) log({ stuckClaim: d.id.slice(0, 6), channel: (d.data() || {}).channel || '', step: ((d.data() || {}).claim || {}).step || 0 });
   for (const d of s.docs) {
     const v = await core.verifyPair(d.id);
     out.checked += 1;
@@ -174,7 +179,9 @@ async function runRollback(deps, args, log = () => {}) {
   const s = await db.collection('family_links').where('treePlacement.runId', '==', args.rollbackRun).get();
   const out = { pairs: s.size, rolledBack: 0, conflicts: 0, rows: [] };
   for (const d of s.docs) {
-    if (((d.data() || {}).treePlacement || {}).status !== 'placed') continue;
+    // Аудит F6: узилган (`in_progress`) ва ярим бажарилган (`conflict` + historyIds) жуфтлар ҳам қайтарилади.
+    const tp = (d.data() || {}).treePlacement || {};
+    if (!(tp.status === 'placed' || ((tp.status === 'in_progress' || tp.status === 'conflict') && (tp.historyIds || []).length))) continue;
     const r = await core.rollbackPair(d.id, { apply: !!args.apply });
     if (r.status === 'rolled_back') out.rolledBack += 1;
     if (r.status === 'conflict') out.conflicts += 1;
@@ -190,7 +197,17 @@ async function runRestore(deps, args, log = () => {}) {
   const lines = fs.readFileSync(args.restore, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
   const first = new Map();
   for (const r of lines) if (!first.has(r.path)) first.set(r.path, r); // биринчи (энг эски) нусха
-  if (!args.apply) return { docs: first.size, applied: 0 };
+  // Аудит F7 (fixer 2026-12-24): before-image фақат ~10 ҳужжат (claim кўчирган бутун оила, ҳаволалар, redirect'лар,
+  // «Мен» ёзуви X'да — йўқ). Claim ҳали `accepted`/`claiming` бўлса хом тиклаш ярим ҳолат беради (икки isSelf, ярим
+  // кўчган оила) — РАД: аввал `--rollback-run <runId> --apply`, кейин `--restore` (фақат қолган қолдиқлар учун).
+  const pairs = [...first.keys()].filter((p) => p.startsWith('family_links/')).map((p) => p.split('/')[1]);
+  const snaps = pairs.length ? await db.getAll(...pairs.map((k) => db.collection('tree_link_invites').doc(`fl_${k}`))) : [];
+  const blocked = snaps.filter((x) => x.exists && ['accepted', 'claiming'].includes((x.data() || {}).status)).length;
+  if (blocked) {
+    log({ restore: 'blocked', reason: 'CLAIM_ACTIVE_ROLLBACK_FIRST', pairs: blocked });
+    return { docs: first.size, applied: 0, blocked };
+  }
+  if (!args.apply) return { docs: first.size, applied: 0, blocked: 0 };
   let applied = 0;
   for (const r of first.values()) {
     const ref = db.doc(r.path);
@@ -199,7 +216,7 @@ async function runRestore(deps, args, log = () => {}) {
     applied += 1;
   }
   log({ restored: applied });
-  return { docs: first.size, applied };
+  return { docs: first.size, applied, blocked: 0 };
 }
 
 async function main() {
@@ -214,7 +231,7 @@ async function main() {
   const log = (o) => console.log(JSON.stringify(o));
   console.log(`${args.apply ? 'APPLY' : 'DRY RUN'} — loyiha ${args.project} | ${emulator ? `emulator ${process.env.FIRESTORE_EMULATOR_HOST}` : 'PRODUCTION (Admin SDK, ADC)'}`);
   if (args.count) { log(await runCount(deps)); return; }
-  if (args.verify) { const v = await runVerify(deps, args, log); log({ checked: v.checked, bad: v.bad }); return; }
+  if (args.verify) { const v = await runVerify(deps, args, log); log({ checked: v.checked, bad: v.bad, stuckClaims: v.stuckClaims }); return; }
   if (args.rollbackRun) { const r = await runRollback(deps, args, log); log({ ...r, rows: undefined }); return; }
   if (args.restore) { log(await runRestore(deps, args, log)); return; }
   const r = await runPlace(deps, args, log);

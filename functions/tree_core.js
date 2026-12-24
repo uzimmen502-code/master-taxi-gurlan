@@ -1047,6 +1047,10 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady, 
       'Bu yozuvni boşqa odam allaqaçon olgan.', 'Эту запись уже занял другой человек.'],
     TREE_CLAIM_IN_PROGRESS: ['aborted', 'Ёзув ҳозир уланмоқда. Бироздан кейин қайта уриниб кўринг.',
       'Yozuv hozir ulanmoqda. Birozdan keyin qayta urinib köring.', 'Запись сейчас привязывается. Повторите позже.'],
+    // Аудит (fixer, 2026-12-24): claim давомида чақирувчининг «Мен»и ўзгарган (бошқа claim уни олган) — T2 ёзмайди.
+    TREE_CLAIM_SELF_CHANGED: ['aborted', 'Ҳисобингиз ҳозир бошқа ёзув билан уланмоқда. Бироздан кейин қайта уриниб кўринг.',
+      'Hisobingiz hozir boşqa yozuv bilan ulanmoqda. Birozdan keyin qayta urinib köring.',
+      'Ваш аккаунт сейчас привязывается к другой записи. Повторите позже.'],
     TREE_ALREADY_IN_FAMILY: ['failed-precondition',
       'Сиз аллақачон шу оила шажарасидасиз. Бу ёзув сиз бўлсангиз — ўзингиз билан бирлаштиринг.',
       'Siz allaqaçon şu oila şajarasidasiz. Bu yozuv siz bölsangiz — özingiz bilan birlaştiring.',
@@ -1196,12 +1200,17 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady, 
           if (q.docs.some((d) => !opIds.has(d.id))) conflicts.add(f);
         }
       }
-      personal.forEach((p, i) => {
+      // Шахсий ёзув (аудит F9, fixer 2026-12-24): CRM майдонлари, кейин ўзгарган даража/томон ва альбом — альбомда расм
+      // бўлса ўчирилмайди (photos подколлекцияси етим қолмасин).
+      for (let i = 0; i < personal.length; i += 1) {
+        const p = personal[i];
         const s = snaps[nodes.length + i];
-        if (!s || !s.exists) return;
+        if (!s || !s.exists) continue;
         const cur = s.data() || {};
         for (const k of ['phone', 'notes', 'address']) if (!sameVal(cur[k], (p.after || {})[k])) conflicts.add(k);
-      });
+        for (const k of ['relationDegree', 'side']) if (k in (p.after || {}) && !sameVal(cur[k], p.after[k])) conflicts.add(k);
+        if (p.mode === 'create' && !(await t.get(rel(p.uid, p.id).collection('photos').limit(1))).empty) conflicts.add('photos');
+      }
       if (conflicts.size) {
         throw treeError('TREE_UNDO_CONFLICT', { fields: [...conflicts].sort() }, { action: 'undoTreeOperation', uid, nodeId: hRef.id });
       }
@@ -1246,7 +1255,8 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady, 
     });
     // S1 §12 (миграция бирлаштириши): шахсий ёзув кўчишлари ва ҳаволалари қайтади (транзакциядан кейин, `undone` бўлса).
     if (res && res.ok && !res.alreadyUndone && postUndo) {
-      for (const m of postUndo.personalMoves || []) await api.moveRelativeDoc(m.uid, m.to, m.from);
+      // Аудит F8: аввалдан бор ёзувга бирлаштирилган бўлса — у жойида қолади (фақат тўлдирилган майдонлар олинади).
+      for (const m of postUndo.personalMoves || []) await api.undoRelativeMove(m, { undoKey: hRef.id });
       for (const r of postUndo.personalRefs || []) await undoRelativeRefChanges(r.changes || [], r.toId, r.fromId);
     }
     for (const id of synced) await syncPersonalCopies(id, { actorUid: uid, cleared: cleared.get(id) || [] });

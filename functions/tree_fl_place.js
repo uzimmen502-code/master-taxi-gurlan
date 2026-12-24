@@ -303,7 +303,9 @@ function makeFamilyLinkPlacer({ db, admin, core, phoneGate }) {
     if (!historyId) return '';
     const post = { personalMoves: [], personalRefs: [] };
     if (personalOwner) {
-      if (await core.moveRelativeDoc(personalOwner, mergeId, keepId)) post.personalMoves.push({ uid: personalOwner, from: mergeId, to: keepId });
+      // Аудит F8: кўчиш тафсилоти (created/filled/photoIds) — Undo аввалдан бор keep ёзувини кўчирмайди/ўчирмайди.
+      const mv = await core.moveRelativeDoc(personalOwner, mergeId, keepId, { undoKey: historyId });
+      if (mv) post.personalMoves.push(mv);
       const ch = await core.rewriteRelativePersonRefs(personalOwner, mergeId, keepId);
       if (ch.length) post.personalRefs.push({ changes: ch, fromId: mergeId, toId: keepId });
     }
@@ -327,7 +329,9 @@ function makeFamilyLinkPlacer({ db, admin, core, phoneGate }) {
       for (const [k, v] of Object.entries(setB)) if (k !== 'gender' && b[k] && b[k] !== v) return { err: 'CHANGED' };
       const undo = { nodes: [], personal: [], redirects: [] };
       const changes = [];
-      if (plan.placeholderFor) {
+      // Қайта юриш (аудит F6): аввалги юриш placeholder'ни яратиб боғлаган бўлса — янгиси яратилмайди.
+      const phDone = plan.placeholderFor && a[plan.placeholderFor] && a[plan.placeholderFor] === b[plan.placeholderFor];
+      if (plan.placeholderFor && !phDone) {
         const phRef = db.collection('tree_persons').doc();
         const ph = { fullName: '', photoUrl: '', photoPath: '', gender: 'male', birthDate: null, fatherId: null, motherId: null,
           spouseId: null, isPlaceholder: true, componentId: cid, createdBy: ctx.E };
@@ -364,10 +368,14 @@ function makeFamilyLinkPlacer({ db, admin, core, phoneGate }) {
 
   /**
    * Битта жуфт (§12): [apply] false — фақат режа (ҲЕЧ НАРСА ёзилмайди); [maxAbsorb] — ютиладиган компонент чегараси
-   * (hook: 500 → `queued`); [onBackup](rows) — ёзувдан ОЛДИН тегиладиган ҳужжатлар before-image'и (CLI NDJSON'га ёзади).
+   * (hook: 500 → `queued`; тугунлар + тарих + users — аудит F3); [onBackup](rows) — ёзувдан ОЛДИН тегиладиган ҳужжатлар
+   * before-image'и (CLI NDJSON'га ёзади); [onStep](step) — ҳар қадам commit бўлгач ('claim', 'mergeD', 'mergeSlot', 'link').
+   * Аудит F6 (fixer 2026-12-24): claim'дан ОЛДИН `treePlacement:{status:'in_progress', runId, plan, historyIds:[]}` ёзилади,
+   * ҳар қадамнинг historyId'си commit бўлиши билан қўшилади; узилса қайта юриш режани ҚАЙТА ТУЗМАЙДИ — сақланган режа
+   * бўйича қолган қадамлардан давом этади (`--rollback-run` ҳам шу historyIds'ни кўради).
    * Қайтаради: { pairKey, status:'placed'|'planned'|'waiting_phone'|'conflict'|'queued'|'skipped'|'error', code, cls, historyIds? }.
    */
-  async function placeFamilyLinkInTree(pairKey, { apply = true, runId = '', maxAbsorb = Infinity, onBackup = null } = {}) {
+  async function placeFamilyLinkInTree(pairKey, { apply = true, runId = '', maxAbsorb = Infinity, onBackup = null, onStep = null } = {}) {
     const started = Date.now();
     const ctx = await loadPair(pairKey);
     const done = async (status, cls, code, extra = {}) => {
@@ -375,7 +383,8 @@ function makeFamilyLinkPlacer({ db, admin, core, phoneGate }) {
       const prev = (ctx.link && ctx.link.treePlacement) || {};
       const same = prev.status === status && prev.code === (code || cls) && !extra.historyIds;
       if (apply && ctx.link && !same && !['skipped', 'placed_already'].includes(status)) {
-        await writePlacement(pairKey, { status, code: code || cls, runId, ...(extra.historyIds ? { historyIds: extra.historyIds } : {}),
+        await writePlacement(pairKey, { status, code: code || cls, runId, plan: FV.delete(),
+          ...(extra.historyIds ? { historyIds: extra.historyIds } : {}),
           ...(extra.createdNodeId ? { createdNodeId: extra.createdNodeId } : {}) });
       }
       log({ result: status, cls, errorCode: code || undefined, runId, a: tail(ctx.I), b: tail(ctx.E), duration: Date.now() - started });
@@ -388,6 +397,8 @@ function makeFamilyLinkPlacer({ db, admin, core, phoneGate }) {
       if (e.cls === PLAN.WAITING_PHONE) return done('waiting_phone', e.cls, e.code);
       return done(e.cls === PLAN.MISSING_USER ? 'conflict' : 'error', e.cls, e.code);
     }
+    const prevTpl = (ctx.link && ctx.link.treePlacement) || {};
+    const resume = apply && prevTpl.status === 'in_progress' && prevTpl.plan && prevTpl.plan.xId ? prevTpl : null;
     if (apply && (!ctx.sI || !ctx.sE)) {
       await core.ensureTreeForUid(ctx.I);
       await core.ensureTreeForUid(ctx.E);
@@ -395,16 +406,30 @@ function makeFamilyLinkPlacer({ db, admin, core, phoneGate }) {
       if (re.early) return done('error', PLAN.ERROR, re.early.code);
       Object.assign(ctx, re);
     }
-    let plan = await planFor(ctx);
-    if (plan.cls === PLAN.PLACED_ALREADY) return done('placed', plan.cls, 'PLACED_ALREADY', { historyIds: [] });
-    if (!APPLY_CLASSES.has(plan.cls)) return done('conflict', plan.cls, plan.code);
-    const nX = Number(((await db.collection('tree_persons').where('componentId', '==', ctx.cI).count().get()).data() || {}).count) || 0;
-    const nE = Number(((await db.collection('tree_persons').where('componentId', '==', ctx.cE).count().get()).data() || {}).count) || 0;
-    if (Math.min(nX, nE) > maxAbsorb) return done('queued', PLAN.QUEUED, 'COMPONENT_LARGE');
-    if (!apply) return { pairKey, status: 'planned', cls: plan.cls, code: plan.code || '', plan };
+    let plan;
+    if (resume) {
+      plan = resume.plan;
+    } else {
+      plan = await planFor(ctx);
+      if (plan.cls === PLAN.PLACED_ALREADY) return done('placed', plan.cls, 'PLACED_ALREADY', { historyIds: [] });
+      if (!APPLY_CLASSES.has(plan.cls)) return done('conflict', plan.cls, plan.code);
+      const cnt = async (q) => Number(((await q.count().get()).data() || {}).count) || 0;
+      const nX = await cnt(db.collection('tree_persons').where('componentId', '==', ctx.cI));
+      const nE = await cnt(db.collection('tree_persons').where('componentId', '==', ctx.cE));
+      let load = Math.min(nX, nE);
+      // Аудит F3: hook чегараси қайта белгиланадиган ҲАММА ҳужжатлар (тугунлар + тарих + users) — claimCore кичик (тугунлар
+      // бўйича) компонентни ютади; тарих таҳрирлар билан ўсади.
+      if (Number.isFinite(maxAbsorb) && load <= maxAbsorb) {
+        const small = nE <= nX ? ctx.cE : ctx.cI;
+        load += await cnt(db.collection('tree_history').where('componentId', '==', small));
+        load += await cnt(db.collection('users').where('treeComponentId', '==', small));
+      }
+      if (load > maxAbsorb) return done('queued', PLAN.QUEUED, 'COMPONENT_LARGE');
+      if (!apply) return { pairKey, status: 'planned', cls: plan.cls, code: plan.code || '', plan };
+    }
 
     // ── Бажариш ──
-    if (onBackup) {
+    if (onBackup && !resume) {
       const paths = [...new Set([ctx.sI && `tree_persons/${ctx.sI.id}`, ctx.sE && `tree_persons/${ctx.sE.id}`, ctx.X && `tree_persons/${ctx.X.id}`,
         ctx.D && `tree_persons/${ctx.D.id}`, plan.mergeSlot && `tree_persons/${plan.mergeSlot.merge}`, `users/${ctx.I}`, `users/${ctx.E}`,
         `family_links/${pairKey}`, ctx.dEid && `relatives/${ctx.E}/people/${ctx.dEid}`, ctx.sE && `relatives/${ctx.E}/people/${ctx.sE.id}`,
@@ -412,57 +437,121 @@ function makeFamilyLinkPlacer({ db, admin, core, phoneGate }) {
       const snaps = await db.getAll(...paths.map((p) => db.doc(p)));
       await onBackup(snaps.map((s) => ({ path: s.ref.path, exists: s.exists, data: s.exists ? s.data() : null })));
     }
-    const historyIds = [];
-    let createdNodeId = '';
-    let xId = ctx.X ? ctx.X.id : '';
-    if (!xId) {
-      const ref = db.collection('tree_persons').doc();
-      await ref.set({ fullName: String(ctx.uE.name || ctx.uE.fullName || '').trim(), photoUrl: '', photoPath: '',
-        gender: String(ctx.uE.gender || ''), birthDate: null, fatherId: null, motherId: null, spouseId: null,
-        componentId: ctx.cI, createdBy: ctx.I, createdAt: ts(), updatedAt: ts() });
-      xId = ref.id;
-      createdNodeId = xId;
-    }
+    const historyIds = resume ? [...(resume.historyIds || [])] : [];
+    const stepsDone = new Set(resume ? (resume.steps || []) : []);
+    let createdNodeId = resume ? String(resume.createdNodeId || '') : '';
     // Claim ядроси (бонус ЙЎҚ): `fl_<pairKey>` — `queued` ҳолатда эски илова рўйхатида кўринмайди (у `pending`ни ўқийди).
     const invRef = db.collection('tree_link_invites').doc(`fl_${pairKey}`);
-    const is = await invRef.get();
     const fromName = String(ctx.uI.name || ctx.uI.fullName || '');
-    const base = { channel: 'familylinks', fromUid: ctx.I, fromComponentId: ctx.cI, fromNodeId: xId, fromName,
+    const base = (xid) => ({ channel: 'familylinks', fromUid: ctx.I, fromComponentId: ctx.cI, fromNodeId: xid, fromName,
       nodeName: String((ctx.X && ctx.X.fullName) || ''), fromFirstName: fromName.split(/\s+/)[0] || '', toPhone: ctx.E, toUid: ctx.E,
-      familyLinkPairKey: pairKey, status: 'queued', runId };
-    if (!is.exists) await invRef.set({ ...base, createdAt: ts() });
-    else if (['undone', 'cancelled', 'expired', 'declined'].includes((is.data() || {}).status)) {
-      await invRef.set({ ...base, claim: FV.delete(), bonus: FV.delete(), updatedAt: ts() }, { merge: true });
-    }
-    let claim;
-    try {
-      claim = await core.claimCore({ uid: ctx.E, invRef, allowStatuses: ['queued'], bonus: false, action: 'migrateFamilyLink' });
-    } catch (e) {
-      return done('conflict', PLAN.ERROR, (e && e.details && e.details.code) || 'CLAIM_FAILED', { createdNodeId });
-    }
-    if (claim.status !== 'accepted') return done('error', PLAN.ERROR, `CLAIM_${claim.status || 'FAILED'}`, { createdNodeId });
-    const ci = ((await invRef.get()).data() || {}).claim || {};
-    if (ci.historyId) historyIds.push(ci.historyId);
-    const cid = claim.componentId;
-    if (ctx.D) {
-      const h = await mergeIntoKeep(ctx.sI.id, ctx.D.id, { uid: ctx.E, personalOwner: ctx.E, cid });
-      if (h) historyIds.push(h);
-    } else if (ctx.dEid && ctx.dEid !== ctx.sI.id) {
-      // E рўйхатидаги I ёзуви бор, тугуни ҳали йўқ (hook: respond() уни ҳозиргина яратди, триггер кейин ишлайди) —
-      // ёзув тўғридан-тўғри I «Мен»ига кўчади (дубликат тугун пайдо бўлмасин; эслатмалар сақланади).
-      await core.moveRelativeDoc(ctx.E, ctx.dEid, ctx.sI.id);
-    }
-    if (plan.mergeSlot) {
-      const h = await mergeIntoKeep(plan.mergeSlot.keep === '__new__' ? xId : plan.mergeSlot.keep, plan.mergeSlot.merge,
-        { uid: ctx.E, personalOwner: ctx.I, cid });
-      if (h) historyIds.push(h);
+      familyLinkPairKey: pairKey, status: 'queued', runId });
+    const reset = ['undone', 'cancelled', 'expired', 'declined'];
+    let xId = resume ? String(resume.plan.xId) : (ctx.X ? ctx.X.id : '');
+    if (!xId) {
+      // Аудит F10: I оиласида E учун тугун (dI йўқ) — аввалги уринишда яратилгани (таклифда `flCreatedNodeId`) қайта
+      // ишлатилади; йўқ бўлса тугун ва таклиф БИТТА транзакцияда (таклифсиз осилган тугун қолмасин).
+      const iv0 = (await invRef.get()).data() || null;
+      const prev = iv0 && iv0.flCreatedNodeId ? await nodeOf(String(iv0.flCreatedNodeId)) : null;
+      if (prev && !prev.claimedBy && prev.componentId === ctx.cI && (!iv0.status || iv0.status === 'queued' || reset.includes(iv0.status))) {
+        xId = prev.id;
+      } else {
+        const ref = db.collection('tree_persons').doc();
+        await db.runTransaction(async (t) => {
+          const cur = await t.get(invRef);
+          const st = cur.exists ? (cur.data() || {}).status : '';
+          if (cur.exists && ['claiming', 'accepted'].includes(st)) throw new Error('FL_INVITE_BUSY');
+          t.set(ref, { fullName: String(ctx.uE.name || ctx.uE.fullName || '').trim(), photoUrl: '', photoPath: '',
+            gender: String(ctx.uE.gender || ''), birthDate: null, fatherId: null, motherId: null, spouseId: null,
+            componentId: ctx.cI, createdBy: ctx.I, createdAt: ts(), updatedAt: ts() });
+          t.set(invRef, { ...base(ref.id), flCreatedNodeId: ref.id, claim: FV.delete(), bonus: FV.delete(), updatedAt: ts(),
+            ...(cur.exists ? {} : { createdAt: ts() }) }, { merge: true });
+        }).catch((e) => { if (e && e.message === 'FL_INVITE_BUSY') return; throw e; });
+        xId = ref.id;
+      }
+      createdNodeId = xId;
     }
     const fix = (o) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, v === '__new__' ? xId : v]));
-    const lr = await linkRelation(ctx, { ...plan, setA: fix(plan.setA), setB: fix(plan.setB) }, xId, cid);
-    if (lr.err) return done('conflict', PLAN.CONFLICT_SLOT, lr.err, { historyIds, createdNodeId });
-    if (lr.historyId) historyIds.push(lr.historyId);
-    for (const id of lr.touched || []) await core.syncPersonalCopies(id, { actorUid: ctx.E });
+    const savedPlan = { cls: plan.cls, setA: fix(plan.setA), setB: fix(plan.setB), placeholderFor: plan.placeholderFor || null,
+      mergeSlot: plan.mergeSlot ? { keep: plan.mergeSlot.keep === '__new__' ? xId : plan.mergeSlot.keep, merge: plan.mergeSlot.merge } : null, xId };
+    const tplRef = db.collection('family_links').doc(pairKey);
+    const mark = async (step, hid) => {
+      stepsDone.add(step);
+      if (hid) historyIds.push(hid);
+      await tplRef.set({ treePlacement: { steps: FV.arrayUnion(step), ...(hid ? { historyIds: FV.arrayUnion(hid) } : {}) } }, { merge: true });
+      if (onStep) await onStep(step);
+    };
+    if (!resume) {
+      await writePlacement(pairKey, { status: 'in_progress', code: plan.cls, runId, plan: savedPlan, historyIds: [], steps: [],
+        ...(createdNodeId ? { createdNodeId } : {}) });
+    }
+    const is = await invRef.get();
+    if (!is.exists) await invRef.set({ ...base(xId), createdAt: ts() });
+    else {
+      const iv = is.data() || {};
+      if (reset.includes(iv.status) || (iv.status === 'queued' && iv.fromNodeId !== xId)) {
+        await invRef.set({ ...base(xId), claim: FV.delete(), bonus: FV.delete(), updatedAt: ts() }, { merge: true });
+      }
+    }
+    if (!stepsDone.has('claim')) {
+      let claim;
+      try {
+        claim = await core.claimCore({ uid: ctx.E, invRef, allowStatuses: ['queued'], bonus: false, action: 'migrateFamilyLink' });
+      } catch (e) {
+        const code = (e && e.details && e.details.code) || 'CLAIM_FAILED';
+        const st = ((await invRef.get()).data() || {}).status;
+        if (st === 'claiming' || st === 'accepted') {
+          // T1 ўтган — claim давом этади (ensureMyTree / janitor / қайта юриш); `in_progress` режаси сақланади.
+          log({ result: 'in_progress', cls: plan.cls, errorCode: code, runId, a: tail(ctx.I), b: tail(ctx.E), duration: Date.now() - started });
+          return { pairKey, status: 'error', cls: PLAN.ERROR, code, historyIds };
+        }
+        await dropCreatedNode(invRef, createdNodeId);
+        return done('conflict', PLAN.ERROR, code, { historyIds, createdNodeId });
+      }
+      if (claim.status !== 'accepted') {
+        await dropCreatedNode(invRef, createdNodeId);
+        return done('error', PLAN.ERROR, `CLAIM_${claim.status || 'FAILED'}`, { historyIds, createdNodeId });
+      }
+      const ci = ((await invRef.get()).data() || {}).claim || {};
+      await mark('claim', ci.historyId && !historyIds.includes(ci.historyId) ? ci.historyId : '');
+    }
+    const cid = String((((await db.collection('users').doc(ctx.E).get()).data() || {}).treeComponentId) || ctx.cI);
+    if (!stepsDone.has('mergeD')) {
+      let h = '';
+      if (ctx.D) {
+        h = await mergeIntoKeep(ctx.sI.id, ctx.D.id, { uid: ctx.E, personalOwner: ctx.E, cid });
+      } else if (ctx.dEid && ctx.dEid !== ctx.sI.id) {
+        // E рўйхатидаги I ёзуви бор, тугуни ҳали йўқ (hook: respond() уни ҳозиргина яратди, триггер кейин ишлайди) —
+        // ёзув тўғридан-тўғри I «Мен»ига кўчади (дубликат тугун пайдо бўлмасин; эслатмалар сақланади).
+        await core.moveRelativeDoc(ctx.E, ctx.dEid, ctx.sI.id);
+      }
+      await mark('mergeD', h);
+    }
+    if (savedPlan.mergeSlot && !stepsDone.has('mergeSlot')) {
+      const h = await mergeIntoKeep(savedPlan.mergeSlot.keep, savedPlan.mergeSlot.merge, { uid: ctx.E, personalOwner: ctx.I, cid });
+      await mark('mergeSlot', h);
+    }
+    if (!stepsDone.has('link')) {
+      const lr = await linkRelation(ctx, savedPlan, xId, cid);
+      if (lr.err) return done('conflict', PLAN.CONFLICT_SLOT, lr.err, { historyIds, createdNodeId });
+      await mark('link', lr.historyId || '');
+      for (const id of lr.touched || []) await core.syncPersonalCopies(id, { actorUid: ctx.E });
+    }
     return done('placed', plan.cls, plan.cls, { historyIds, createdNodeId });
+  }
+
+  /// Аудит F10: claim T1'гача йиқилди (таклиф ҳали `queued`) — шу юриш яратган тугун ўчирилади (ҳеч ким боғланмаган,
+  /// эгалланмаган бўлса), таклифдан белги олинади: кейинги юриш янгисини транзакцияда яратади (осилган нусхалар йўқ).
+  async function dropCreatedNode(invRef, nodeId) {
+    if (!nodeId) return;
+    const iv = (await invRef.get()).data() || {};
+    if (iv.status && iv.status !== 'queued') return;
+    const n = await nodeOf(nodeId);
+    if (!n || n.claimedBy || n.ownerUid) return;
+    const refs = await Promise.all(LINK_FIELDS.map((f) => db.collection('tree_persons').where(f, '==', nodeId).limit(1).get()));
+    if (refs.some((q) => !q.empty)) return;
+    await tp(nodeId).delete();
+    await invRef.set({ flCreatedNodeId: FV.delete(), updatedAt: ts() }, { merge: true });
   }
 
   /// `--verify` (§12.7): бир компонент; тузилмавий муносабат rel'га мос; осилган id йўқ; бир одам — бир «Мен».
@@ -496,7 +585,11 @@ function makeFamilyLinkPlacer({ db, admin, core, phoneGate }) {
   async function rollbackPair(pairKey, { apply = false } = {}) {
     const ls = await db.collection('family_links').doc(pairKey).get();
     const tpl = ((ls.data() || {}).treePlacement) || {};
-    const ids = [...(tpl.historyIds || [])].reverse();
+    const all = [...(tpl.historyIds || [])];
+    // Аудит F6: узилган юришда claim historyId'си treePlacement'га ёзилмай қолган бўлиши мумкин — таклифдан олинади.
+    const flClaim = (((await db.collection('tree_link_invites').doc(`fl_${pairKey}`).get()).data() || {}).claim || {}).historyId;
+    if (flClaim && !all.includes(flClaim)) all.unshift(flClaim);
+    const ids = all.reverse();
     if (!apply) return { pairKey, status: 'planned', steps: ids.length };
     const inv = ((await db.collection('family_invites').doc(String((ls.data() || {}).inviteId || '-')).get()).data() || {});
     const E = inv.toKey;

@@ -19534,13 +19534,23 @@ exports.ensureMyTree = functions.https.onCall(async (data, context) => {
     const pend = await db.collection('tree_link_invites').where('toUid', '==', uid).where('status', '==', 'claiming').limit(3).get();
     for (const inv of pend.docs) {
       if (((inv.data() || {}).claim || {}).uid !== uid) continue;
-      const r = await treeCore.claimCore({ uid, invRef: inv.ref, action: 'ensureMyTree.resumeClaim' });
+      const iv = inv.data() || {};
+      const fl = iv.channel === 'familylinks';
+      // allowStatuses: [] — фақат ДАВОМ (режа эскирган бўлса таклиф бошланғич ҳолатига қайтади; янги claim бу ерда
+      // бошланмайди: телефон/таклиф юборувчи тасдиғи — respondTreeLinkInvite'да).
+      const r = await treeCore.claimCore({ uid, invRef: inv.ref, action: 'ensureMyTree.resumeClaim', bonus: !fl, allowStatuses: [] });
       if (r.status === 'accepted') {
         componentId = r.componentId;
         selfId = r.personId;
         delete updates.treeComponentId; // claimCore ёзди (users.treeComponentId / treePersonId)
         delete updates.treePersonId;
-        await treeBonusStep(inv.id).catch(() => null);
+        if (fl) {
+          // Аудит F6: FamilyLinks жуфтлиги — бонус йўқ; жойлаштиришнинг қолган қадамлари (дубликат бирлаштириш, боғланиш).
+          await treeCore.placeFamilyLinkInTree(String(iv.familyLinkPairKey || ''), { runId: 'resume',
+            maxAbsorb: require('./tree_fl_place').TREE_FL_HOOK_MAX_ABSORB }).catch(() => null);
+        } else {
+          await treeBonusStep(inv.id).catch(() => null);
+        }
       }
     }
   } catch (e) {
@@ -19977,6 +19987,12 @@ async function treeBonusStep(inviteId) {
   const inv = (await invRef.get()).data() || {};
   const b = inv.bonus || {};
   if (inv.status !== 'accepted' || b.state !== 'pending') return b.state ? b : null;
+  // FamilyLinks жуфтлиги (миграция / hook) — бонус FamilyLinks'да берилган (аудит F6).
+  if (inv.channel === 'familylinks') {
+    const bonus = { state: 'skipped', code: 'MIGRATION' };
+    await invRef.set({ bonus }, { merge: true });
+    return bonus;
+  }
   const claimer = String((inv.claim && inv.claim.uid) || inv.toUid || '');
   const done = async (bonus) => {
     await invRef.set({ bonus }, { merge: true });
@@ -19989,7 +20005,11 @@ async function treeBonusStep(inviteId) {
   const xId = String(inv.mergedInto || '');
   if (!iId || !xId || !claimer) return done({ state: 'skipped', code: 'RELATION_NOT_ELIGIBLE' });
   const [iS, xS] = await db.getAll(db.collection('tree_persons').doc(iId), db.collection('tree_persons').doc(xId));
-  const nodes = [iS, xS].filter((s) => s.exists).map((s) => ({ id: s.id, ...(s.data() || {}) }));
+  // Аудит F4 (fixer 2026-12-24): муносабат X'нинг claim'дан ОЛДИНГИ боғланишларидан (`claim.xLinksBefore`, T2 ёзади) —
+  // claimer ўз «Мен»ига олдиндан ёзган ҳаволалар (масалан, spouseId = таклиф қилувчи) бонус муносабатини ўзгартирмасин.
+  const xLinksBefore = (inv.claim && inv.claim.xLinksBefore) || null;
+  const nodes = [iS, xS].filter((s) => s.exists).map((s) => ({ id: s.id, ...(s.data() || {}),
+    ...(s.id === xId && xLinksBefore ? xLinksBefore : {}) }));
   const refIds = [...new Set(nodes.flatMap((n) => [n.fatherId, n.motherId, n.spouseId]).filter(Boolean))];
   const red = refIds.length ? await db.getAll(...refIds.map((id) => db.collection('tree_redirects').doc(id))) : [];
   const redirectMap = {};
@@ -20084,6 +20104,41 @@ exports.respondTreeLinkInvite =
     if (r.conflicts && r.conflicts.length) out.conflicts = r.conflicts;
     if (bonus) out.bonus = { state: bonus.state, ...(bonus.code ? { code: bonus.code } : {}), results: bonus.results || {} };
     return out;
+  });
+
+/**
+ * Осилиб қолган «Ҳа, бу менман» claim'лари (аудит F2, fixer 2026-12-24): callable узилса (timeout, илова ёпилди) claim
+ * `claiming`да қолар, бошланган ижара бошқа claim'ларни тўсар, оила ярим кўчган бўларди; давом эттириш фақат claimer'нинг
+ * ўзига боғлиқ эди. Ҳар 15 дақиқада `TREE_CLAIM_STALE_MS`дан эски claim'лар ЭГАСИ номидан давом эттирилади (қадамлар
+ * идемпотент); FamilyLinks жуфтлигида бонус йўқ — жойлаштиришнинг қолган қадамлари; бошқасида — бонус қадами ва хабар.
+ * Харажат: тикда 1 сўров (`status == 'claiming'`, одатда 0 натижа).
+ */
+exports.treeClaimJanitor = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 15 minutes')
+  .onRun(async () => {
+    const rows = await treeCore.resumeStaleClaims();
+    for (const r of rows) {
+      if (r.status !== 'accepted') continue;
+      try {
+        if (r.channel === 'familylinks') {
+          if (r.pairKey) {
+            await treeCore.placeFamilyLinkInTree(r.pairKey, { runId: 'janitor',
+              maxAbsorb: require('./tree_fl_place').TREE_FL_HOOK_MAX_ABSORB });
+          }
+          continue;
+        }
+        await treeBonusStep(r.inviteId);
+        if (r.fromUid && r.claimUid) {
+          const me = (await db.collection('users').doc(r.claimUid).get()).data() || {};
+          await treeNotify(r.fromUid, 'claimed', { name: firstNameOf(me.name || me.fullName) || 'Қариндош' }, { inviteId: r.inviteId });
+        }
+      } catch (e) {
+        console.error(JSON.stringify({ module: 'tree', action: 'treeClaimJanitor', result: 'error', errorCode: 'TREE_CLAIM_POST_FAILED',
+          inviteId: r.inviteId, msg: String((e && e.message) || e).slice(0, 200) }));
+      }
+    }
+    console.log(JSON.stringify({ module: 'tree', action: 'treeClaimJanitor', result: 'ok', resumed: rows.length,
+      accepted: rows.filter((r) => r.status === 'accepted').length }));
+    return null;
   });
 
 /// Komponent ichida ikki tugunni birlashtirish (dedup, Faza 3).

@@ -407,6 +407,26 @@ async function main() {
     assert.ok(await node(r3.nodeId), 'ota o\'chmadi');
   });
 
+  await check('A19 Undo v2 (fixer): кейин альбомга расм қўшилган ёки relationDegree/side ўзгарган шахсий ёзув — TREE_UNDO_CONFLICT, ёзув ва альбом қолади', async () => {
+    await db.doc('tree_persons/nAl').set({ fullName: 'Albom', gender: 'male', componentId: 'cmp_V', ownerUid: V, updatedAt: FV.serverTimestamp() });
+    const r = await add(V, { relation: 'son', anchorId: 'nAl', fullName: 'Albom Bola', otherParentId: '' });
+    await db.doc(`relatives/${V}/people/${r.nodeId}/photos/p1`).set({ url: 'https://x/p1.jpg', createdAt: FV.serverTimestamp() });
+    const e = await expectCode(undo(V, r.historyId), 'TREE_UNDO_CONFLICT');
+    assert.ok(e.details.fields.includes('photos'), JSON.stringify(e.details.fields));
+    assert.ok(await rec(V, r.nodeId), 'yozuv joyida');
+    assert.ok(await get(`relatives/${V}/people/${r.nodeId}/photos/p1`), 'albom joyida');
+    // relationDegree / side ўзгарган — конфликт (расм йўқ).
+    const r2 = await add(V, { relation: 'son', anchorId: 'nAl', fullName: 'Daraja Bola', otherParentId: '' });
+    await db.doc(`relatives/${V}/people/${r2.nodeId}`).set({ relationDegree: 'Жиян', side: 'paternal' }, { merge: true });
+    await pump(async () => null);
+    const e2 = await expectCode(undo(V, r2.historyId), 'TREE_UNDO_CONFLICT');
+    assert.ok(e2.details.fields.includes('relationDegree') && e2.details.fields.includes('side'), JSON.stringify(e2.details.fields));
+    // Чегара: ўзгармаган ёзув — Undo ўтади.
+    const r3 = await add(V, { relation: 'son', anchorId: 'nAl', fullName: 'Toza Bola', otherParentId: '' });
+    assert.strictEqual((await undo(V, r3.historyId)).ok, true);
+    assert.strictEqual(await rec(V, r3.nodeId), undefined);
+  });
+
   // ════════════════════ T-UPD ════════════════════
   await check('U1 қисман таҳрир: бошқа майдонлар ўзгармайди; нусха; тарих type:edit + legacy data; Undo', async () => {
     const before = await node(F);

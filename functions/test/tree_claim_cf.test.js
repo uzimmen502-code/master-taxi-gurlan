@@ -506,6 +506,197 @@ async function main() {
     assert.strictEqual(e.code, 'permission-denied');
   });
 
+  // ════════════════════ Аудит топилмалари (fixer, 2026-12-24) ════════════════════
+  const N2 = '998905550005'; // N оиласи аъзоси (cmp_N, ўз ҳисоби бор)
+  /// Ҳар фойдаланувчининг users.treeComponentId'си унинг «Мен» тугуни компонентига тенг (оила бўлинмаган).
+  async function assertNoSplit(uids, tag) {
+    for (const u of uids) {
+      const us = await get(`users/${u}`);
+      const self = await get(`tree_persons/${us.treePersonId}`);
+      assert.ok(self, `${tag}: ${u} «Мен» tuguni yo'q (${us.treePersonId})`);
+      assert.strictEqual(self.componentId, us.treeComponentId, `${tag}: ${u} oila bo'lindi`);
+    }
+    const nC = (await get(`users/${N}`)).treeComponentId;
+    for (const id of ['nNf', 'nNs']) assert.strictEqual((await get(`tree_persons/${id}`)).componentId, nC, `${tag}: ${id} N oilasidan ajraldi`);
+    assert.strictEqual((await db.collection('tree_persons').where('claimedBy', '==', N).get()).size, 1, `${tag}: N bitta tugunda`);
+  }
+  /// Биринчи batch commit'ни (биринчи claim'нинг қайта белгилаши — ижара `started`) ушлаб туради: иккинчи claim шу
+  /// оралиқда T1'га етади (пойга детерминистик).
+  async function withSlowFirstBatch(invIds, fn) {
+    const proto = admin.firestore.WriteBatch.prototype;
+    const orig = proto.commit;
+    let first = true;
+    proto.commit = async function commit(...a) {
+      if (first) {
+        const st = await Promise.all(invIds.map(async (id) => ((await db.doc(`tree_link_invites/${id}`).get()).data() || {}).status));
+        if (st.includes('claiming')) { first = false; await new Promise((r) => setTimeout(r, 1500)); }
+      }
+      return orig.apply(this, a);
+    };
+    try { return await fn(); } finally { proto.commit = orig; }
+  }
+  async function seedR2() {
+    // R оиласида N учун ҳам ёзув (nRn) — бир одамга икки оиладан таклиф.
+    await db.doc('tree_persons/nRn').set({ fullName: 'Nodir R', gender: 'male', ownerUid: R, createdBy: R, componentId: 'cmp_R',
+      fatherId: null, motherId: null, spouseId: null, updatedAt: FV.serverTimestamp() });
+    await db.doc(`relatives/${R}/people/nRn`).set({ fullName: 'Nodir R', gender: 'male', relationDegree: 'Дўст' });
+  }
+
+  await check('C18 (F1) bitta odam ikki taklifni bir vaqtda ochadi - bittasi TREE_CLAIM_IN_PROGRESS, oila bo\'linmaydi; keyin ikkinchisi ham o\'tadi', async () => {
+    await seed();
+    await seedR2();
+    const a = await send(V, { nodeId: 'nN', toPhone: N });
+    const b = await send(R, { nodeId: 'nRn', toPhone: N });
+    const prev = await peopleState();
+    const out = await withSlowFirstBatch([a.inviteId, b.inviteId], () => run(() => Promise.allSettled([
+      fns.respondTreeLinkInvite.run({ inviteId: a.inviteId, accept: true, phoneVerifyAware: true }, ctxOf(N)),
+      fns.respondTreeLinkInvite.run({ inviteId: b.inviteId, accept: true, phoneVerifyAware: true }, ctxOf(N)),
+    ])));
+    await drain(prev);
+    const ok = out.filter((o) => o.status === 'fulfilled');
+    assert.strictEqual(ok.length, 1, JSON.stringify(out.map((o) => (o.status === 'rejected' ? o.reason.details || o.reason.message : o.value))));
+    const bad = out.find((o) => o.status === 'rejected');
+    assert.strictEqual(bad.reason.details.code, 'TREE_CLAIM_IN_PROGRESS', bad.reason.message);
+    await assertNoSplit([V, M, N, R], 'parallel');
+    // Ютқазган таклиф кейин (кетма-кет) ўтади — оила яна бўлинмайди.
+    const loser = out[0].status === 'rejected' ? a : b;
+    const r = await respond(N, { inviteId: loser.inviteId });
+    assert.strictEqual(r.status, 'accepted');
+    await assertNoSplit([V, M, N, R], 'ketma-ket');
+    assert.strictEqual((await db.collection('tree_claim_leases').get()).size, 0, 'ijaralar bo\'shatildi');
+  });
+
+  await check('C19 (F1) ikki xil claimer bir oilani ikki tomonga ko\'chiradi - bittasi TREE_CLAIM_IN_PROGRESS; T2: «Мен» o\'zgargan - TREE_CLAIM_SELF_CHANGED', async () => {
+    await seed();
+    await db.doc(`users/${N2}`).set({ name: 'Nodirbek', phone: `+${N2}`, gender: 'male', treeComponentId: 'cmp_N', treePersonId: 'selfN2',
+      treeBackfillV: 1, ...VERIFIED(N2) });
+    await db.doc('tree_persons/selfN2').set({ fullName: 'Nodirbek', gender: 'male', fatherId: 'selfN', claimedBy: N2, ownerUid: N2, createdBy: N2,
+      componentId: 'cmp_N', motherId: null, spouseId: null, updatedAt: FV.serverTimestamp() });
+    await db.doc(`relatives/${N2}/people/selfN2`).set({ fullName: 'Nodirbek', isSelf: true, relationDegree: 'Мен', fatherId: 'selfN' });
+    await db.doc('tree_persons/nRx').set({ fullName: 'Nodirbek R', gender: 'male', ownerUid: R, createdBy: R, componentId: 'cmp_R',
+      fatherId: null, motherId: null, spouseId: null, updatedAt: FV.serverTimestamp() });
+    const a = await send(V, { nodeId: 'nN', toPhone: N });
+    const b = await send(R, { nodeId: 'nRx', toPhone: N2 });
+    const prev = await peopleState();
+    const out = await withSlowFirstBatch([a.inviteId, b.inviteId], () => run(() => Promise.allSettled([
+      fns.respondTreeLinkInvite.run({ inviteId: a.inviteId, accept: true, phoneVerifyAware: true }, ctxOf(N)),
+      fns.respondTreeLinkInvite.run({ inviteId: b.inviteId, accept: true, phoneVerifyAware: true }, ctxOf(N2)),
+    ])));
+    await drain(prev);
+    assert.strictEqual(out.filter((o) => o.status === 'fulfilled').length, 1,
+      JSON.stringify(out.map((o) => (o.status === 'rejected' ? o.reason.details || o.reason.message : o.value))));
+    assert.strictEqual(out.find((o) => o.status === 'rejected').reason.details.code, 'TREE_CLAIM_IN_PROGRESS');
+    await assertNoSplit([V, M, N, N2, R], 'ikki claimer');
+    const loserInv = out[0].status === 'rejected' ? a.inviteId : b.inviteId;
+    const loserUid = out[0].status === 'rejected' ? N : N2;
+    await respond(loserUid, { inviteId: loserInv });
+    await assertNoSplit([V, M, N, N2, R], 'ikki claimer, keyin');
+    // T2 ҳимояси: узилган claim (step 4), орада чақирувчининг «Мен»и бошқа тугунга ўтган — ёзилмайди.
+    await seed();
+    const c = await send(V, { nodeId: 'nN', toPhone: N });
+    await db.doc(`tree_link_invites/${c.inviteId}`).set({ status: 'claiming', claim: { uid: N, survivorId: 'nN', victimId: 'selfN_eski',
+      cX: 'cmp_V', cB: 'cmp_N', absorbed: 'cmp_N', target: 'cmp_V', members: [N], step: 4, moved: [], users: [], hist: [], histLocked: [],
+      refs: [], personalRefs: [], redirects: [] } }, { merge: true });
+    await db.doc('tree_persons/nN').set({ claimLock: { inviteId: c.inviteId, uid: N, until: TS.fromMillis(Date.now() + 60000), started: true } },
+      { merge: true });
+    await expectCode(respond(N, { inviteId: c.inviteId }), 'TREE_CLAIM_SELF_CHANGED');
+    assert.strictEqual((await get('tree_persons/nN')).claimedBy, undefined);
+    assert.strictEqual((await get(`users/${N}`)).treePersonId, 'selfN');
+  });
+
+  await check('C20 (F2) qayta belgilash avval users\'ni ko\'chiradi; osilib qolgan claim\'ni treeClaimJanitor yakunlaydi; yangisiga tegmaydi; --verify ro\'yxati', async () => {
+    const tool = require('../tools/migrate_family_links_to_tree');
+    const deps = tool.makeDeps(process.env.GCLOUD_PROJECT, { admin });
+    // (а) узилиш: қайта белгилашнинг 2-бўлагида — users аллақачон мақсадда (тугунлар кейин).
+    await seed();
+    const s = await send(V, { nodeId: 'nN', toPhone: N });
+    const proto = admin.firestore.WriteBatch.prototype;
+    const orig = proto.commit;
+    let n = 0;
+    proto.commit = function commit(...a) { n += 1; if (n === 2) return Promise.reject(new Error('crash')); return orig.apply(this, a); };
+    let crashed = false;
+    try { await run(() => fns.respondTreeLinkInvite.run({ inviteId: s.inviteId, accept: true, phoneVerifyAware: true }, ctxOf(N))); } catch (e) { crashed = true; }
+    proto.commit = orig;
+    assert.ok(crashed, 'uzilish');
+    assert.strictEqual((await get(`users/${N}`)).treeComponentId, 'cmp_V', 'users avval ko\'chdi');
+    assert.strictEqual((await get(`tree_link_invites/${s.inviteId}`)).status, 'claiming');
+    // (б) --verify осилиб қолганни кўрсатади (муддат ўтгач); janitor — фақат эскиларини.
+    await run(() => fns.treeClaimJanitor.run({}));
+    assert.strictEqual((await get(`tree_link_invites/${s.inviteId}`)).status, 'claiming', 'yangi claim\'ga tegilmadi');
+    await db.doc(`tree_link_invites/${s.inviteId}`).set({ claimStartedAt: TS.fromMillis(Date.now() - 40 * 60000) }, { merge: true });
+    const v1 = await run(() => tool.runVerify(deps, { project: process.env.GCLOUD_PROJECT }));
+    assert.strictEqual(v1.stuckClaims, 1, JSON.stringify(v1));
+    await pump(() => run(() => fns.treeClaimJanitor.run({})));
+    const inv = await get(`tree_link_invites/${s.inviteId}`);
+    assert.deepStrictEqual([inv.status, (await get('tree_persons/nN')).claimedBy], ['accepted', N]);
+    assert.notStrictEqual((inv.bonus || {}).state, 'pending', 'bonus qadami ham yurdi');
+    await assertNoSplit([V, M, N], 'janitor');
+    assert.strictEqual((await run(() => tool.runVerify(deps, { project: process.env.GCLOUD_PROJECT }))).stuckClaims, 0);
+  });
+
+  await check('C21 (F3) katta oiladagi claimer: a\'zolarning shaxsiy ro\'yxatlari to\'liq o\'qilmaydi; S havolalari baribir X\'ga o\'tadi', async () => {
+    await seed();
+    const mem = [];
+    for (let i = 0; i < 8; i += 1) {
+      const p = `99890555010${i}`;
+      mem.push(p);
+      await db.doc(`users/${p}`).set({ name: `Azo ${i}`, treeComponentId: 'cmp_N', treePersonId: `selfA${i}`, treeBackfillV: 1 });
+      const b = db.batch();
+      for (let j = 0; j < 15; j += 1) b.set(db.doc(`relatives/${p}/people/p${j}`), { fullName: `Odam ${j}`, relationDegree: 'Дўст' });
+      await b.commit();
+    }
+    await db.doc(`relatives/${mem[0]}/people/pN`).set({ fullName: 'Nodir', relationDegree: 'Ака', spouseId: null, fatherId: null });
+    await db.doc(`relatives/${mem[0]}/people/pNs`).set({ fullName: 'Nodirning o\'g\'li', relationDegree: 'Жиян', fatherId: 'selfN' });
+    const s = await send(V, { nodeId: 'nN', toPhone: N });
+    const proto = admin.firestore.Query.prototype;
+    const orig = proto.get;
+    let peopleRead = 0;
+    proto.get = async function get2(...a) {
+      const snap = await orig.apply(this, a);
+      for (const d of snap.docs) if (d.ref.parent.id === 'people') peopleRead += 1;
+      return snap;
+    };
+    try { await run(() => fns.respondTreeLinkInvite.run({ inviteId: s.inviteId, accept: true, phoneVerifyAware: true }, ctxOf(N))); } finally { proto.get = orig; }
+    assert.ok(peopleRead < 20, `shaxsiy ro'yxat o'qishlari: ${peopleRead}`);
+    assert.strictEqual((await get(`relatives/${mem[0]}/people/pNs`)).fatherId, 'nN', 'a\'zo ro\'yxatidagi S havolasi X\'ga');
+    assert.strictEqual((await get(`relatives/${N}/people/nNs`)).fatherId, 'nN');
+  });
+
+  await check('C22 (F4) claimer o\'z «Мен»iga bergan begona oila havolasi (spouseId = taklif qiluvchi) X\'ga o\'tmaydi va bonus munosabatini o\'zgartirmaydi', async () => {
+    await seed();
+    await db.doc('tree_persons/nC').set({ fullName: 'Nodir C', gender: 'male', ownerUid: V, createdBy: V, componentId: 'cmp_V',
+      fatherId: null, motherId: null, spouseId: null, updatedAt: FV.serverTimestamp() });
+    await db.doc(`relatives/${V}/people/nC`).set({ fullName: 'Nodir C', gender: 'male', relationDegree: 'Амакивачча' });
+    await db.doc('tree_persons/selfN').set({ spouseId: 'selfV' }, { merge: true });
+    const s = await send(V, { nodeId: 'nC', toPhone: N });
+    const r = await respond(N, { inviteId: s.inviteId });
+    assert.strictEqual(r.personId, 'nC');
+    const x = await get('tree_persons/nC');
+    assert.strictEqual(x.spouseId || null, null, 'begona havola X\'ga o\'tmadi');
+    assert.strictEqual(x.fatherId, 'nNf', 'o\'z oilasidagi havola (ota) o\'tdi');
+    const inv = await get(`tree_link_invites/${s.inviteId}`);
+    assert.notStrictEqual((inv.bonus || {}).relation, 'spouse', JSON.stringify(inv.bonus));
+    assert.strictEqual((inv.bonus || {}).state, 'skipped');
+    assert.strictEqual((await db.collection('incentive_grants').get()).size, 0);
+  });
+
+  await check('C23 (F5) Undo claim X\'ning ismi/rasmini va taklif qiluvchining CRM ismini qaytaradi', async () => {
+    await seed();
+    await db.doc(`users/${N}`).set({ photoUrl: 'https://x/n.jpg' }, { merge: true });
+    await db.doc(`relatives/${V}/people/nN`).set({ firstName: 'Nodir', lastName: 'Karimov', photoUrl: '' }, { merge: true });
+    const s = await send(V, { nodeId: 'nN', toPhone: N });
+    await respond(N, { inviteId: s.inviteId });
+    const mid = await get('tree_persons/nN');
+    assert.deepStrictEqual([mid.fullName, mid.photoUrl], ['Nodir', 'https://x/n.jpg'], 'profil X\'ga o\'tdi');
+    assert.strictEqual((await get(`relatives/${V}/people/nN`)).fullName, 'Nodir');
+    const [h] = (await db.collection('tree_history').where('type', '==', 'claim').get()).docs;
+    await call('undoTreeOperation', { historyId: h.id }, V);
+    const x = await get('tree_persons/nN');
+    assert.deepStrictEqual([x.fullName, x.photoUrl || ''], ['Nodir Karimov', ''], JSON.stringify(x));
+    const crm = await get(`relatives/${V}/people/nN`);
+    assert.deepStrictEqual([crm.fullName, crm.firstName, crm.lastName, crm.photoUrl || '', crm.notes], ['Nodir Karimov', 'Nodir', 'Karimov', '', 'V izohi']);
+  });
+
   const passed = results.filter(Boolean).length;
   console.log(`\n${passed} passed, ${results.length - passed} failed`);
   process.exit(passed === results.length ? 0 : 1);

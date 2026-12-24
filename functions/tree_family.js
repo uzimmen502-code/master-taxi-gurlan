@@ -291,7 +291,8 @@ function attachTreeFamily(exportsObj, deps) {
       }
       for (const p of personal) {
         t.set(relRef(p.uid, p.id), { ...p.data, createdAt: ts(), updatedAt: ts() });
-        undo.personal.push({ uid: p.uid, id: p.id, mode: 'create', after: { phone: p.data.phone || '', notes: '', address: '' } });
+        undo.personal.push({ uid: p.uid, id: p.id, mode: 'create', after: { phone: p.data.phone || '', notes: '', address: '',
+          relationDegree: p.data.relationDegree || '', side: p.data.side || '' } });
         changes.push({ nodeId: p.id, field: 'personal', before: false, after: true });
       }
       for (const r of redirects) {

@@ -332,8 +332,15 @@ async function main() {
     assert.ok(lines.length >= 5);
     const dry = await run(() => tool.runRestore(deps, { project: PROJECT, restore: r.backupFile }));
     assert.strictEqual(dry.applied, 0);
-    await run(() => tool.runRestore(deps, { project: PROJECT, restore: r.backupFile, apply: true }));
+    // F7 (fixer): claim ҳали `accepted` — хом before-image ярим ҳолат берарди (икки isSelf) → рад; аввал --rollback-run.
+    const blocked = await run(() => tool.runRestore(deps, { project: PROJECT, restore: r.backupFile, apply: true }));
+    assert.deepStrictEqual([blocked.applied, blocked.blocked], [0, 1], JSON.stringify(blocked));
+    assert.strictEqual((await get(`users/${p.E}`)).treeComponentId, `cmp_${p.I}`, 'tegilmadi');
+    await pump(() => tool.runRollback(deps, { project: PROJECT, rollbackRun: r.runId, apply: true }));
+    await pump(() => tool.runRestore(deps, { project: PROJECT, restore: r.backupFile, apply: true }));
     assert.deepStrictEqual([(await get(`users/${p.E}`)).treeComponentId, (await get(`tree_persons/${p.sE}`)).claimedBy], [`cmp_${p.E}`, p.E]);
+    assert.strictEqual((await db.collection(`relatives/${p.E}/people`).where('isSelf', '==', true).get()).size, 1, 'bitta isSelf');
+    assert.strictEqual((await get(`tree_persons/${p.dE}`)).componentId, `cmp_${p.E}`, 'E oilasi o\'z joyida');
     fs.unlinkSync(r.backupFile);
     const prog = path.join(path.dirname(r.backupFile), `fl2tree_${PROJECT}.progress.json`);
     if (fs.existsSync(prog)) fs.unlinkSync(prog);
@@ -345,6 +352,110 @@ async function main() {
         { env: { ...process.env, FIRESTORE_EMULATOR_HOST: '' }, stdio: 'pipe' });
     } catch (e) { msg = String(e.stderr || e.message); }
     assert.ok(/confirm-production/.test(msg), msg.slice(0, 300));
+  });
+
+  // ════════════════════ Аудит топилмалари (fixer, 2026-12-24) ════════════════════
+  await check('M9 (F6) claim\'dan keyin uzilish: treePlacement in_progress + claim historyId; qayta --apply qolgan qadamlarni bajaradi; --rollback-run hammasini qaytaradi', async () => {
+    // (а) claim ўртасида узилиш (claiming): ensureMyTree (E) давом эттиради — бонус йўқ (MIGRATION), жойлаштириш ҳам тугайди.
+    await clearEmulator();
+    const pa = await seedPair('sister');
+    const g0 = (await db.collection('incentive_grants').get()).size;
+    const proto = admin.firestore.WriteBatch.prototype;
+    const orig = proto.commit;
+    // T1'дан кейинги биринчи batch (қайта белгилаш) йиқилади — claim `claiming`да қолади.
+    let fired = false;
+    const flDoc = db.doc(`tree_link_invites/fl_${pa.pk}`);
+    proto.commit = async function commit(...a) {
+      if (!fired && ((await flDoc.get()).data() || {}).status === 'claiming') { fired = true; throw new Error('uzilish'); }
+      return orig.apply(this, a);
+    };
+    try { await run(() => deps.core.placeFamilyLinkInTree(pa.pk, { apply: true, runId: 'rM9a' })); } catch (e) { /* uzilish */ } finally { proto.commit = orig; }
+    assert.strictEqual((await get(`tree_link_invites/fl_${pa.pk}`)).status, 'claiming');
+    await pump(() => fns.ensureMyTree.run({}, ctxOf(pa.E)));
+    const fa = await get(`tree_link_invites/fl_${pa.pk}`);
+    assert.deepStrictEqual([fa.status, (fa.bonus || {}).code], ['accepted', 'MIGRATION'], JSON.stringify(fa.bonus));
+    assert.strictEqual((await db.collection('incentive_grants').get()).size, g0, 'bonus berilmadi');
+    assert.strictEqual(((await get(`family_links/${pa.pk}`)).treePlacement || {}).status, 'placed');
+    assert.strictEqual(await relOf(pa), 'sibling');
+    // (б) claim'дан кейин узилиш.
+    await clearEmulator();
+    const p = await seedPair('brother');
+    let crashed = false;
+    try {
+      await pump(() => deps.core.placeFamilyLinkInTree(p.pk, { apply: true, runId: 'rM9',
+        onStep: (s) => { if (s === 'claim') throw new Error('uzilish'); } }));
+    } catch (e) { crashed = true; }
+    assert.ok(crashed, 'uzilish simulyatsiyasi');
+    const t1 = (await get(`family_links/${p.pk}`)).treePlacement;
+    assert.deepStrictEqual([t1.status, t1.runId, (t1.historyIds || []).length], ['in_progress', 'rM9', 1], JSON.stringify(t1));
+    const r = await place({ apply: true, pair: p.pk });
+    assert.strictEqual(r.rows[0].status, 'placed', JSON.stringify(r.rows));
+    assert.strictEqual(await relOf(p), 'sibling');
+    assert.strictEqual(await get(`tree_persons/${p.dE}`), undefined, 'dE birlashdi');
+    const t2 = (await get(`family_links/${p.pk}`)).treePlacement;
+    assert.ok(t2.historyIds.length >= 3 && t2.historyIds[0] === t1.historyIds[0], JSON.stringify(t2));
+    const rb = await pump(() => tool.runRollback(deps, { project: PROJECT, rollbackRun: t2.runId, apply: true }));
+    assert.deepStrictEqual([rb.rolledBack, rb.conflicts], [1, 0], JSON.stringify(rb.rows));
+    const uE = await get(`users/${p.E}`);
+    assert.deepStrictEqual([uE.treePersonId, uE.treeComponentId], [p.sE, `cmp_${p.E}`]);
+    assert.strictEqual((await get(`tree_persons/${p.dE}`)).componentId, `cmp_${p.E}`);
+  });
+
+  await check('M10 (F8) mergeSlot rollback: I\'ning mavjud CRM yozuvi (dI) joyida qoladi, birlashtirilgan yozuv (zSame) qaytadi, X egasi o\'zgarmaydi', async () => {
+    await clearEmulator();
+    const m = await seedPair('father');
+    await db.doc('tree_persons/zSame').set({ fullName: `Erkin${seq}`, gender: 'male', componentId: `cmp_${m.I}`, ownerUid: m.I });
+    await db.doc(`relatives/${m.I}/people/zSame`).set({ fullName: `Erkin${seq}`, relationDegree: 'Ота', notes: 'I izohi' });
+    await db.doc(`relatives/${m.I}/people/zSame/photos/z1`).set({ url: 'https://x/z1.jpg' });
+    await db.doc(`tree_persons/${m.sI}`).set({ fatherId: 'zSame' }, { merge: true });
+    const r = await place({ apply: true });
+    assert.strictEqual(r.byStatus.placed, 1, JSON.stringify(r.rows));
+    assert.ok(await get(`relatives/${m.I}/people/${m.dI}/photos/z1`), 'albom ko\'chdi');
+    const rb = await pump(() => tool.runRollback(deps, { project: PROJECT, rollbackRun: r.runId, apply: true }));
+    assert.deepStrictEqual([rb.rolledBack, rb.conflicts], [1, 0], JSON.stringify(rb.rows));
+    const dI = await get(`relatives/${m.I}/people/${m.dI}`);
+    assert.ok(dI, 'I CRM yozuvi joyida');
+    assert.deepStrictEqual([dI.phone, dI.notes || ''], [`+${m.E}`, ''], JSON.stringify(dI));
+    assert.strictEqual((await get(`relatives/${m.I}/people/zSame`)).notes, 'I izohi');
+    assert.ok(await get(`relatives/${m.I}/people/zSame/photos/z1`), 'albom qaytdi');
+    assert.strictEqual(await get(`relatives/${m.I}/people/${m.dI}/photos/z1`), undefined);
+    assert.strictEqual((await get(`tree_persons/${m.dI}`)).ownerUid, m.I, 'X egasi saqlandi');
+    assert.ok(await get('tree_persons/zSame'));
+  });
+
+  await check('M11 (F10) LINK_ONLY: claim muvaffaqiyatsiz - yaratilgan tugun o\'chiriladi; qayta yurish ortiqcha nusxa yaratmaydi', async () => {
+    await clearEmulator();
+    const p = await seedPair('brother', { noDI: true });
+    await db.doc(`tree_persons/${p.sE}`).set({ claimedBy: '998900000001', createdBy: '998900000001' }, { merge: true });
+    const eName = `Erkin${seq}`;
+    const strays = async () => (await db.collection('tree_persons').where('componentId', '==', `cmp_${p.I}`).get()).docs
+      .filter((d) => d.data().fullName === eName).length;
+    for (let i = 0; i < 2; i += 1) {
+      const r = await place({ apply: true });
+      assert.strictEqual(r.rows[0].status, 'conflict', JSON.stringify(r.rows));
+      assert.strictEqual(await strays(), 0, `yurish ${i + 1}: ortiqcha tugun`);
+    }
+    await db.doc(`tree_persons/${p.sE}`).set({ claimedBy: p.E, createdBy: p.E }, { merge: true });
+    const ok = await place({ apply: true });
+    assert.strictEqual(ok.rows[0].status, 'placed', JSON.stringify(ok.rows));
+    const comp = (await get(`users/${p.E}`)).treeComponentId;
+    const mine = (await db.collection('tree_persons').where('componentId', '==', comp).get()).docs
+      .filter((d) => d.data().createdBy === p.I && !d.data().isPlaceholder && d.id !== p.sI);
+    assert.strictEqual(mine.length, 1, `E uchun bitta tugun: ${mine.map((d) => d.id)}`);
+    assert.strictEqual(mine[0].data().claimedBy, p.E);
+  });
+
+  await check('M12 (F3) hook chegarasi tarix va users sonini ham hisoblaydi (tugunlar kam, tarix ko\'p - queued); chegara ichida - joylashadi', async () => {
+    await clearEmulator();
+    const p = await seedPair('father');
+    const b = db.batch();
+    for (let i = 0; i < 10; i += 1) b.set(db.doc(`tree_history/hE${i}`), { type: 'edit', componentId: `cmp_${p.E}`, actorUid: p.E, summary: 'x', data: {} });
+    await b.commit();
+    const q = await pump(() => deps.core.placeFamilyLinkInTree(p.pk, { apply: true, runId: 'rM12', maxAbsorb: 5 }));
+    assert.deepStrictEqual([q.status, q.code], ['queued', 'COMPONENT_LARGE'], JSON.stringify(q));
+    assert.strictEqual((await get(`users/${p.E}`)).treeComponentId, `cmp_${p.E}`);
+    const ok = await pump(() => deps.core.placeFamilyLinkInTree(p.pk, { apply: true, runId: 'rM12', maxAbsorb: 20 }));
+    assert.strictEqual(ok.status, 'placed', JSON.stringify(ok));
   });
 
   // Тест backup/прогресс файллари (фақат шу demo лойиҳаники) тозаланади.

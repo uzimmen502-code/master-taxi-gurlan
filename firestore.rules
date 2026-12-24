@@ -45,6 +45,10 @@ service cloud.firestore {
             'deletion', 'deleted', 'deletedAt', 'revivedAt',
             // (`myTreeComponent()`) — эгаси ўзи ёзса бошқа оиланинг дарахтини ўқирди.
             'treeComponentId',
+            // «Мен» тугуни id'си (ensureMyTree / merge / undo — Admin SDK) — фақат сервер (эга 2026-12-24
+            // «буни чекла», аудит H2): эгаси бегона тугун id'сини ёзиб `ensureMyTree` чақирса, тугун унга ўтарди.
+            // Илова бу майдонни ёзмайди, фақат ўқийди (tree_repository.dart). Тест: tree_person_id_rules.test.js
+            'treePersonId',
             // Рағбат қолдиғи (incentives.js, эга 2026-11-02) — фақат сервер.
             'incentiveBalance', 'incentiveUpdatedAt',
             // Суғурта муддати (car_insurance.js: insuranceSetMyExpiry / агент полиси, source 'ava') ва
@@ -1243,6 +1247,8 @@ service cloud.firestore {
                'realtyUnlocksLeft', 'realtyOwnerKey',
                'realtyPro', 'realtyTeamOwner', 'accountId',
                'payoutKycVerified', 'security', 'treeComponentId',
+               // «Мен» тугуни id'си — фақат сервер (эга 2026-12-24, аудит H2; walletFieldsUntouched изоҳи).
+               'treePersonId',
                'deletion', 'deleted', 'deletedAt', 'revivedAt',
                'incentiveBalance', 'incentiveUpdatedAt',
                'carInsurance', 'telegramId', 'telegramUsername', 'telegramLinkedAt',

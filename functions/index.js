@@ -1399,6 +1399,8 @@ async function notifyUserInApp({
   channelId = '',
   // Детерминистик ID берилса — ҳужжат ТЎЛИҚ алмаштирилади («Хабарлар»да фақат охирги эслатма; эга 2026-11-28).
   newsDocId = '',
+  // true — фақат «Хабарлар»га ёзилади, FCM push юборилмайди (оилавий хабар push'и ўчирилган — S5, эга 2026-12-24 §17а-4).
+  skipPush = false,
 }) {
   const uid = canonicalUid(userId);
   if (uid.length < 9) return;
@@ -1434,6 +1436,7 @@ async function notifyUserInApp({
     await db.collection('admin_news').add(newsData);
   }
 
+  if (skipPush) return;
   const userDoc = await db.collection('users').doc(uid).get();
   const token = userDoc.data()?.fcmToken;
   if (!token) return;
@@ -20912,6 +20915,18 @@ exports.saveTreeNode = functions.https.onCall(async (data, context) => {
 require('./tree_family').attachTreeFamily(exports, {
   functions, db, admin, fnCaps, treeCore, datingCallerUid, canonicalUid, notifyUserInApp,
   publicBase: AVA_PUBLIC_BASE, playUrl: AVA_PLAY_URL, apkUrl: AVA_APP_DOWNLOAD_PAGE,
+});
+
+// «AVA оилавий тармоғи» S5 (эга 2026-12-24 §17а/§17б): оилавий хабарлар, маросим янгилаш/бекор, альбомлар, тасдиқ, робот
+// эслатмалари. Ягона созлама `settings/family_network` (family_config.js; ҳужжат йўқ = OFF).
+const familyCfgApi = require('./family_config').attachFamilyConfig(exports, {
+  functions, db, admin, requireCallerRoles, callerUid: datingCallerUid,
+});
+require('./family_messages').attachFamilyMessages(exports, {
+  functions, db, admin, fnCaps, treeCore, datingCallerUid, canonicalUid, notifyUserInApp, phoneGate, cfgApi: familyCfgApi,
+});
+require('./family_robot').attachFamilyRobot(exports, {
+  functions, db, admin, fnCaps, treeCore, canonicalUid, notifyUserInApp, cfgApi: familyCfgApi,
 });
 
 // ══════════════════════════════════════

@@ -8,7 +8,7 @@
  *
  * API (spec §5): buildGraph(nodes, redirectMap, {table}?) · kinshipFrom(G, egoId) → Map<id, Row> ·
  * generationsFrom(G, rootId) · recipientsByDirection(G, egoId, sides, {groups?, rows?}) ·
- * birthdayAudience(G, personId, maxDegree) · directRelation(small, fromId, toId, redirectMap?) · compareAge(G, a, b) ·
+ * birthdayAudience(G, personId, maxDegree) · exSpouseSideIds(G, egoId) (S5) · directRelation(small, fromId, toId, redirectMap?) · compareAge(G, a, b) ·
  * ENGINE_V. Ёрдамчи: resolveId, validateTable.
  *
  * Row = {id, code, side, group, degree, alt?, half?, order?, pairId?, alsoMother?}. Исм, сурат, вафот каби кўриниш
@@ -1007,6 +1007,34 @@ function birthdayAudience(G, personId, maxDegree) {
  * (пулга оид — тахмин йўқ). small: тугунлар рўйхати (боғланиш id'лари redirect'дан ҳал қилинган ёки redirectMap
  * берилган; рўйхатда йўқ ота-она id'си ҳам солиштирилади) ёки buildGraph натижаси.
  */
+/**
+ * Собиқ турмуш ўртоғи томони (S5 §6, C17; эга 2026-12-24 §17а-3 «розиман»): ego'нинг ажрашган шериклари, уларнинг
+ * қон-қариндошлари ва ҳозирги шериклари — ego'нинг ўз қон-қариндоши (масалан умумий фарзанд) ёки ҳозирги/марҳум турмуш
+ * ўртоғи томони бўлмаса. Оилавий хабар «Кимларга?» сукутда буларни чиқаради (муаллиф қўлда қўша олади). → Set<id>.
+ * `exSpouseKinAsSpouseSide` байроғига боғлиқ ЭМАС (эга қарори ёзилган қоида).
+ */
+function exSpouseSideIds(G, egoId) {
+  assertGraph(G);
+  const out = new Set();
+  const ego = resolveId(G, egoId);
+  if (!ego) return out;
+  const exes = spousesOf(G, ego).filter((sp) => sp.kind === 'divorced').map((sp) => sp.id);
+  if (!exes.length) return out;
+  const keep = new Set([ego, ...bloodKin(G, ego).kin.keys()]);
+  for (const SP of kinSpouseIds(G, ego)) {
+    if (exes.includes(SP)) continue;
+    keep.add(SP);
+    for (const id of bloodKin(G, SP).kin.keys()) keep.add(id);
+  }
+  for (const X of exes) {
+    const add = (id) => { if (id && !keep.has(id)) out.add(id); };
+    add(X);
+    for (const id of bloodKin(G, X).kin.keys()) add(id);
+    for (const sp of spousesOf(G, X)) add(sp.id);
+  }
+  return out;
+}
+
 function directRelation(small, fromId, toId, redirectMap) {
   let nodes;
   let isPair;
@@ -1063,6 +1091,7 @@ module.exports = {
   generationsFrom,
   recipientsByDirection,
   birthdayAudience,
+  exSpouseSideIds,
   directRelation,
   compareAge,
 };

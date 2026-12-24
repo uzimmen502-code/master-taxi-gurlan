@@ -948,6 +948,12 @@ function attachHoliday(exportsObj, deps) {
     const occ = occasions.find((o) => o.kind === 'birthday');
     const stat = { sent: 0, skipped: 0, scanned: 0 };
     if (!occ || occ.stage === 'off') return { ...stat, reason: 'OCCASION_OFF' };
+    // S5 (эга 2026-12-24 §17а-9): робот `public` ва `replaceHolidayBirthdayPush` бўлса — D-5 «саватча» эслатмаси робот
+    // карточкасига қўшилади (family_robot.js, `basket:true`), алоҳида push йўқ. Флаг туширилса — deploy'сиз эскидек.
+    // `holiday_occasions` birthday OFF ЭМАС (ўз туғилган кун эслатмаси ҳам ўчарди). Ўз туғилган кун (runSelf…) ўзгармайди.
+    const famSnap = await db.collection('settings').doc('family_network').get();
+    const fam = require('./family_config').normalizeSettings(famSnap.exists ? famSnap.data() : null);
+    if (fam.stages.robotBirthdays === 'public' && fam.replaceHolidayBirthdayPush) return { ...stat, reason: 'REPLACED_BY_ROBOT' };
     const today = dateKeyOf(nowMs);
     const days = remindDaysOf(occ);
     const { target, mds } = birthdayMdTargets(today, days);

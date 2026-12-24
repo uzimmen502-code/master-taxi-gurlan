@@ -819,9 +819,12 @@ function attachDailyDigest(exportsObj, deps) {
       const cfg = await settings();
       const user = await userDocOf(key);
       const districtId = user && typeof user.data.districtId === 'string' ? user.data.districtId : '';
+      // S5 робот (эга 2026-12-24 §17а-8): «Бугун AVA'да» ва илова очилганда робот хабари — `family_robot_daily` 1 ўқиш.
+      // Дайджест босқичидан мустақил (робот ўз босқичи билан режалайди); `waiting.birthdays` ўзгармайди (эски иловалар).
+      const family = await require('./family_robot').familyDigestFor(db, key, now()).catch(() => null);
       if (!user || !stageAllows(cfg, key, districtId)) {
         log({ action: 'getMyDigest', result: 'disabled', userId: tail(key), stage: cfg.stage });
-        return { ok: true, enabled: false };
+        return family ? { ok: true, enabled: false, family } : { ok: true, enabled: false };
       }
       const nowMs = now();
       const day = holiday.dateKeyOf(nowMs);
@@ -886,6 +889,7 @@ function attachDailyDigest(exportsObj, deps) {
         ok: true, enabled: true, schema: SCHEMA, day, districtId: districtId || null,
         waiting: { favoriteDrops, searches, views, parcels: [...sent, ...incoming], birthdays },
       };
+      if (family) out.family = family;
       log({ action: 'getMyDigest', result: 'ok', userId: tail(key), terms: terms.length, rows: favoriteDrops.length + searches.length
         + (views ? 1 : 0) + sent.length + incoming.length + birthdays.length, duration: Date.now() - started });
       return out;

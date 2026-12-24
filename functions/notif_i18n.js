@@ -16,6 +16,60 @@ const DEFAULT_LANG = 'uz_Cyrl';
 const LANGS = ['uz_Cyrl', 'uz_Latn', 'ru'];
 
 const MESSAGES = {
+  // «AVA оилавий тармоғи» S5 (эга 2026-12-24): оилавий хабарлар. {type} — REST_FRAGMENTS.family_type_*, {author} — исм,
+  // {when} — сана · вақт · манзил. Эркин матн push'га кирмайди (§6). Таъзия — хотиржам: эмодзисиз (эга §17а-10).
+  family_msg_new: {
+    uz_Cyrl: { title: '{type}: {author}', body: '{when}' },
+    uz_Latn: { title: '{type}: {author}', body: '{when}' },
+    ru: { title: '{type}: {author}', body: '{when}' },
+  },
+  family_msg_changed: {
+    uz_Cyrl: { title: 'Ўзгарди — {type}: {author}', body: '{when}' },
+    uz_Latn: { title: 'Özgardi — {type}: {author}', body: '{when}' },
+    ru: { title: 'Изменено — {type}: {author}', body: '{when}' },
+  },
+  family_msg_cancelled: {
+    uz_Cyrl: { title: 'Бекор қилинди — {type}: {author}', body: '{when}' },
+    uz_Latn: { title: 'Bekor qilindi — {type}: {author}', body: '{when}' },
+    ru: { title: 'Отменено — {type}: {author}', body: '{when}' },
+  },
+  // Робот (кунига битта push, 09:00): туғилган кунлар ва маросимлар бир карточкада (эга §17а-7/8).
+  family_robot_bd_one: {
+    uz_Cyrl: { title: '🎂 {days} кундан кейин {name}нинг туғилган куни', body: 'AVA робот эслатади. Табрикни олдиндан тайёрлаб қўйинг.' },
+    uz_Latn: { title: '🎂 {days} kundan keyin {name}ning tuğilgan kuni', body: 'AVA robot eslatadi. Tabrikni oldindan tayyorlab qöying.' },
+    ru: { title: '🎂 Через {days} дн. день рождения: {name}', body: 'Напоминание робота AVA. Подготовьте поздравление заранее.' },
+  },
+  family_robot_bd_today: {
+    uz_Cyrl: { title: '🎂 Бугун {name}нинг туғилган куни', body: 'Табриклашни унутманг.' },
+    uz_Latn: { title: '🎂 Bugun {name}ning tuğilgan kuni', body: 'Tabriklaşni unutmang.' },
+    ru: { title: '🎂 Сегодня день рождения: {name}', body: 'Не забудьте поздравить.' },
+  },
+  family_robot_bd_many: {
+    uz_Cyrl: { title: '🎂 Яқинларингизнинг туғилган кунлари', body: '{names}' },
+    uz_Latn: { title: '🎂 Yaqinlaringizning tuğilgan kunlari', body: '{names}' },
+    ru: { title: '🎂 Дни рождения близких', body: '{names}' },
+  },
+  family_robot_cer: {
+    uz_Cyrl: { title: '📅 {title}', body: '{when}' },
+    uz_Latn: { title: '📅 {title}', body: '{when}' },
+    ru: { title: '📅 {title}', body: '{when}' },
+  },
+  family_robot_cer_calm: {
+    uz_Cyrl: { title: '{title}', body: '{when}' },
+    uz_Latn: { title: '{title}', body: '{when}' },
+    ru: { title: '{title}', body: '{when}' },
+  },
+  family_robot_mix: {
+    uz_Cyrl: { title: 'AVA робот: бугунги оилавий эслатмалар', body: '{n} та эслатма. Очиб кўринг.' },
+    uz_Latn: { title: 'AVA robot: bugungi oilaviy eslatmalar', body: '{n} ta eslatma. Oçib köring.' },
+    ru: { title: 'Робот AVA: семейные напоминания на сегодня', body: 'Напоминаний: {n}. Откройте, чтобы посмотреть.' },
+  },
+  // Юборувчига кунига БИТТА хулоса, 19:30 (эга 2026-12-24 §17б); ҳар тасдиқ учун алоҳида push ЙЎҚ.
+  family_confirm_summary: {
+    uz_Cyrl: { title: '✅ Хабарингиз тасдиқланди', body: 'Бугун {n} киши тасдиқлади: {title}' },
+    uz_Latn: { title: '✅ Xabaringiz tasdiqlandi', body: 'Bugun {n} kişi tasdiqladi: {title}' },
+    ru: { title: '✅ Ваше сообщение подтвердили', body: 'Сегодня подтвердили: {n} — {title}' },
+  },
   auto_shift_driver: {
     uz_Cyrl: { title: '⏱ Рейс {hours} соатга сурилди', body: 'Салон тўлмади. Янги жўнаш вақти {time} ({n}/{max}).' },
     uz_Latn: { title: '⏱ Reys {hours} soatga surildi', body: 'Salon tölmadi. Yangi jönaş vaqti {time} ({n}/{max}).' },
@@ -539,6 +593,16 @@ Object.assign(MESSAGES, {
  * бўлмаганда. Сабаб КОДЛАРИ клиентда ҳам шу маънода таржима қилинади (`restaurants_reject_code_*`).
  */
 const REST_FRAGMENTS = Object.freeze({
+  // S5 оилавий хабар турлари (концепция §9, C1) — push сарлавҳаси.
+  family_type_wedding: { uz_Cyrl: 'Никоҳ тўйи', uz_Latn: 'Nikoh töyi', ru: 'Свадьба' },
+  family_type_circumcision: { uz_Cyrl: 'Суннат тўйи', uz_Latn: 'Sunnat töyi', ru: 'Суннат той' },
+  family_type_birth: { uz_Cyrl: 'Фарзанд туғилиши', uz_Latn: 'Farzand tuğilişi', ru: 'Рождение ребёнка' },
+  family_type_birthday: { uz_Cyrl: 'Туғилган кун', uz_Latn: 'Tuğilgan kun', ru: 'День рождения' },
+  family_type_gathering: { uz_Cyrl: 'Оилавий йиғилиш', uz_Latn: 'Oilaviy yiğiliş', ru: 'Семейная встреча' },
+  family_type_hajj_umrah: { uz_Cyrl: 'Ҳаж ва умра', uz_Latn: 'Haj va umra', ru: 'Хадж и умра' },
+  family_type_condolence: { uz_Cyrl: 'Таъзия хабари', uz_Latn: 'Taʼziya xabari', ru: 'Соболезнование' },
+  family_type_album: { uz_Cyrl: 'Фотоальбом', uz_Latn: 'Fotoalbom', ru: 'Фотоальбом' },
+  family_type_other: { uz_Cyrl: 'Оилавий хабар', uz_Latn: 'Oilaviy xabar', ru: 'Семейное сообщение' },
   offer_trip: { uz_Cyrl: ' · мижозгача {km} км', uz_Latn: ' · mijozgaça {km} km', ru: ' · до клиента {km} км' },
   offer_buyout: { uz_Cyrl: ' · нақд (выкуп {amount} сўм)', uz_Latn: ' · naqd (vykup {amount} söm)', ru: ' · наличные (выкуп {amount} сум)' },
   restaurant_default: { uz_Cyrl: 'Ресторан', uz_Latn: 'Restoran', ru: 'Ресторан' },

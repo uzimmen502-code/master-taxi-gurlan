@@ -89,6 +89,9 @@ check('T-K0 жадвал: codesV=2 (12-24 younger_brother_wife), ENGINE_V=1, ҳ�
   assert.strictEqual(TABLE.codes.brother_wife.group, 'children_in_law');
   assert.strictEqual(TABLE.codes.younger_brother_wife.group, 'children_in_law');
   assert.strictEqual(TABLE.codes.younger_brother_wife.degree, TABLE.codes.brother_wife.degree);
+  // Эга 12-24 тузатиши: «Келин» битта ёрлиқ — ўғилнинг хотини ва уканинг хотини (код ва даража алоҳида).
+  assert.strictEqual(TABLE.codes.younger_brother_wife.uz_Cyrl, TABLE.codes.daughter_in_law.uz_Cyrl);
+  assert.strictEqual(TABLE.codes.younger_brother_wife.uz_Cyrl, 'Келин');
   assert.strictEqual(TABLE.codes.grandmother.side, 'line');
   assert.strictEqual(TABLE.codes.ex_spouse.side, 'close');
   assert.strictEqual(TABLE.codes.co_parent_in_law.side, 'other');

@@ -104,7 +104,7 @@
     "son_in_law": { "uz_Cyrl": "Куёв", "side": "close", "group": "children_in_law", "degree": 3 },
     "child_spouse": { "uz_Cyrl": "Келин ёки куёв", "side": "close", "group": "children_in_law", "degree": 3 },
     "brother_wife": { "uz_Cyrl": "Янга", "side": "close", "group": "children_in_law", "degree": 3, "q": "Q2" },
-    "younger_brother_wife": { "uz_Cyrl": "Келин (уканинг хотини)", "side": "close", "group": "children_in_law", "degree": 3, "q": "Q2" },
+    "younger_brother_wife": { "uz_Cyrl": "Келин", "side": "close", "group": "children_in_law", "degree": 3, "q": "Q2" },
     "sister_husband": { "uz_Cyrl": "Почча (язна)", "side": "close", "group": "children_in_law", "degree": 3, "q": "Q2" },
     "sibling_spouse": { "uz_Cyrl": "Ака-ука ёки опа-сингилнинг турмуш ўртоғи", "side": "close", "group": "children_in_law", "degree": 3, "q": "Q2" },
     "grandchild_spouse": { "uz_Cyrl": "Набиранинг турмуш ўртоғи", "side": "close", "group": "children_in_law", "degree": 4 },

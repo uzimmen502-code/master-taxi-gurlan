@@ -15,6 +15,15 @@
  * майдонларини getFamilyView тугундан қўшади (§7); телефон ва claimedBy қаторда ЙЎҚ (§40).
  * G.stats — фақат сонлар (лог учун, PII йўқ): nodes, invalid, duplicates, superseded, droppedRefs, selfRefs,
  * spouseOneSided (§5.1 `TREE_SPOUSE_ONE_SIDED`).
+ *
+ * Spec сўзма-сўз айтмаган талқинлар (PROPOSED — олтин векторларда қулфланган, ҳисоботда рўйхат):
+ *  - LCA: аждоддан пастга root томондан келинган бола орқали тушилмайди (ота ўзи «амаки» бўлиб чиқмасин); турли
+ *    бола орқали ажралган ҳар йўл — алоҳида номзод (икки йўлли аждод, амакивачча-никоҳ → alt).
+ *  - S·B'да ego'нинг ўз авлодлари (умумий фарзандлар чизиғи), B·S'да ego'нинг аждодлари номзод эмас.
+ *  - pairId'ли ҲАММА кодлар шерик томони ва гуруҳида (§5.6 умумий қоида; relative_spouse ҳам).
+ *  - (1, b≥4) blood_relative — «Яқин оила»/жиянлар (closeGroup); жинси номаълум, ёши маълум ака-ука — sibling + order.
+ *  - Келин/куёв, янга/почча — R жинсидан (номаълум бўлса турмуш ўртоғиникидан); ўгай ота/она — R жинси, охири слот.
+ *  - Сана — энг яқин UTC ярим тунига яхлитланган кун (Тошкент, UTC ва қурилма минтақаси ярим туни — бир кун).
  */
 const DEFAULT_TABLE = require('./tree_kinship_codes.json');
 
@@ -57,6 +66,17 @@ const ENGINE_CODES = Object.freeze([
   'spouse_elder_sister', 'spouse_younger_sister', 'spouse_sister', 'spouse_sibling', 'spouse_sibling_spouse',
   'spouse_sibling_child', 'spouse_grandparent', 'spouse_relative', 'co_parent_in_law', 'relative', 'unlinked',
 ]);
+/** Қон кодлари — жадвалда side 'line' (биринчи қадам чизиғи) бўлиши мумкин бўлганлар. */
+const BLOOD_CODES = new Set([
+  'father', 'mother', 'parent', 'grandfather', 'grandmother', 'grandparent', 'great_grandfather', 'great_grandmother',
+  'great_grandparent', 'ancestor', 'son', 'daughter', 'child', 'grandson', 'granddaughter', 'grandchild', 'great_grandchild',
+  'great_great_grandchild', 'descendant', 'elder_brother', 'younger_brother', 'brother', 'elder_sister', 'younger_sister',
+  'sister', 'sibling', 'nephew', 'niece', 'sibling_child', 'grand_nephew', 'paternal_uncle', 'paternal_aunt', 'maternal_uncle',
+  'maternal_aunt', 'parent_sibling', 'paternal_uncle_child', 'paternal_aunt_child', 'maternal_uncle_child', 'maternal_aunt_child',
+  'parent_sibling_child', 'grandparent_sibling', 'blood_relative',
+]);
+/** pairId'ли кодлар (§6): шерик — ego'нинг қон-қариндоши (ёки турмуш ўртоғининг ака-укаси); side 'partner' бўлиши мумкин. */
+const PAIR_CODES = new Set(['grandparent_spouse', 'parent_sibling_spouse', 'cousin_spouse', 'relative_spouse', 'spouse_sibling_spouse']);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Жадвал
@@ -84,8 +104,9 @@ function validateTable(t) {
     if (!c || typeof c !== 'object') { errors.push(`codes.${code}`); continue; }
     if (![0, 1, 2, 3, 4].includes(c.degree)) errors.push(`codes.${code}.degree`);
     if (c.side === 'partner') {
-      if (c.group !== 'partner') errors.push(`codes.${code}.group`);
+      if (!PAIR_CODES.has(code) || c.group !== 'partner') errors.push(`codes.${code}.side`);
     } else if (c.side === 'line') {
+      if (!BLOOD_CODES.has(code)) errors.push(`codes.${code}.side`);
       if (!inGroups('father', c.group) || !inGroups('mother', c.group)) errors.push(`codes.${code}.group`);
     } else if (SIDE_RANK[c.side] !== undefined) {
       if (!inGroups(c.side, c.group)) errors.push(`codes.${code}.group`);
@@ -93,6 +114,8 @@ function validateTable(t) {
     if (c.closeGroup !== undefined && (c.side !== 'line' || !inGroups('close', c.closeGroup))) errors.push(`codes.${code}.closeGroup`);
   }
   for (const code of ENGINE_CODES) if (!codes[code]) errors.push(`codes.${code}.missing`);
+  const self = codes.self;
+  if (self && (self.side !== 'close' || self.group !== 'self' || self.degree !== 0)) errors.push('codes.self');
   return { ok: errors.length === 0, errors };
 }
 
@@ -751,6 +774,10 @@ function kinshipFrom(G, egoId) {
   const marr = new Map();
   const pushM = (T, c) => { if (T === ego) return; let l = marr.get(T); if (!l) marr.set(T, l = []); l.push(c); };
   const bloodBestSide = (R) => { const c = blood.kin.get(R)[0]; return bloodSide(table, c.code, c); };
+  /** pairId'ли код номзоди: жадвалда side 'partner' — шерикнинг (ҳозирча тахминий) томони, акс ҳолда жадвалдагиси. */
+  const pairCand = (kind, code, partner, partnerSide, pathLen) => ({
+    kind, code, degree: deg(code), side: table.codes[code].side === 'partner' ? partnerSide : table.codes[code].side, pathLen, pairId: partner,
+  });
 
   // S: ego'нинг турмуш ўртоқлари — ҳозирги/марҳум (1), собиқ (4, Q3).
   for (const sp of spousesOf(G, ego)) {
@@ -785,10 +812,9 @@ function kinshipFrom(G, egoId) {
     for (const T of kinSpouseIds(G, R)) {
       if (T === ego || blood.ancestors.has(T)) continue;
       const code = bloodSpouseCode(G, ego, R, T, rc);
-      const pair = table.codes[code].side === 'partner';
-      const cand = { kind: 'BS', code, degree: deg(code), side: pair ? bloodBestSide(R) : table.codes[code].side, pathLen: rc.a + rc.b + 1 };
-      if (pair) cand.pairId = R;
-      pushM(T, cand);
+      const pathLen = rc.a + rc.b + 1;
+      pushM(T, PAIR_CODES.has(code) ? pairCand('BS', code, R, bloodBestSide(R), pathLen)
+        : { kind: 'BS', code, degree: deg(code), side: table.codes[code].side, pathLen });
     }
   }
   // S·B·S: SP'нинг ака-ука/опа-сингилининг турмуш ўртоғи — бажа/овсин.
@@ -797,7 +823,7 @@ function kinshipFrom(G, egoId) {
       if (Z === ego || !(list[0].a === 1 && list[0].b === 1)) continue;
       for (const T of kinSpouseIds(G, Z)) {
         if (T === ego || T === SP) continue;
-        pushM(T, { kind: 'SBS', code: 'spouse_sibling_spouse', degree: deg('spouse_sibling_spouse'), side: 'spouse', pathLen: 4, pairId: Z });
+        pushM(T, pairCand('SBS', 'spouse_sibling_spouse', Z, 'spouse', 4));
       }
     }
   }
@@ -854,13 +880,14 @@ function kinshipFrom(G, egoId) {
     rows.set(id, row);
   }
 
-  // pairId қатори шеригининг томони ва гуруҳида (§5.6); занжир бўлса — шерик аввал ҳал қилинади.
+  // pairId қатори (жадвалда side 'partner') шеригининг томони ва гуруҳида (§5.6); занжир бўлса — шерик аввал.
   const done = new Set();
+  const follows = (row) => !!row.pairId && table.codes[row.code].side === 'partner';
   const settle = (row, path) => {
-    if (!row.pairId || done.has(row.id)) return;
+    if (!follows(row) || done.has(row.id)) return;
     const p = rows.get(row.pairId);
-    if (p && p.pairId && !path.has(p.id)) { path.add(row.id); settle(p, path); }
-    if (p && (!p.pairId || done.has(p.id))) {
+    if (p && follows(p) && !path.has(p.id)) { path.add(row.id); settle(p, path); }
+    if (p && (!follows(p) || done.has(p.id))) {
       row.side = p.side;
       row.group = p.group;
       if (p.alsoMother) row.alsoMother = true; else delete row.alsoMother;

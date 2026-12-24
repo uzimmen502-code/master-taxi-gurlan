@@ -102,6 +102,9 @@ check('T-K0 жадвал валидатори бузуқ жадвални рад
   assert.strictEqual(bad((t) => { delete t.codes.unlinked; }).ok, false, 'ядро чиқарадиган код жадвалда бўлиши шарт');
   assert.strictEqual(bad((t) => { t.options.evil = true; }).ok, false);
   assert.strictEqual(bad((t) => { t.codes.blood_relative.closeGroup = 'far'; }).ok, false);
+  assert.strictEqual(bad((t) => { t.codes.wife.side = 'line'; t.codes.wife.group = 'far'; }).ok, false, "'line' фақат қон кодида");
+  assert.strictEqual(bad((t) => { t.codes.son.side = 'partner'; t.codes.son.group = 'partner'; }).ok, false, "'partner' фақат pairId кодида");
+  assert.strictEqual(bad((t) => { t.codes.self.degree = 1; }).ok, false);
   assert.throws(() => K.buildGraph([], {}, { table: JSON.parse(JSON.stringify({ ...TABLE, codesV: 0 })) }), /TREE_KINSHIP_TABLE_INVALID/);
 });
 
@@ -297,6 +300,17 @@ check('T-K1 Q2 жойлашуви маълумотдан: жадвал ўзга�
   assert.strictEqual(rowStr(rows.get('MF')), 'grandfather father grandparents 2');
   assert.strictEqual(rowStr(rows.get('MM')), 'grandmother mother grandparents 2', 'фақат ўзгарган код');
   assert.strictEqual(rowStr(rows.get('MFW2')), 'grandparent_spouse father grandparents 4 pair=MF', 'шерик қатори шерик билан бирга');
+  // pairId'ли кодга қатъий томон/гуруҳ берилса — pairId сақланади, жойлашув жадвалдан (B·S ва S·B·S бир хил).
+  const t2 = JSON.parse(JSON.stringify(TABLE));
+  t2.codes.spouse_sibling_spouse.side = 'spouse';
+  t2.codes.spouse_sibling_spouse.group = 'far';
+  t2.codes.parent_sibling_spouse.side = 'father';
+  t2.codes.parent_sibling_spouse.group = 'far';
+  const r2 = K.kinshipFrom(K.buildGraph(famNodes('K1'), {}, { table: t2 }), 'E');
+  assert.strictEqual(rowStr(r2.get('WBW')), 'spouse_sibling_spouse spouse far 4 pair=WB');
+  assert.strictEqual(rowStr(r2.get('FBW')), 'parent_sibling_spouse father far 4 pair=FB');
+  assert.strictEqual(rowStr(r2.get('MBW')), 'parent_sibling_spouse father far 4 pair=MB');
+  assert.strictEqual(rowStr(r2.get('FSDH')), 'cousin_spouse father ammavachcha 4 pair=FSD', 'ўзгармаган код шерик билан');
 });
 
 // ---------- generationsFrom ----------

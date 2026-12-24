@@ -97,13 +97,14 @@ class FamilyAddCatalog {
 /// Ёрлиғи тўғридан-тўғри қариндошлик моторининг кодидан (`kin_<id>`, tree_kinship_codes.json) олинадиган гуруҳ
 /// чиплари (эга 12-24 «Тузат»: почча, янга, қайноға, қайни, қайнопа, қайнсингил). Ака-уканинг хотини — мотор каби
 /// (эга 12-24 «Келинни ҳам қўш», codesV 2): аканинг (ёки ёши номаълум ака-уканинг) хотини — `brother_wife` («Янга»),
-/// уканинг хотини — `younger_brother_wife` («Келин (уканинг хотини)»; ўғилнинг келинидан ёрлиғи фарқли).
+/// уканинг хотини — мотор коди `younger_brother_wife`, лекин ёрлиқ ўғилнинг хотини билан БИТТА «Келин» (эга 12-24
+/// тузатиши) — шунинг учун алоҳида чип йўқ: «Келин» чипининг «Кимнинг турмуш ўртоғи?» танловида ўғил ва ука.
 const kFamilyKinLabelChips = {
-  'brother_wife', 'younger_brother_wife', 'sister_husband', 'spouse_elder_brother', 'spouse_younger_brother', 'spouse_elder_sister',
+  'brother_wife', 'sister_husband', 'spouse_elder_brother', 'spouse_younger_brother', 'spouse_elder_sister',
   'spouse_younger_sister',
 };
 
-/// «Янга» таянчи — ака ёки ёши номаълум ака-ука (мотор: ёши номаълум — brother_wife); «Келин» — ука.
+/// «Янга» таянчи — ака ёки ёши номаълум ака-ука (мотор: ёши номаълум — brother_wife); «Келин» — ўғил ва ука.
 const _elderOrUnknownBrotherCodes = {'elder_brother', 'brother'};
 const _sisterCodes = {'elder_sister', 'younger_sister', 'sister'};
 const _siblingCodes = {
@@ -207,14 +208,15 @@ FamilyAddCatalog familyAddCatalog(FamilyView view, {String existingId = ''}) {
           relation: 'spouse',
           newGender: 'female',
           picker: FamilyAddPicker.spouseOf,
-          anchors: [for (final r in codes({'son'})) if (noSpouse(r)) r])),
+          // Эга 12-24: «Келин» битта — ўғилнинг ва уканинг хотини (сервер ўзи son_wife/younger_brother_wife ҳисоблайди).
+          anchors: [for (final r in codes({'son', 'younger_brother'})) if (noSpouse(r)) r])),
       chip(FamilyAddChip(
           id: 'son_in_law',
           relation: 'spouse',
           newGender: 'male',
           picker: FamilyAddPicker.spouseOf,
           anchors: [for (final r in codes({'daughter'})) if (noSpouse(r)) r])),
-      // Эга 12-24 «Тузат»: янга = аканинг турмуш ўртоғи, келин = уканинг («Келинни ҳам қўш»), почча = опа/сингилнинг;
+      // Эга 12-24 «Тузат»: янга = аканинг турмуш ўртоғи (уканинг хотини — «Келин» чипида), почча = опа/сингилнинг;
       // қайноға/қайни/қайнопа/қайнсингил — турмуш ўртоғингизнинг ака-ука/опа-сингили (сервер чипи — ака/ука/опа/сингил,
       // таянч — турмуш ўртоғи). Шундай ака/ука бўлмаса (ёки уйланган бўлса) чип яширилади.
       chip(FamilyAddChip(
@@ -223,12 +225,6 @@ FamilyAddCatalog familyAddCatalog(FamilyView view, {String existingId = ''}) {
           newGender: 'female',
           picker: FamilyAddPicker.spouseOf,
           anchors: [for (final r in codes(_elderOrUnknownBrotherCodes)) if (noSpouse(r)) r])),
-      chip(FamilyAddChip(
-          id: 'younger_brother_wife',
-          relation: 'spouse',
-          newGender: 'female',
-          picker: FamilyAddPicker.spouseOf,
-          anchors: [for (final r in codes({'younger_brother'})) if (noSpouse(r)) r])),
       chip(FamilyAddChip(
           id: 'sister_husband',
           relation: 'spouse',

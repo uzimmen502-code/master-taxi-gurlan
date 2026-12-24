@@ -490,6 +490,7 @@ void main() {
       await t.enterText(_k('famn_add_name'), 'Зебо');
       await tapK(t, 'famn_rel_daughter_in_law');
       expect(find.text(tr('famn_pick_spouse_of')), findsOneWidget);
+      await tapK(t, 'famn_anchor_s');
       await save(t);
       c = api.callsOf('addTreeRelative').single;
       expect([c['relation'], c['anchorId'], c['gender']], ['spouse', 's', 'female']);
@@ -511,23 +512,25 @@ void main() {
       expect([c['relation'], c['anchorId'], c['otherParentId']], ['son', 'u', 'uw']);
     });
 
-    testWidgets('Қуда томон: фақат ука бор — «Келин (уканинг хотини)» бор, «Янга» йўқ (эга 12-24); қайноға/қайни/қайнопа/қайнсингил (турмуш ўртоғи); опа-сингил йўқ — почча йўқ', (t) async {
+    testWidgets('Қуда томон: ягона «Келин» чипи (эга 12-24: ўғил ва уканинг хотини — бир ёрлиқ) — «Кимнинг турмуш ўртоғи?» танлови ўғил ва ука; ака йўқ — «Янга» йўқ; қайноға/қайни/қайнопа/қайнсингил; почча йўқ', (t) async {
       final api = await pumpAdd(t);
-      for (final r in ['younger_brother_wife', 'spouse_elder_brother', 'spouse_younger_brother', 'spouse_elder_sister',
+      for (final r in ['daughter_in_law', 'spouse_elder_brother', 'spouse_younger_brother', 'spouse_elder_sister',
         'spouse_younger_sister']) {
         expect(_k('famn_rel_$r'), findsOneWidget, reason: r);
       }
+      expect(_k('famn_rel_younger_brother_wife'), findsNothing, reason: 'иккинчи «Келин» чипи йўқ');
       expect(_k('famn_rel_sister_husband'), findsNothing);
       expect(_k('famn_rel_brother_wife'), findsNothing, reason: 'ака йўқ — янга йўқ');
-      expect(find.text(tr('kin_younger_brother_wife')), findsOneWidget);
-      // Уйланмаган ўғил ҳам бор: ўғилнинг келини ва уканинг хотини — иккита ҳар хил ёрлиқли чип.
-      expect(find.text(tr('kin_daughter_in_law')), findsOneWidget);
-      expect(tr('kin_daughter_in_law') == tr('kin_younger_brother_wife'), isFalse);
+      expect(find.text(tr('kin_daughter_in_law')), findsOneWidget, reason: 'битта «Келин»');
+      expect(tr('kin_younger_brother_wife'), tr('kin_daughter_in_law'), reason: 'эга 12-24: битта ёрлиқ');
       expect(find.text(tr('kin_spouse_elder_brother')), findsOneWidget);
       await t.enterText(_k('famn_add_name'), 'Шаҳло');
-      await tapK(t, 'famn_rel_younger_brother_wife');
+      await tapK(t, 'famn_rel_daughter_in_law');
       expect(find.text(tr('famn_pick_spouse_of')), findsOneWidget);
-      expect(summary(t), 'Шаҳло — ${tr('famn_my_younger_brother_wife')} · Бобурнинг турмуш ўртоғи');
+      expect(_k('famn_anchor_s'), findsOneWidget, reason: 'ўғил');
+      expect(_k('famn_anchor_b'), findsOneWidget, reason: 'ука');
+      await tapK(t, 'famn_anchor_b');
+      expect(summary(t), 'Шаҳло — ${tr('famn_my_daughter_in_law')} · Бобурнинг турмуш ўртоғи');
       await save(t);
       var c = api.callsOf('addTreeRelative').single;
       expect([c['relation'], c['anchorId'], c['gender']], ['spouse', 'b', 'female']);
@@ -559,13 +562,13 @@ void main() {
         ],
       });
       for (final r in ['spouse_elder_brother', 'spouse_younger_brother', 'spouse_elder_sister', 'spouse_younger_sister',
-        'brother_wife', 'younger_brother_wife']) {
+        'brother_wife', 'daughter_in_law']) {
         expect(_k('famn_rel_$r'), findsNothing, reason: r);
       }
       expect(_k('famn_rel_sister_husband'), findsOneWidget);
     });
 
-    testWidgets('Қуда томон (эга 12-24 «Келинни ҳам қўш»): уйланмаган ака — «Янга», уйланмаган ука — «Келин (уканинг хотини)»; ёши номаълум — «Янга»', (t) async {
+    testWidgets('Қуда томон (эга 12-24 «Келинни ҳам қўш»): уйланмаган ака — «Янга», уйланмаган ука — «Келин» (ўғил йўқ — танловда фақат ука); ёши номаълум — «Янга»', (t) async {
       final api = await pumpAdd(t, view: {
         'fp': 'x',
         'componentId': 'c',
@@ -579,10 +582,11 @@ void main() {
         ],
       });
       expect(find.text(tr('kin_brother_wife')), findsOneWidget);
-      expect(find.text(tr('kin_younger_brother_wife')), findsOneWidget);
+      expect(find.text(tr('kin_daughter_in_law')), findsOneWidget);
+      expect(_k('famn_rel_younger_brother_wife'), findsNothing);
       await t.enterText(_k('famn_add_name'), 'Малика');
       Finder inPicker(String text) => find.descendant(of: _k('famn_add_picker'), matching: find.text(text));
-      await tapK(t, 'famn_rel_younger_brother_wife');
+      await tapK(t, 'famn_rel_daughter_in_law');
       expect(inPicker('Укам'), findsOneWidget);
       expect(inPicker('Акам'), findsNothing);
       await save(t);

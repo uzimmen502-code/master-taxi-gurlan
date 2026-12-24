@@ -617,10 +617,12 @@ function personKeyOf(id) {
   return null;
 }
 
-/** Исм + туғилган сана бор, «Мен» эмас. */
+/** Исм + туғилган сана бор, «Мен» эмас, вафот этмаган (S1 §9.3, эга 2026-12-24: `isDeceased` — тугундан сервер нусхаси;
+ * вафот белгиланса индекс ўчади → D-5 push ва «Бугун AVA'да» тўхтайди; бекор қилинса — тикланади). */
 function relativeEligible(d) {
   const x = d || {};
   if (x.isSelf === true) return false;
+  if (x.isDeceased === true) return false;
   const name = String(x.firstName || x.fullName || '').trim();
   return !!name && mdOfBirth(x.birthDate) != null;
 }
@@ -896,7 +898,8 @@ function attachHoliday(exportsObj, deps) {
       const ref = db.collection(BD_INDEX).doc(`${ownerId}_${personId}`);
       // «Мен» ёзуви (isSelf) — профилдан синхронланади (index.js syncSelfRelativePerson, users.birthDate) →
       // фойдаланувчининг ЎЗ туғилган куни индекси (эга 2026-11-27). Юбориш олдидан users.birthDate қайта текширилади.
-      const selfMd = after && after.isSelf === true ? mdOfBirth(after.birthDate) : null;
+      // Вафот этган деб белгиланган «Мен» (S1 §9.3, K6) — ўз туғилган куни индекси ҳам ўчади.
+      const selfMd = after && after.isSelf === true && after.isDeceased !== true ? mdOfBirth(after.birthDate) : null;
       const selfRef = db.collection(SELF_BD_INDEX).doc(ownerId);
       const res = await db.runTransaction(async (t) => {
         const [s, ss] = await Promise.all([t.get(ref), t.get(selfRef)]);

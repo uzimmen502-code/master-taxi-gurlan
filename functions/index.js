@@ -19578,22 +19578,11 @@ exports.onRelativePersonWrite = functions.runWith(fnCaps.trigger()).firestore
       // tugunga tegmaymiz. Aks holda egasining shaxsiy tugunini o'chiramiz.
       const redir = await db.collection('tree_redirects').doc(pid).get();
       if (redir.exists) return null;
-      const cur = await db.collection('tree_persons').doc(pid).get();
-      if (cur.exists) {
-        const node = cur.data() || {};
-        const owner = node.ownerUid || '';
-        const claimed = node.claimedBy || null;
-        if (owner === uid && !claimed) {
-          await db.collection('tree_persons').doc(pid).delete();
-        } else if (owner === uid && claimed && claimed !== uid) {
-          // Boshqa hisobga ulangan — daraxtda qoladi, lekin shaxsiy egalik
-          // belgisini olib tashlaymiz (qayta relatives'ga ko'chmasin).
-          await db.collection('tree_persons').doc(pid).set({
-            ownerUid: admin.firestore.FieldValue.delete(),
-            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-          }, { merge: true });
-        }
-      }
+      // Boshqa hisobga ulangan (yoki boshqalar bog'langan — S1 §9.4, TREE_KEEP_SHARED_ON_DELETE) — daraxtda qoladi,
+      // faqat shaxsiy egalik belgisi olinadi; aks holda tugun o'chadi. Tarix v2 `delete`, pending takliflar bekor.
+      await treeCore.releaseOwnedNode(uid, pid, {
+        personal: change.before.exists ? (change.before.data() || {}) : null, action: 'onRelativePersonWrite.delete',
+      });
       return null;
     }
 
@@ -19668,6 +19657,28 @@ exports.onRelativePersonWrite = functions.runWith(fnCaps.trigger()).firestore
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     }, { merge: true });
     const written = Object.keys(node).filter((k) => TREE_SHARED_FIELDS.includes(k));
+    // Тарих v2 (S1 §11): тугун ҲАҚИҚАТАН ўзгарганда — эски рўйхат (addRelativePerson, форма) ва FamilyLinks ёзувидан.
+    // Яратиш — `type:'create'`, таҳрир — `type:'edit'` + legacy data (S0 Undo мос; `before` — фақат умумий майдонлар).
+    const histComp = (cur && cur.componentId) || node.componentId || componentId;
+    if (!cur) {
+      await treeCore.writeTreeHistoryV2(null, {
+        type: 'create', kind: 'trigger_create', componentId: histComp, actorUid: uid,
+        summary: `«${node.fullName || ''}» qo'shildi`, changes: treeCore.historyChangesOf(targetId, null, node, true),
+        data: { nodeId: targetId, ownerUid: uid },
+      });
+    } else if (written.length) {
+      const hb = {};
+      const ha = {};
+      for (const k of [...written, ...('isPlaceholder' in node ? ['isPlaceholder'] : [])]) {
+        hb[k] = cur[k] === undefined ? null : cur[k];
+        ha[k] = node[k];
+      }
+      await treeCore.writeTreeHistoryV2(null, {
+        type: 'edit', kind: 'trigger_edit', componentId: histComp, actorUid: uid,
+        summary: `«${cur.fullName || node.fullName || ''}» таҳрирланди`, changes: treeCore.historyChangesOf(targetId, hb, ha),
+        data: { nodeId: targetId, ownerUid: cur.ownerUid || null, before: hb, lockedChanged: [] },
+      });
+    }
     if (cur && written.length) {
       await syncPersonalCopies(targetId, {
         node: { ...cur, ...node }, skipUid: uid, cleared: written.filter((k) => sameVal(node[k], null)),
@@ -19770,6 +19781,9 @@ exports.sendTreeLinkInvite = functions.https.onCall(async (data, context) => {
     throw new functions.https.HttpsError('not-found', 'tugun yoq');
   }
   const node = nodeSnap.data();
+  // S1 §9.3, §10.1: вафот этган ва номаълум (placeholder) одамга таклиф юборилмайди (3 тилда код).
+  if (node.isDeceased === true) throw treeCore.treeError('TREE_NODE_DECEASED');
+  if (node.isPlaceholder === true) throw treeCore.treeError('TREE_PLACEHOLDER_INVITE');
   if (node.ownerUid !== fromUid) {
     throw new functions.https.HttpsError('permission-denied', 'sizniki emas');
   }
@@ -20214,6 +20228,10 @@ exports.undoTreeOperation = functions.https.onCall(async (data, context) => {
   }
   const h = hSnap.data();
   if (h.undone) return { ok: true, alreadyUndone: true };
+  // S1 §11: `undoable:false` (claim, ўчириш, undo ёзуви…) — қайтарилмайди.
+  if (h.undoable === false) {
+    throw new functions.https.HttpsError('failed-precondition', 'bu amal qaytarib bolmaydi');
+  }
 
   // Ruxsat: shu komponent a'zosi yoki admin.
   const userSnap = await db.collection('users').doc(uid).get();
@@ -20221,6 +20239,9 @@ exports.undoTreeOperation = functions.https.onCall(async (data, context) => {
   if (myComp !== h.componentId) {
     throw new functions.https.HttpsError('permission-denied', 'komponent emas');
   }
+  // S1 §11 (эга 2026-12-24 «розиман», «ҳа, албатта бошла»): v2 ёзуви (янги callable'лар) — умумий ишловчи (майдон
+  // текшируви: кейин ўзгарган бўлса TREE_UNDO_CONFLICT). Legacy ёзувлар — пастдаги мавжуд тармоқлар.
+  if (h.v === 2 && h.undo) return treeCore.undoV2({ uid, myComp, hRef });
 
   const d = h.data || {};
   let batch = db.batch();
@@ -20551,23 +20572,11 @@ exports.deleteRelativePerson = functions.https.onCall(async (data, context) => {
   ops++;
   await flush();
 
-  // tree_persons — onRelativePersonWrite ham ishlaydi; bu yerda aniq tozalash.
+  // tree_persons — onRelativePersonWrite ham ishlaydi; bu yerda aniq tozalash (битта транзакция — триггер билан тарих
+  // бир марта ёзилади; S1 §9.4: бошқалар боғланган тугун қолади, pending таклифлар бекор).
   const redir = await db.collection('tree_redirects').doc(personId).get();
   if (!redir.exists) {
-    const nodeSnap = await db.collection('tree_persons').doc(personId).get();
-    if (nodeSnap.exists) {
-      const node = nodeSnap.data() || {};
-      const owner = node.ownerUid || '';
-      const claimed = node.claimedBy || null;
-      if (owner === uid && !claimed) {
-        await db.collection('tree_persons').doc(personId).delete();
-      } else if (owner === uid && claimed && claimed !== uid) {
-        await db.collection('tree_persons').doc(personId).set({
-          ownerUid: admin.firestore.FieldValue.delete(),
-          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-        }, { merge: true });
-      }
-    }
+    await treeCore.releaseOwnedNode(uid, personId, { personal: row, action: 'deleteRelativePerson' });
   }
 
   // Boshqa qarindoshlardagi osilib qolgan havolalar.
@@ -20661,11 +20670,15 @@ exports.saveTreeNode = functions.https.onCall(async (data, context) => {
       updatedAt: ts(),
     });
     await batch.commit();
-    await writeTreeHistory({
+    // Тарих v2 (S1 §11): `kind:'legacy_save'`, `type:'create'` + legacy data (S0 Undo — мавжуд тармоқ).
+    await treeCore.writeTreeHistoryV2(null, {
       type: 'create',
+      kind: 'legacy_save',
       componentId: myComp,
       actorUid: uid,
+      actorNodeId: me.selfId,
       summary: `«${fields.fullName}» qo'shildi`,
+      changes: treeCore.historyChangesOf(ref.id, null, createFields, true),
       data: { nodeId: ref.id, ownerUid: uid },
     });
     return { ok: true, nodeId: ref.id };
@@ -20737,11 +20750,16 @@ exports.saveTreeNode = functions.https.onCall(async (data, context) => {
     cleared: Object.keys(patch).filter((k) => TREE_SHARED_FIELDS.includes(k) && sameVal(patch[k], null)),
   });
 
-  await writeTreeHistory({
+  // Тарих v2 (S1 §11): эски йўллардан spouseId ўзгариши ҳам шу ерда қайд қилинади (pastMarriages ёзилмайди, §9.2);
+  // `undo` юки йўқ — Undo мавжуд `edit` тармоғида (S0 қулфи билан).
+  await treeCore.writeTreeHistoryV2(null, {
     type: 'edit',
+    kind: 'legacy_save',
     componentId: node.componentId || myComp,
     actorUid: uid,
+    actorNodeId: me.selfId,
     summary: `«${patch.fullName || node.fullName || fields.fullName}» таҳрирланди`,
+    changes: treeCore.historyChangesOf(nodeId, before, patch),
     data: { nodeId, ownerUid: node.ownerUid || null, before, lockedChanged },
   });
 
@@ -20750,7 +20768,9 @@ exports.saveTreeNode = functions.https.onCall(async (data, context) => {
 
 // «AVA оилавий тармоғи» 1-босқич (S1, эга 2026-12-24 «розиман», «ҳа, албатта бошла»): янги шажара callable'лари —
 // getFamilyView (кеш нусха + fingerprint). `tree_family.js`; ёрдамчилар — `tree_core.js` (treeCore).
-require('./tree_family').attachTreeFamily(exports, { functions, db, admin, fnCaps, treeCore, datingCallerUid, notifyUserInApp });
+require('./tree_family').attachTreeFamily(exports, {
+  functions, db, admin, fnCaps, treeCore, datingCallerUid, canonicalUid, notifyUserInApp,
+});
 
 // ══════════════════════════════════════
 // CARPET WASH — gilam yuvish

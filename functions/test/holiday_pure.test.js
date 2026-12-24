@@ -309,6 +309,10 @@ check('P14 қариндошлар бонуси: яроқли қариндош, �
   assert.ok(!h.relativeEligible({ firstName: 'Мен', birthDate: ts, isSelf: true }));
   assert.ok(!h.relativeEligible({ firstName: 'Лола' }));
   assert.ok(!h.relativeEligible({ firstName: ' ', birthDate: ts }));
+  // S1 §9.3 (эга 2026-12-24 K6): вафот этган — туғилган кун эслатмаси йўқ; isDeceased:false / йўқ — эскидек.
+  assert.ok(!h.relativeEligible({ firstName: 'Лола', birthDate: ts, isDeceased: true }));
+  assert.ok(h.relativeEligible({ firstName: 'Лола', birthDate: ts, isDeceased: false }));
+  assert.ok(h.relativeEligible({ firstName: 'Лола', birthDate: ts, isDeceased: null }));
   const P = { title: N, stage: 'off', internalPhones: [], pilotDistrictIds: [], amount: 10000, minRelatives: 3, minOrderAmount: 100000, maxOrderSharePct: 100, validityDays: 30, budgetTotal: 1000000 };
   assert.ok(h.validateBonusProgram(P).ok);
   assert.match(h.validateBonusProgram({ ...P, amount: 10000.5 }).errors.join('|'), /AMOUNT_INVALID/);

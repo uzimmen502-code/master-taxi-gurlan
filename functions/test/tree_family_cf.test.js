@@ -21,6 +21,8 @@
  *       spouseId (pastMarriages ёзилмайди, тарихга тушади), Undo
  *   D*  setTreePersonDeceased: исталган аъзо (аккаунтли ҳам, ўзини ҳам), нусхалар, туғилган кун индекси ва ўз индекси ўчади
  *       ва тикланади, таклифлар бекор, янгиси рад (TREE_NODE_DECEASED), аккаунт эгасига хабар, Undo
+ *   D5-6 ўчириш (§9.4): тарих v2 delete (бир марта, телефонсиз, undoable:false), pending таклиф бекор, бошқалар боғланган
+ *       тугун қолади (TREE_KEEP_SHARED_ON_DELETE)
  */
 'use strict';
 const assert = require('assert');
@@ -364,10 +366,11 @@ async function main() {
   await check('A17 икки параллел «ота» (ҳар хил opId) — биттаси ютади, иккинчиси TREE_RELATION_TAKEN', async () => {
     await db.doc('tree_persons/nP').set({ fullName: 'Parallel', gender: 'male', componentId: 'cmp_V', ownerUid: V, updatedAt: FV.serverTimestamp() });
     const settle = (p) => p.then((x) => ({ ok: true, x }), (e) => ({ ok: false, e }));
-    const [a, b] = await Promise.all([
-      settle(run(() => fns.addTreeRelative.run({ opId: op(), relation: 'father', anchorId: 'nP', fullName: 'Ota Bir' }, ctxOf(V)))),
-      settle(run(() => fns.addTreeRelative.run({ opId: op(), relation: 'father', anchorId: 'nP', fullName: 'Ota Ikki' }, ctxOf(V)))),
-    ]);
+    // Битта run() (иккита параллел run() console'ни алмаштириб, қайтармай қўярди — натижа сатрлари йўқоларди).
+    const [a, b] = await run(() => Promise.all([
+      settle(fns.addTreeRelative.run({ opId: op(), relation: 'father', anchorId: 'nP', fullName: 'Ota Bir' }, ctxOf(V))),
+      settle(fns.addTreeRelative.run({ opId: op(), relation: 'father', anchorId: 'nP', fullName: 'Ota Ikki' }, ctxOf(V))),
+    ]));
     assert.strictEqual([a, b].filter((x) => x.ok).length, 1, JSON.stringify([a.ok, b.ok, (a.e || b.e || {}).message]));
     const lost = a.ok ? b : a;
     assert.strictEqual(lost.e.details.code, 'TREE_RELATION_TAKEN');
@@ -574,6 +577,37 @@ async function main() {
     assert.deepStrictEqual([again.ok, again.historyId || null], [true, null]);
     assert.strictEqual((await db.collection('tree_history').get()).size, n0);
     assert.ok(r.historyId);
+  });
+
+  // ════════════════════ T-DEL (§9.4) ════════════════════
+  await check('D5 ўчириш: эгаси ўчиради — тугун ўчади, pending таклиф бекор, тарих v2 delete (undoable:false, телефонсиз); Undo рад', async () => {
+    const r = await add(V, { relation: 'son', fullName: 'Ochiriladi', phone: '998904449998' });
+    await db.doc('tree_link_invites/invDel').set({ fromUid: V, fromComponentId: 'cmp_V', fromNodeId: r.nodeId, toUid: '998904449998',
+      toPhone: '998904449998', status: 'pending', createdAt: FV.serverTimestamp() });
+    const del = await call('deleteRelativePerson', { personId: r.nodeId }, V);
+    assert.strictEqual(del.ok, true);
+    assert.strictEqual(await node(r.nodeId), undefined);
+    assert.strictEqual((await get('tree_link_invites/invDel')).status, 'cancelled');
+    const hs = (await db.collection('tree_history').where('type', '==', 'delete').get()).docs
+      .filter((x) => (x.data().data || {}).nodeId === r.nodeId);
+    assert.strictEqual(hs.length, 1, 'tarix bir marta (trigger + callable)');
+    const h = hs[0].data();
+    assert.deepStrictEqual([h.v, h.kind, h.undoable, h.data.mode], [2, 'delete', false, 'deleted']);
+    assert.ok(!JSON.stringify(h).includes('4449998'), 'telefon tarixda');
+    await assert.rejects(undo(V, hs[0].id), (e) => /qaytarib/.test(e.message));
+  });
+
+  await check('D6 ўчириш: бошқа одам боғланган тугун қолади (TREE_KEEP_SHARED_ON_DELETE, Q6) — фақат эгалик олинади', async () => {
+    const r = await add(V, { relation: 'father', anchorId: 'selfM', fullName: 'Umumiy Ota' });
+    assert.strictEqual((await node('selfM')).fatherId, r.nodeId);
+    await call('deleteRelativePerson', { personId: r.nodeId }, V);
+    const g = await node(r.nodeId);
+    assert.ok(g, 'tugun o\'chdi');
+    assert.deepStrictEqual([g.ownerUid, g.fullName, (await node('selfM')).fatherId], [undefined, 'Umumiy Ota', r.nodeId]);
+    assert.strictEqual(await rec(V, r.nodeId), undefined);
+    const h = (await db.collection('tree_history').where('type', '==', 'delete').get()).docs.map((x) => x.data())
+      .find((x) => x.data.nodeId === r.nodeId);
+    assert.deepStrictEqual([h.data.mode, h.data.shared], ['unowned', true]);
   });
 
   const passed = results.filter(Boolean).length;

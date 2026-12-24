@@ -74,7 +74,9 @@ class _InviteSheetState extends State<_InviteSheet> {
       if (!ok) familySnack(context, context.tr('famn_err_open_telegram'));
       Navigator.of(context).pop();
     } catch (e) {
-      if (mounted) await showFamilyError(context, e);
+      if (!mounted) return;
+      setState(() => _busy = false);
+      await showFamilyError(context, e);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -96,7 +98,9 @@ class _InviteSheetState extends State<_InviteSheet> {
       familySnack(context, context.tr(res['alreadySent'] == true ? 'famn_invite_already_sent' : 'famn_invite_sent'));
       Navigator.of(context).pop();
     } catch (e) {
-      if (mounted) await showFamilyError(context, e);
+      if (!mounted) return;
+      setState(() => _busy = false);
+      await showFamilyError(context, e);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

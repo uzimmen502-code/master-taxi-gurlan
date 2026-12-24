@@ -1,5 +1,6 @@
 // Оила боғланиши (эга 2026-11-28, G/H/I/J): модел, форма, экран (қабул/рад, турмуш ўртоғи, қариндош, ажратиш),
 // рўйхатдан кейинги таклиф (3 тугма), админ дастурлари, l10n, overflow.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -7,10 +8,8 @@ import 'package:ava_gurlan/features/admin_web/screens/holiday_admin_screen.dart'
 import 'package:ava_gurlan/features/admin_web/services/admin_holiday_service.dart';
 import 'package:ava_gurlan/features/admin_web/services/admin_incentives_service.dart';
 import 'package:ava_gurlan/features/relatives/data/family_links_repository.dart';
-import 'package:ava_gurlan/features/relatives/screens/family_links_screen.dart';
 import 'package:ava_gurlan/features/relatives/widgets/family_prompt.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_holiday.dart';
-import 'package:ava_gurlan/features/supermarket/domain/sm_taxonomy.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -131,84 +130,8 @@ void main() {
     });
   });
 
-  group('экран', () {
-    Future<_Api> pump(WidgetTester t, Map<String, Object?> raw, {String focus = ''}) async {
-      await t.binding.setSurfaceSize(const Size(420, 2000));
-      addTearDown(() => t.binding.setSurfaceSize(null));
-      final api = _Api(FamilyState.fromMap(raw));
-      await t.pumpWidget(const SizedBox());
-      await t.pumpWidget(_app(FamilyLinksScreen(api: api, focus: focus)));
-      await t.pumpAndSettle();
-      return api;
-    }
-
-    testWidgets('кирувчи таклиф: қабул / рад; бонус изоҳлари; прогресс', (t) async {
-      final api = await pump(t, _raw);
-      expect(_k('fam_incoming_998901_998902'), findsOneWidget);
-      expect(_k('fam_spouse_bonus'), findsOneWidget);
-      expect(_k('fam_relative_bonus'), findsOneWidget);
-      expect(find.text('fam_relatives_progress'), findsOneWidget);
-      await t.tap(_k('fam_accept_998901_998902'));
-      await t.pumpAndSettle();
-      await t.tap(_k('fam_decline_998903_998902'));
-      await t.pumpAndSettle();
-      expect(api.calls, ['respond:998901_998902:true', 'respond:998903_998902:false']);
-    });
-
-    testWidgets('турмуш ўртоғи: форма текшируви, сана ISO шаклида; сервер хатоси — snackbar', (t) async {
-      final api = await pump(t, {..._raw, 'incoming': const []});
-      await t.tap(_k('fam_spouse_invite'));
-      await t.pump();
-      expect(_k('fam_problem_fam_err_name'), findsOneWidget);
-      expect(_k('fam_problem_fam_err_birth'), findsOneWidget);
-      await t.enterText(_k('fam_spouse_name'), 'Malika');
-      await t.enterText(_k('fam_spouse_birth'), '12.12.1992');
-      await t.enterText(_k('fam_spouse_phone'), '+998 91 200 00 02');
-      await t.tap(_k('fam_spouse_invite'));
-      await t.pumpAndSettle();
-      expect(api.calls, ['spouse:Malika:1992-12-12:+998 91 200 00 02']);
-      api.fail = FirebaseFunctionsException(code: 'resource-exhausted', message: 'x', details: {'code': 'RATE_LIMITED'});
-      await t.tap(_k('fam_spouse_invite'));
-      await t.pumpAndSettle();
-      expect(find.text('fam_err_RATE_LIMITED'), findsOneWidget);
-    });
-
-    testWidgets('боғланган турмуш ўртоғи: ажратиш — тасдиқ билан; кутаётган таклиф ҳолати', (t) async {
-      final api = await pump(t, {
-        'links': [
-          {'pairKey': '998901_998902', 'kind': 'spouse', 'relation': 'spouse', 'name': 'Malika'},
-        ],
-      });
-      expect(_k('fam_spouse_linked'), findsOneWidget);
-      expect(_k('fam_spouse_invite'), findsNothing);
-      await t.tap(_k('fam_spouse_unlink'));
-      await t.pumpAndSettle();
-      await t.tap(_k('fam_unlink_ok'));
-      await t.pumpAndSettle();
-      expect(api.calls, ['unlink:998901_998902']);
-      await pump(t, {
-        'outgoing': [
-          {'inviteId': '998902_998901', 'kind': 'spouse', 'relation': 'spouse', 'name': 'Malika', 'status': 'pending'},
-        ],
-      });
-      expect(_k('fam_spouse_pending'), findsOneWidget);
-    });
-
-    testWidgets('қариндош қўшиш (focus=relatives): муносабат танлови → inviteRelative', (t) async {
-      final api = await pump(t, const {}, focus: 'relatives');
-      expect(_k('fam_rel_send'), findsOneWidget);
-      await t.tap(_k('fam_rel_relation'));
-      await t.pumpAndSettle();
-      await t.tap(find.text('fam_rel_mother').last);
-      await t.pumpAndSettle();
-      await t.enterText(_k('fam_rel_name'), 'Ona');
-      await t.enterText(_k('fam_rel_phone'), '901234567');
-      await t.enterText(_k('fam_rel_birth'), '1.3.1965');
-      await t.tap(_k('fam_rel_send'));
-      await t.pumpAndSettle();
-      expect(api.calls, ['relative:Ona:901234567:mother:1965-03-01']);
-    });
-  });
+  // «Оила боғланиши» экрани (FamilyLinksScreen) S2'да олиб ташланди (эга 12-24): таклифлар — «Қариндошларим»
+  // (шажара таклифи), бонус дастури серверда ўзгармаган. Экран тестлари — test/features/relatives/family_network_*.
 
   group('рўйхатдан кейинги таклиф', () {
     testWidgets('3 тугма; «Оила қурмаганман» → ота-она/ака-ука изоҳи → қариндошлар; «Кейинроқ»', (t) async {
@@ -259,6 +182,21 @@ void main() {
       unawaitedPrompt();
       await t.pumpAndSettle();
       expect(_k('fam_prompt'), findsNothing, reason: 'бир марта');
+    });
+
+    testWidgets('танлов янги экранларга: «Турмуш ўртоғимни қўшаман» → spouse; «Кейинроқ» — ҳеч нарса очилмайди', (t) async {
+      late BuildContext ctx;
+      await t.pumpWidget(_app(Builder(builder: (c) {
+        ctx = c;
+        return const SizedBox();
+      })));
+      final opened = <String>[];
+      Future<void> open(BuildContext _, String choice) async => opened.add(choice);
+      unawaited(maybeShowFamilyPrompt(ctx, api: _Api(FamilyState.fromMap(_raw)), now: DateTime(2026, 12, 24), open: open));
+      await t.pumpAndSettle();
+      await t.tap(_k('fam_prompt_spouse'));
+      await t.pumpAndSettle();
+      expect(opened, ['spouse']);
     });
   });
 
@@ -313,18 +251,6 @@ void main() {
   });
 
   group('катта шрифт 1.5 / 320 px — overflow йўқ', () {
-    for (final e in {'screen': _raw, 'linked': {'links': [{'pairKey': '1_2', 'kind': 'spouse', 'relation': 'spouse', 'name': 'Juda uzun ism familiya otasining ismi'}]}}.entries) {
-      testWidgets(e.key, (t) async {
-        await t.binding.setSurfaceSize(const Size(320, 640));
-        addTearDown(() => t.binding.setSurfaceSize(null));
-        await t.pumpWidget(_app(FamilyLinksScreen(api: _Api(FamilyState.fromMap(e.value))), textScale: 1.5));
-        await t.pumpAndSettle();
-        expect(t.takeException(), isNull);
-        await t.drag(find.byType(ListView).first, const Offset(0, -3000));
-        await t.pumpAndSettle();
-        expect(t.takeException(), isNull);
-      });
-    }
     testWidgets('таклиф ойнаси', (t) async {
       await t.binding.setSurfaceSize(const Size(320, 640));
       addTearDown(() => t.binding.setSurfaceSize(null));

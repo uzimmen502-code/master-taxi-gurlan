@@ -1,54 +1,55 @@
 import 'dart:async';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
+import '../../../core/service_config_holder.dart';
+import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
-import '../../../core/utils/phone_launcher.dart';
-import '../../../core/utils/user_error.dart';
-import '../../../models/relative_event.dart';
 import '../../../models/relative_person.dart';
+import '../../../models/tree_link_invite.dart';
 import '../../../repositories/relatives_repository.dart';
 import '../../../repositories/tree_repository.dart';
-import '../../../models/tree_person.dart';
+import '../../../shared/widgets/load_error_view.dart';
 import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleModules, AvaBubbleScope;
 import '../../assistant/guide/ava_guide.dart';
-import '../../circles/screens/circles_hub_screen.dart';
-import '../services/relative_photo_storage.dart';
-import '../services/relative_reminder_scheduler.dart';
-import '../services/tree_export_handle.dart';
-import '../services/tree_redirect_resolver.dart';
-import '../services/tree_service.dart';
-import '../l10n/relatives_l10n.dart';
-import '../widgets/tree_link_invite_indicator.dart';
-import '../widgets/tree_link_invites_sheet.dart';
-import 'family_tree_screen.dart';
-import 'relative_album_screen.dart';
-import 'tree_history_screen.dart';
-import 'relative_event_form_screen.dart';
-import 'relative_form_screen.dart';
-import '../../../core/theme/ava_tokens.dart';
-import '../../../core/service_config_holder.dart';
 import '../../supermarket/data/holiday_repository.dart';
 import '../../supermarket/screens/sm_holiday_screen.dart' show openHolidayBasket;
-import 'family_links_screen.dart';
+import '../data/family_api.dart';
+import '../data/family_view.dart';
+import '../data/family_view_store.dart';
+import '../data/pending_tree_invite.dart';
+import '../l10n/kinship_l10n.dart';
 import '../utils/relative_birthdays.dart';
+import '../widgets/family_errors.dart';
+import '../widgets/family_widgets.dart';
 import '../widgets/relative_upcoming_birthdays.dart';
+import '../widgets/tree_link_invites_sheet.dart';
+import 'family_add_screen.dart';
+import 'family_claim_screen.dart';
+import 'family_direction_screen.dart';
+import 'family_generations_screen.dart';
+import 'tree_history_screen.dart';
 
-/// 👨‍👩‍👧 Qarindoshlarim — shaxsiy ro'yxat + tug'ilgan kunlar.
+/// «Қариндошларим» — оилавий тармоқ бош экрани (S2, эга тасдиқлаган макет 2026-12-24, Main.dc.html):
+/// «Мен» карточкаси, йўналишлар (Яқин оилам · Отам томони · Онам томони · Турмуш ўртоғим томони; Q3 «Бошқа
+/// қариндошлар» — одами бўлса), «Шажарани кўриш», «Қариндош қўшиш». Бўш йўналиш КЎРСАТИЛМАЙДИ (§22б).
+/// Маълумот — фақат сервер `getFamilyView` (қариндошлик серверда ҳисобланади) + маҳаллий нусха (офлайн).
+/// Эски 3 таб (Рўйхат / Насаб дарахти / Саналар), график шажара ва экспорт олиб ташланди (эга 12-24, аудит §7).
 class RelativesScreen extends StatefulWidget {
   const RelativesScreen({
     super.key,
-    this.initialTabIndex = 0,
     this.openTreeInvites = false,
     this.openAddForm = false,
+    this.phone,
+    this.store,
+    this.personal,
+    this.incomingInvites,
   });
 
-  /// `ensureMyTree` (idempotent, server sinxroni) — ilova sessiyasida telefon uchun BIR MARTA (audit 12-07:
-  /// har ochilishda callable chaqirilardi). Xato bo'lsa — keyingi ochilishda qayta.
+  /// `ensureMyTree` (idempotent, server sinxroni: eski ro'yxat shajaraga ko'chadi, tugallanmagan claim davomi) —
+  /// ilova sessiyasida telefon uchun BIR MARTA (audit 12-07). Xato bo'lsa — keyingi ochilishda qayta.
   static final Set<String> _treeEnsured = <String>{};
 
   @visibleForTesting
@@ -61,762 +62,482 @@ class RelativesScreen extends StatefulWidget {
   @visibleForTesting
   static void releaseTreeEnsure(String phone) => _treeEnsured.remove(phone);
 
-  /// Бош саҳифа «Яқинларингиз туғилган кунини қўшинг» карточкасидан: телефон юклангач қўшиш формаси очилади
-  /// (эга 2026-11-26).
-  final bool openAddForm;
-
-  /// 0 = Ro'yxat, 1 = Nasab daraxti, 2 = Sanalar.
-  final int initialTabIndex;
-
-  /// Push yoki birinchi kirishda ulash takliflari varaqasini ochish.
+  /// Push «шажарага таклиф» — келган таклифни очиш.
   final bool openTreeInvites;
 
-  static const _accent = Color(0xFF6A4C93);
+  /// Бош саҳифа «Яқинларингиз туғилган кунини қўшинг» карточкасидан — қўшиш экрани очилади (эга 2026-11-26).
+  final bool openAddForm;
+
+  /// Тест учун (бўлмаса SharedPreferences `user_phone`).
+  final String? phone;
+  final FamilyViewStore? store;
+
+  /// Шахсий рўйхат (телефон, альбом, туғилган кун саватчаси) — тест учун; бўлмаса [RelativesRepository.watchPeople].
+  final Stream<List<RelativePerson>>? personal;
+
+  /// Келган (AVA push) таклифлар — тест учун; бўлмаса [TreeRepository.watchIncomingInvites].
+  final Stream<List<TreeLinkInvite>>? incomingInvites;
 
   @override
   State<RelativesScreen> createState() => _RelativesScreenState();
 }
 
-class _RelativesScreenState extends State<RelativesScreen>
-    with SingleTickerProviderStateMixin {
-  final _repo = RelativesRepository();
-  final _treeRepo = TreeRepository();
-  final _photo = RelativePhotoStorage();
-  final _scheduler = RelativeReminderScheduler();
-  final _exportHandle = TreeExportHandle();
+class _RelativesScreenState extends State<RelativesScreen> {
   String? _phone;
-  List<RelativePerson> _people = const [];
-
-  /// Oqimlar state'da (audit 12-07): avval build() ichida yaratilardi — har tab almashishida (setState) listener
-  /// qayta ochilib, spinner chiqar va butun TabBarView (nasab daraxti bilan) qayta yaratilardi.
-  Stream<List<RelativePerson>>? _peopleStream;
-  Stream<List<RelativeEvent>>? _eventsStream;
-  String? _reminderSig;
-  bool _deleting = false;
+  FamilyViewStore? _store;
+  bool _ownStore = false;
+  StreamSubscription<List<RelativePerson>>? _personalSub;
+  Map<String, RelativePerson> _personal = const {};
+  Stream<List<TreeLinkInvite>>? _invites;
   bool _invitesPrompted = false;
-  bool _addFormOpened = false;
+  bool _addOpened = false;
 
-  /// «Саватча тайёрлаш» тугмаси — туғилган кун саватчаси очиқ бўлсагина (эга 2026-11-26).
+  /// «Саватча тайёрлаш» — туғилган кун саватчаси очиқ бўлсагина (эга 2026-11-26).
   bool _birthdayBasket = false;
-
-  Future<void> _checkHoliday() async {
-    final ok = await holidayAvailable(smOpenable: ServiceConfigHolder.isOpenable('supermarket'));
-    final birthday = ok && (HolidayCatalogCache.cached?.occasions ?? const []).any((o) => o.isBirthday);
-    if (mounted && birthday != _birthdayBasket) setState(() => _birthdayBasket = birthday);
-  }
-
-  void _prepareBasket(RelativePerson p) => openHolidayBasket(
-        Navigator.of(context),
-        birthday: true,
-        gift: relativeGiftCheckout(p),
-      );
-
-  late final TabController _tab;
-
-  /// Tartib: 0 = Ro'yxat, 1 = Nasab daraxti, 2 = Sanalar.
-  static const int _treeTabIndex = 1;
 
   @override
   void initState() {
     super.initState();
-    _tab = TabController(
-      length: 3,
-      vsync: this,
-      initialIndex: widget.initialTabIndex.clamp(0, 2),
-    )
-      ..addListener(() {
-        // FAB faqat kerakli tabda ko'rinishi uchun qayta chizamiz.
-        if (mounted) setState(() {});
-        // Йўриқнома (эга 2026-12-20, G2): «Насаб дарахти» очилди — экспорт маслаҳати (бир марта).
-        if (mounted && _tab.index == _treeTabIndex && !_tab.indexIsChanging) {
-          avaGuideTip(context, AvaGuideSections.relatives, AvaGuideTriggers.relTree);
-        }
+    unawaited(_init());
+    // Бўлим йўриқномаси (эга 2026-12-20, G2): ① йўналишлар ② «Қариндош қўшиш» ③ «Шажарани кўриш».
+    avaGuideEnter(context, AvaGuideSections.relatives, actions: {AvaGuideActions.addRelative: _openAdd});
+  }
+
+  Future<void> _init() async {
+    var phone = widget.phone;
+    if (phone == null) {
+      final prefs = await SharedPreferences.getInstance();
+      phone = canonicalPhoneId(prefs.getString('user_phone') ?? '');
+    }
+    if (!mounted) return;
+    final ok = phone.length >= 12;
+    setState(() {
+      _phone = phone;
+      if (ok) {
+        _store = widget.store ?? FamilyViewStore(uid: phone!);
+        _ownStore = widget.store == null;
+        _invites = widget.incomingInvites ?? TreeRepository().watchIncomingInvites(phone!);
+      }
+    });
+    if (!ok) return;
+    _personalSub = (widget.personal ?? RelativesRepository().watchPeople(phone)).listen(
+      (list) {
+        if (mounted) setState(() => _personal = {for (final p in list) p.id: p});
+      },
+      onError: (Object e) => debugPrint('[Family] action=personal_watch result=error ${e.runtimeType}'),
+    );
+    final store = _store!;
+    unawaited(store.init());
+    if (widget.store == null) unawaited(_checkHoliday());
+    _ensureTreeOnce(phone, store);
+    if (widget.openTreeInvites) unawaited(_promptInvites());
+    if (widget.openAddForm && !_addOpened) {
+      _addOpened = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openAdd();
       });
-    _loadPhone();
-    // Бўлим йўриқномаси (эга 2026-12-20, G2): ① уч кўриниш ② «Қариндош» ③ сана/учрашув қўшиш.
-    avaGuideEnter(context, AvaGuideSections.relatives, actions: {AvaGuideActions.addRelative: _add});
+    }
+  }
+
+  /// Эски рўйхат шажарага кўчиши ва тугалланмаган «Ҳа, бу менман» давоми — сессияда бир марта; бирор нарса кўчса —
+  /// кўриниш янгиланади (эски шаклдаги маълумоти бор фойдаланувчи ҳам қариндошларини кўради).
+  void _ensureTreeOnce(String phone, FamilyViewStore store) {
+    if (!RelativesScreen.claimTreeEnsure(phone)) return;
+    unawaited(store.api.ensureMyTree().then((res) {
+      final migrated = res['migrated'];
+      if (migrated is num && migrated > 0) unawaited(store.refresh());
+    }).catchError((Object e) {
+      debugPrint('[Family] action=ensureMyTree result=error errorCode=${familyErrorCode(e)}');
+      RelativesScreen.releaseTreeEnsure(phone);
+    }));
+  }
+
+  Future<void> _checkHoliday() async {
+    try {
+      final ok = await holidayAvailable(smOpenable: ServiceConfigHolder.isOpenable('supermarket'));
+      final birthday = ok && (HolidayCatalogCache.cached?.occasions ?? const []).any((o) => o.isBirthday);
+      if (mounted && birthday != _birthdayBasket) setState(() => _birthdayBasket = birthday);
+    } catch (_) {
+      /* саватча йўқ — карточка кўринмайди */
+    }
+  }
+
+  Future<void> _promptInvites() async {
+    if (_invitesPrompted || _invites == null) return;
+    _invitesPrompted = true;
+    try {
+      final list = await _invites!.first;
+      if (!mounted || list.isEmpty) return;
+      await _openInvites(list);
+    } catch (_) {
+      /* офлайн ёки рухсат — жим */
+    }
+  }
+
+  Future<void> _openInvites(List<TreeLinkInvite> list) async {
+    final store = _store;
+    if (store == null || list.isEmpty) return;
+    if (list.length == 1) {
+      await _openClaim(inviteId: list.first.id);
+      return;
+    }
+    await showTreeLinkInvitesSheet(context, invites: list, onOpen: (inv) => _openClaim(inviteId: inv.id));
+  }
+
+  Future<void> _openClaim({String? inviteId, String? token}) async {
+    final store = _store;
+    if (store == null) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => FamilyClaimScreen(api: store.api, inviteId: inviteId, token: token, onClaimed: store.refresh),
+    ));
   }
 
   @override
   void dispose() {
-    _tab.dispose();
-    _exportHandle.dispose();
+    _personalSub?.cancel();
+    if (_ownStore) _store?.dispose();
     super.dispose();
   }
 
-  Future<void> _loadPhone() async {
-    final prefs = await SharedPreferences.getInstance();
-    final phone = canonicalPhoneId(prefs.getString('user_phone') ?? '');
-    if (mounted) {
-      setState(() {
-        _phone = phone;
-        if (phone.isNotEmpty) _peopleStream = _repo.watchPeople(phone);
-      });
-    }
-    unawaited(_checkHoliday());
-    // Bosh sahifadagi «Яқинларингиз туғилган кунини қўшинг» kartochkasidan kelganda (openAddForm, ega 2026-11-26)
-    // forma ataylab ochiladi — xizmatlar ro'yxatidagi «Менинг яқинларим» (openAddForm=false) uni ochmaydi.
-    if (widget.openAddForm && !_addFormOpened && phone.length >= 12) {
-      _addFormOpened = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _add();
-      });
-    }
-    // Faza 1: global nasab grafiga komponent + migratsiya (idempotent,
-    // fonda — UI'ga ta'sir qilmaydi). Sessiyada bir marta.
-    if (phone.length >= 12) {
-      if (RelativesScreen.claimTreeEnsure(phone)) {
-        unawaited(TreeService.ensureMyTree().catchError((Object e) {
-          debugPrint('[Relatives] ENSURE_MY_TREE_FAILED: $e');
-          RelativesScreen.releaseTreeEnsure(phone);
-          return <String, dynamic>{};
-        }));
-      }
-      _maybePromptTreeInvites(phone);
-    }
-  }
-
-  Future<void> _maybePromptTreeInvites(String phone) async {
-    // Фақат push орқали келganda авто-очиш; ҳар сафар очиш — ортиқча шовқин.
-    if (!widget.openTreeInvites || _invitesPrompted) return;
-    _invitesPrompted = true;
-    try {
-      final invites = await _treeRepo.watchIncomingInvites(phone).first;
-      if (!mounted || invites.isEmpty) return;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        if (_tab.index != _treeTabIndex) {
-          _tab.animateTo(_treeTabIndex);
-        }
-        showTreeLinkInvitesSheet(context, phone);
-      });
-    } catch (_) {
-      /* offline yoki ruxsat — jimgina o'tkazamiz */
-    }
-  }
-
-  Future<List<RelativePerson>> _loadLinkCandidates({String? excludeId}) async {
-    final phone = _phone;
-    if (phone == null || phone.length < 12) return _people;
-    try {
-      final meta = await _treeRepo.watchMyTreeMeta(phone).first;
-      final comp = meta.componentId.isEmpty
-          ? const <TreePerson>[]
-          : await _treeRepo.watchComponent(meta.componentId).first;
-      final redirects = await _treeRepo.fetchRedirectsForIds(
-        TreeRepository.collectTreeRelatedIds(_people, comp),
-      );
-      return buildLinkCandidates(
-        personal: _people,
-        component: comp,
-        redirects: redirects,
-        excludeId: excludeId,
-      );
-    } catch (_) {
-      return _people;
-    }
-  }
-
-  /// Форма ДАРҲОЛ очилади (эга 2026-12-15, 3-тўлқин): аввал компонент + redirect'лар тармоқдан келгунча
-  /// кутиларди. Бошида маҳаллий рўйхат, тўлиқ насаб номзодлари форма ичида юкланади.
-  List<RelativePerson> _localLinkCandidates({String? excludeId}) =>
-      buildLinkCandidates(
-        personal: _people,
-        component: const [],
-        redirects: const {},
-        excludeId: excludeId,
-      );
-
-  Future<void> _add() async {
-    final phone = _phone;
-    if (phone == null || phone.length < 12) {
-      _snack(context.tr('rel_phone_verify'));
+  void _openAdd() {
+    final store = _store;
+    if (store == null) {
+      familySnack(context, context.tr('rel_phone_verify'));
       return;
     }
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => RelativeFormScreen(
-          userId: phone,
-          allPeople: _localLinkCandidates(),
-          loadLinkCandidates: _loadLinkCandidates,
-        ),
-      ),
-    );
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => FamilyAddScreen(store: store)));
   }
 
-  Future<void> _edit(RelativePerson p) async {
-    final phone = _phone!;
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => RelativeFormScreen(
-          userId: phone,
-          existing: p,
-          allPeople: _localLinkCandidates(excludeId: p.id),
-          loadLinkCandidates: () => _loadLinkCandidates(excludeId: p.id),
-        ),
-      ),
-    );
-  }
-
-  /// Nasab daraxtidan o'z qarindoshini id bo'yicha tahrirlash.
-  void _editById(String nodeId) {
-    final match = _people.where((p) => p.id == nodeId);
-    if (match.isEmpty) return;
-    _edit(match.first);
-  }
-
-  void _openHistory(String phone) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => TreeHistoryScreen(userId: phone)),
-    );
-  }
-
-  Future<void> _addEvent() async {
-    final phone = _phone;
-    if (phone == null || phone.length < 12) {
-      _snack(context.tr('rel_phone_verify'));
-      return;
-    }
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) =>
-            RelativeEventFormScreen(userId: phone, allPeople: _people),
-      ),
-    );
-  }
-
-  Future<void> _editEvent(RelativeEvent e) async {
-    final phone = _phone!;
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => RelativeEventFormScreen(
-            userId: phone, existing: e, allPeople: _people),
-      ),
-    );
-  }
-
-  Future<void> _openAlbum(RelativePerson p) async {
-    final phone = _phone!;
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => RelativeAlbumScreen(userId: phone, person: p),
-      ),
-    );
-  }
-
-  Future<bool> _ensureFirestoreAuth(String ownerPhone) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) {
-      _snack(context.tr('rel_session_expired'));
-      return false;
-    }
-    try {
-      await user.getIdToken(true);
-      final claims = await user.getIdTokenResult();
-      final tokenPhone =
-          canonicalPhoneId(claims.claims?['phone_number'] as String? ?? '');
-      if (tokenPhone.length >= 12 &&
-          !phonesMatch(tokenPhone, ownerPhone)) {
-        _snack(context.tr('rel_session_phone_mismatch'));
-        return false;
-      }
-      return true;
-    } catch (_) {
-      _snack(context.tr('rel_session_refresh_failed'));
-      return false;
-    }
-  }
-
-  String _deleteErrorMessage(Object e) {
-    if (e is FirebaseException) {
-      return switch (e.code) {
-        'permission-denied' => context.tr('rel_delete_denied'),
-        'unavailable' => context.tr('rel_delete_offline'),
-        _ => userErrorMessage(context, e, fallbackKey: 'rel_fix_delete_failed'),
-      };
-    }
-    return userErrorMessage(context, e, fallbackKey: 'rel_fix_delete_failed');
-  }
-
-  Future<void> _delete(RelativePerson p) async {
-    if (p.isSelf) {
-      _snack(context.tr('rel_delete_self_forbidden'));
-      return;
-    }
-    if (_deleting) return;
-    final phone = _phone;
-    if (phone == null || phone.length < 12) {
-      _snack(context.tr('rel_phone_verify'));
-      return;
-    }
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(ctx.tr('delete')),
-        content: Text(RelativesL10n.trParams(
-            ctx, 'rel_delete_confirm_body', {'name': p.fullName})),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(ctx.tr('no'))),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red, foregroundColor: Colors.white),
-            child: Text(ctx.tr('rel_delete_i_confirm')),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
-    if (!await _ensureFirestoreAuth(phone)) return;
-
-    setState(() => _deleting = true);
-    try {
-      await _repo.deletePerson(phone, p.id);
-      if (p.photoUrl.isNotEmpty) await _photo.deleteByUrl(p.photoUrl);
-      if (mounted) {
-        _snack(RelativesL10n.trParams(
-            context, 'rel_deleted', {'name': p.fullName}));
-      }
-    } catch (e) {
-      if (mounted) _snack(_deleteErrorMessage(e));
-    } finally {
-      if (mounted) setState(() => _deleting = false);
-    }
-  }
-
-  void _snack(String m) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final phone = _phone;
-    return AvaBubbleScope(module: AvaBubbleModules.relatives, child: Scaffold(
-      backgroundColor: const Color(0xFFF5F4F8),
-      appBar: AppBar(
-        title: Text(context.tr('rel_title')),
-        backgroundColor: RelativesScreen._accent,
-        foregroundColor: Colors.white,
-        actions: [
-          if (phone != null)
-            TreeLinkInviteIconButton(
-              userId: phone,
-              onTap: () => showTreeLinkInvitesSheet(context, phone),
-            ),
-          IconButton(
-            key: const ValueKey('rel_family_links'),
-            tooltip: context.tr('fam_title'),
-            icon: const Icon(Icons.family_restroom_rounded),
-            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FamilyLinksScreen())),
-          ),
-          IconButton(
-            tooltip: context.tr('rel_tooltip_circles'),
-            icon: const Icon(Icons.groups_outlined),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const CirclesHubScreen()),
-            ),
-          ),
-          if (_tab.index == _treeTabIndex)
-            ListenableBuilder(
-              listenable: _exportHandle,
-              builder: (context, _) {
-                final disabled =
-                    !_exportHandle.canExport || _exportHandle.busy;
-                return PopupMenuButton<String>(
-                  tooltip: context.tr('rel_tree_export_label'),
-                  enabled: !disabled,
-                  icon: _exportHandle.busy
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Icon(Icons.ios_share),
-                  onSelected: (value) {
-                    switch (value) {
-                      case 'gedcom':
-                        unawaited(_exportHandle.exportGedcom());
-                        break;
-                      case 'png':
-                        unawaited(_exportHandle.exportPng());
-                        break;
-                      case 'pdf':
-                        unawaited(_exportHandle.exportPdf());
-                        break;
-                    }
-                  },
-                  itemBuilder: (ctx) => [
-                    PopupMenuItem(
-                      value: 'gedcom',
-                      child: Text(ctx.tr('rel_tree_export_gedcom')),
-                    ),
-                    PopupMenuItem(
-                      value: 'png',
-                      child: Text(ctx.tr('rel_tree_export_image')),
-                    ),
-                    PopupMenuItem(
-                      value: 'pdf',
-                      child: Text(ctx.tr('rel_tree_export_pdf')),
-                    ),
-                  ],
-                );
-              },
-            ),
-          IconButton(
-            tooltip: context.tr('rel_tooltip_history'),
-            icon: const Icon(Icons.history),
-            onPressed: phone == null ? null : () => _openHistory(phone),
-          ),
-          AvaGuideSpot(
-            id: AvaGuideSpots.relEvent,
-            radius: 24,
-            child: IconButton(
-              tooltip: context.tr('rel_tooltip_add_event'),
-              icon: const Icon(Icons.event_available_outlined),
-              onPressed: _addEvent,
-            ),
-          ),
-        ],
-        bottom: _guideTabs(TabBar(
-          controller: _tab,
-          isScrollable: true,
-          indicatorColor: Colors.white,
-          indicatorWeight: 3,
-          labelColor: Colors.white,
-          unselectedLabelColor: Colors.white.withValues(alpha: 0.7),
-          labelStyle:
-              const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-          unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500),
-          tabs: [
-            Tab(text: context.tr('rel_tab_list')),
-            if (phone == null)
-              Tab(text: context.tr('rel_tab_tree'))
-            else
-              Tab(
-                child: TreeLinkInviteCount(
-                  userId: phone,
-                  builder: (_, count) =>
-                      treeLinkInviteTabLabel(
-                          context.tr('rel_tab_tree'), count),
-                ),
-              ),
-            Tab(text: context.tr('rel_tab_dates')),
-          ],
-        )),
-      ),
-      // FAB ("Қариндош") nasab daraxti tabida ko'rinmaydi — daraxt ro'yxatdan
-      // quriladi, bu yerda qo'shish chalkashtiradi.
-      floatingActionButton: _tab.index == _treeTabIndex
-          ? null
-          : AvaGuideSpot(
-              id: AvaGuideSpots.relAdd,
-              child: FloatingActionButton.extended(
-                backgroundColor: RelativesScreen._accent,
-                foregroundColor: Colors.white,
-                onPressed: _add,
-                icon: const Icon(Icons.person_add_alt),
-                label: Text(context.tr('rel_fab_add')),
-              ),
-            ),
-      body: phone == null
-          ? const Center(child: CircularProgressIndicator())
-          // Telefonsiz (kirmagan) foydalanuvchi: `doc('')` build ichida
-          // ArgumentError tashlardi (Crashlytics 2889e1c0, fatal).
-          : phone.isEmpty
-          ? _empty(context.tr('rel_phone_verify'))
-          : StreamBuilder<List<RelativePerson>>(
-              stream: _peopleStream,
-              builder: (context, snap) {
-                if (snap.connectionState == ConnectionState.waiting && !snap.hasData) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                final people = snap.data ?? const <RelativePerson>[];
-                _people = people;
-                return TabBarView(
-                  controller: _tab,
-                  physics: _tab.index == _treeTabIndex
-                      ? const NeverScrollableScrollPhysics()
-                      : null,
-                  children: [
-                    _listTab(people),
-                    FamilyTreeScreen(
-                      userId: phone,
-                      onEditOwnNode: _editById,
-                      exportHandle: _exportHandle,
-                    ),
-                    _datesTab(people),
-                  ],
-                );
-              },
-            ),
+  void _openDirection(String side) {
+    final store = _store!;
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => FamilyDirectionScreen(store: store, side: side, personal: () => _personal),
     ));
   }
 
-  /// Йўриқнома ① — уч таб ёритилади (AppBar.bottom учун ўлчам сақланади).
-  PreferredSizeWidget _guideTabs(TabBar bar) => PreferredSize(
-        preferredSize: bar.preferredSize,
-        child: AvaGuideSpot(id: AvaGuideSpots.relTabs, radius: 8, child: bar),
-      );
-
-  Widget _listTab(List<RelativePerson> people) {
-    if (people.isEmpty) {
-      avaGuideTip(context, AvaGuideSections.relatives, AvaGuideTriggers.relEmpty,
-          actions: {AvaGuideActions.addRelative: _add});
-      return _empty(context.tr('rel_empty_list'));
-    }
-    final sorted = [...people]
-      ..sort((a, b) {
-        if (a.isSelf != b.isSelf) return a.isSelf ? -1 : 1;
-        return a.fullName.compareTo(b.fullName);
-      });
-    final upcoming = _birthdayBasket ? upcomingBirthdaysWithin(people) : const <RelativePerson>[];
-    final head = upcoming.isEmpty ? 0 : 1;
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
-      itemCount: sorted.length + head,
-      separatorBuilder: (_, __) => const Divider(height: 1),
-      itemBuilder: (_, i) => i < head
-          ? RelativeUpcomingBirthdays(people: upcoming, onPrepare: _prepareBasket, avatar: _avatar)
-          : _personTile(sorted[i - head]),
-    );
+  void _openGenerations() {
+    final store = _store!;
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => FamilyGenerationsScreen(store: store, personal: () => _personal),
+    ));
   }
 
-  Widget _personTile(RelativePerson p) {
-    final sub = [
-      if (p.isSelf) context.tr('rel_me'),
-      if (p.relationDegree.isNotEmpty && !p.isSelf) p.relationDegree,
-      RelativesL10n.sideLabel(context, p.side),
-      if (p.age != null)
-        RelativesL10n.trParams(
-            context, 'rel_age_years', {'count': '${p.age}'}),
-    ].where((s) => s.isNotEmpty).join(' · ');
-    return ListTile(
-      leading: _avatar(p),
-      title: Text(p.fullName, style: const TextStyle(fontWeight: FontWeight.w600)),
-      subtitle: sub.isEmpty ? null : Text(sub),
-      onTap: () => _edit(p),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (p.phone.isNotEmpty)
+  void _openHistory() {
+    final store = _store!;
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => TreeHistoryScreen(store: store)));
+  }
+
+  Future<void> _pasteLink() async {
+    final token = await familyInputDialog<String>(
+      context,
+      dialogKey: 'famn_paste_dialog',
+      fieldKey: 'famn_paste_field',
+      confirmKey: 'famn_paste_open',
+      title: context.tr('famn_paste_title'),
+      hint: context.tr('famn_paste_hint'),
+      confirmLabel: context.tr('famn_paste_open'),
+      parse: (ctx, text) {
+        final t = PendingTreeInvite.tokenFromText(text);
+        return t == null ? (null, ctx.tr('famn_paste_invalid')) : (t, null);
+      },
+    );
+    if (token != null && mounted) await _openClaim(token: token);
+  }
+
+  void _prepareBasket(RelativePerson p) =>
+      openHolidayBasket(Navigator.of(context), birthday: true, gift: relativeGiftCheckout(p));
+
+  @override
+  Widget build(BuildContext context) {
+    return AvaBubbleScope(
+      module: AvaBubbleModules.relatives,
+      child: Scaffold(
+        backgroundColor: AvaLight.bg,
+        appBar: familyAppBar(context, context.tr('rel_title'), actions: [
+          if (_store != null)
             IconButton(
-              icon: const Icon(Icons.call, color: AvaLight.ok),
-              onPressed: () => callPhone(p.phone),
+              key: const ValueKey('famn_history_btn'),
+              tooltip: context.tr('famn_history'),
+              icon: const Icon(Icons.history_rounded),
+              onPressed: _openHistory,
             ),
-          PopupMenuButton<String>(
-            onSelected: (v) {
-              if (v == 'album') _openAlbum(p);
-              if (v == 'edit') _edit(p);
-              if (v == 'delete') _delete(p);
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                  value: 'album', child: Text(context.tr('rel_menu_album'))),
-              PopupMenuItem(
-                  value: 'edit', child: Text(context.tr('edit'))),
-              if (!p.isSelf)
-                PopupMenuItem(
-                    value: 'delete', child: Text(context.tr('delete'))),
-            ],
-          ),
-        ],
+        ]),
+        body: _body(),
       ),
     );
   }
 
-  /// 📅 Туғилган кунлар (авто) + махсус саналар — бирлашган, кун бўйича тартибли.
-  Widget _datesTab(List<RelativePerson> people) {
+  Widget _body() {
     final phone = _phone;
-    if (phone == null) {
-      return const Center(child: CircularProgressIndicator());
+    if (phone == null) return const Center(child: CircularProgressIndicator());
+    final store = _store;
+    if (store == null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Text(context.tr('rel_phone_verify'), textAlign: TextAlign.center, style: FamilyStyle.secondary),
+        ),
+      );
     }
-    return StreamBuilder<List<RelativeEvent>>(
-      stream: _eventsStream ??= _repo.watchEvents(phone),
-      builder: (context, snap) {
-        final events = _repo.upcomingEvents(snap.data ?? const []);
-        _syncReminders(people, events);
-        final items = _buildReminders(people, events)
-          ..sort((a, b) => a.days.compareTo(b.days));
-        if (items.isEmpty) {
-          avaGuideTip(context, AvaGuideSections.relatives, AvaGuideTriggers.relDatesEmpty);
-          return _empty(context.tr('rel_empty_dates'));
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final view = store.view;
+        if (view == null) {
+          if (store.error != null && !store.loading) {
+            return LoadErrorView(error: store.error, onRetry: store.refresh);
+          }
+          return const Center(child: CircularProgressIndicator());
         }
-        return ListView.separated(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
-          itemCount: items.length,
-          separatorBuilder: (_, __) => const Divider(height: 1),
-          itemBuilder: (_, i) => _reminderTile(items[i]),
+        return Column(
+          children: [
+            Expanded(
+              child: RefreshIndicator(
+                onRefresh: store.refresh,
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: _content(view, store),
+                ),
+              ),
+            ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                child: AvaGuideSpot(
+                  id: AvaGuideSpots.relAdd,
+                  child: FamilyPrimaryButton(
+                    key: const ValueKey('famn_add_btn'),
+                    label: context.tr('famn_add'),
+                    icon: Icons.add_rounded,
+                    onPressed: _openAdd,
+                  ),
+                ),
+              ),
+            ),
+          ],
         );
       },
     );
   }
 
-  /// OS eslatmalarini (qayta) rejalashtirish — faqat ma'lumot o'zgarganda.
-  void _syncReminders(
-      List<RelativePerson> people, List<RelativeEvent> events) {
-    final sig = [
-      ...people
-          .where((p) => p.birthDate != null)
-          .map((p) => 'b${p.id}:${p.daysUntilBirthday}'),
-      ...events.map((e) => 'e${e.id}:${e.daysUntil}'),
-    ].join('|');
-    if (sig == _reminderSig) return;
-    _reminderSig = sig;
-    unawaited(_scheduler.sync(
-      people: people,
-      events: events,
-      // Matnlar hozir (kontekst tirik paytda) tarjima qilinadi.
-      tomorrowTemplate: context.tr('rel_fix_remind_tomorrow'),
-      birthdayBodyTemplate: context.tr('rel_fix_remind_birthday_body'),
-      importantDateBody: context.tr('rel_fix_remind_important'),
-    ));
-  }
-
-  List<_Reminder> _buildReminders(
-      List<RelativePerson> people, List<RelativeEvent> events) {
-    final byId = {for (final p in people) p.id: p};
-    final out = <_Reminder>[];
-
-    for (final p in people) {
-      final days = p.daysUntilBirthday;
-      if (days == null) continue;
-      final nb = p.nextBirthday;
-      final turning = (p.age ?? 0) + (days == 0 ? 0 : 1);
-      out.add(_Reminder(
-        days: days,
-        leading: _avatar(p),
-        title: '🎂 ${p.fullName}',
-        subtitle: nb == null
-            ? ''
-            : RelativesL10n.trParams(context, 'rel_birthday_subtitle', {
-                'date': _fmtDay(nb),
-                'age': '$turning',
-              }),
-        onTap: () => _edit(p),
-      ));
-    }
-
-    for (final e in events) {
-      final names = e.personIds
-          .map((id) => byId[id]?.fullName)
-          .whereType<String>()
-          .join(', ');
-      final sub = [
-        _fmtDay(e.nextOccurrence),
-        if (e.repeatYearly) context.tr('rel_every_year'),
-        if (e.place.isNotEmpty) e.place,
-        if (names.isNotEmpty) names,
-      ].join(' · ');
-      out.add(_Reminder(
-        days: e.daysUntil,
-        leading: CircleAvatar(
-          backgroundColor: RelativesScreen._accent.withValues(alpha: 0.15),
-          child: Text(e.type.emoji, style: const TextStyle(fontSize: 18)),
+  List<Widget> _content(FamilyView view, FamilyViewStore store) {
+    final people = view.people;
+    final self = view.self;
+    final sides = [for (final s in kFamilySides) if (view.bySide(s).isNotEmpty) s];
+    final deceased = {for (final r in view.rows) if (r.isDeceased) r.id};
+    final upcoming = _birthdayBasket
+        ? upcomingBirthdaysWithin([for (final p in _personal.values) if (!deceased.contains(p.id)) p])
+        : const <RelativePerson>[];
+    return [
+      if (store.error != null)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Text(context.tr('famn_offline_stale'),
+              key: const ValueKey('famn_offline_stale'), style: FamilyStyle.secondary),
         ),
-        title: e.title,
-        subtitle: sub,
-        onTap: () => _editEvent(e),
-      ));
-    }
-    return out;
+      if (_invites != null) _invitesBanner(),
+      _selfCard(self, people.length),
+      const SizedBox(height: 16),
+      if (people.isEmpty) ...[
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 8),
+          child: Text(context.tr('famn_empty'),
+              key: const ValueKey('famn_empty'), textAlign: TextAlign.center, style: FamilyStyle.secondary),
+        ),
+      ] else ...[
+        AvaGuideSpot(
+          id: AvaGuideSpots.relTabs,
+          radius: 16,
+          child: _directionsGrid(view, sides),
+        ),
+        const SizedBox(height: 16),
+        AvaGuideSpot(
+          id: AvaGuideSpots.relEvent,
+          radius: 16,
+          child: _rowTile(
+            key: 'famn_open_tree',
+            icon: Icons.account_tree_outlined,
+            title: context.tr('famn_view_tree'),
+            subtitle: context.tr('famn_view_tree_sub'),
+            onTap: _openGenerations,
+          ),
+        ),
+      ],
+      if (upcoming.isNotEmpty) ...[
+        const SizedBox(height: 16),
+        RelativeUpcomingBirthdays(
+          people: upcoming,
+          onPrepare: _prepareBasket,
+          avatar: (p) => FamilyAvatar(person: FamilyPersonInfo(id: p.id, name: p.fullName, photoUrl: p.photoUrl), size: 40),
+        ),
+      ],
+      const SizedBox(height: 8),
+      Align(
+        child: TextButton.icon(
+          key: const ValueKey('famn_paste_link'),
+          onPressed: _pasteLink,
+          icon: const Icon(Icons.link_rounded, size: 18),
+          label: Text(context.tr('famn_paste_link')),
+        ),
+      ),
+    ];
   }
 
-  Widget _reminderTile(_Reminder r) {
-    return ListTile(
-      leading: r.leading,
-      title:
-          Text(r.title, style: const TextStyle(fontWeight: FontWeight.w600)),
-      subtitle: r.subtitle.isEmpty ? null : Text(r.subtitle),
-      trailing: _daysBadge(r.days),
-      onTap: r.onTap,
-    );
-  }
+  Widget _invitesBanner() => StreamBuilder<List<TreeLinkInvite>>(
+        stream: _invites,
+        builder: (context, snap) {
+          final list = snap.data ?? const <TreeLinkInvite>[];
+          if (list.isEmpty) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Material(
+              color: AvaLight.brandSoft,
+              borderRadius: BorderRadius.circular(FamilyStyle.radius),
+              child: InkWell(
+                key: const ValueKey('famn_invites_banner'),
+                borderRadius: BorderRadius.circular(FamilyStyle.radius),
+                onTap: () => _openInvites(list),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.mail_outline_rounded, color: AvaLight.brandText),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          context.tr('famn_invites_banner').replaceAll('{count}', '${list.length}'),
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AvaLight.ink),
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right_rounded, color: AvaLight.ink2),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      );
 
-  Widget _daysBadge(int days) {
-    final label = days == 0
-        ? context.tr('rel_today')
-        : RelativesL10n.trParams(
-            context, 'rel_days_left', {'count': '$days'});
-    final color = days == 0
-        ? Colors.red
-        : (days <= 7 ? Colors.orange : RelativesScreen._accent);
+  Widget _selfCard(FamilyRow? self, int count) {
+    final me = self ?? const FamilyRow(id: '', code: 'self', side: 'close', group: 'self');
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(20),
+      key: const ValueKey('famn_self_card'),
+      decoration: FamilyStyle.card(),
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        children: [
+          FamilyAvatar(person: me, size: 56),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (me.hasName)
+                  Text(me.name.trim(),
+                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: AvaLight.ink)),
+                const SizedBox(height: 4),
+                Text(context.tr('famn_my_network').replaceAll('{count}', '$count'), style: FamilyStyle.secondary),
+              ],
+            ),
+          ),
+        ],
       ),
-      child: Text(label,
-          style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 12)),
     );
   }
 
-  Widget _avatar(RelativePerson p) {
-    return CircleAvatar(
-      backgroundColor: RelativesScreen._accent.withValues(alpha: 0.15),
-      backgroundImage: p.photoUrl.isNotEmpty ? NetworkImage(p.photoUrl) : null,
-      child: p.photoUrl.isEmpty
-          ? Text(
-              p.fullName.isNotEmpty
-                  ? p.fullName.characters.first.toUpperCase()
-                  : '?',
-              style: const TextStyle(
-                  color: RelativesScreen._accent, fontWeight: FontWeight.bold),
-            )
-          : null,
-    );
+  Widget _directionsGrid(FamilyView view, List<String> sides) {
+    return LayoutBuilder(builder: (context, c) {
+      final w = (c.maxWidth - 12) / 2;
+      return Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        children: [
+          for (final s in sides) SizedBox(width: w, child: _directionCard(s, view.bySide(s).length)),
+        ],
+      );
+    });
   }
 
-  Widget _empty(String text) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('👨‍👩‍👧', style: TextStyle(fontSize: 48)),
-            const SizedBox(height: 12),
-            Text(text,
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.grey.shade600)),
-          ],
+  Widget _directionCard(String side, int count) {
+    final (bg, fg) = FamilyStyle.colorsFor(side);
+    return Material(
+      color: AvaLight.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(FamilyStyle.radius),
+        side: const BorderSide(color: AvaLight.line),
+      ),
+      child: InkWell(
+        key: ValueKey('famn_dir_$side'),
+        borderRadius: BorderRadius.circular(FamilyStyle.radius),
+        onTap: () => _openDirection(side),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 132),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CircleAvatar(radius: 18, backgroundColor: bg, child: Icon(FamilyStyle.sideIcon(side), size: 20, color: fg)),
+                const SizedBox(height: 8),
+                Text(KinshipL10n.side(context, side),
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500, height: 1.3, color: AvaLight.ink)),
+                const SizedBox(height: 12),
+                Text.rich(
+                  TextSpan(children: [
+                    TextSpan(
+                        text: '$count', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: AvaLight.ink)),
+                    TextSpan(text: ' ${context.tr('famn_people_unit')}', style: FamilyStyle.secondary),
+                  ]),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
   }
 
-  String _fmtDay(DateTime t) {
-    String two(int n) => n.toString().padLeft(2, '0');
-    return '${two(t.day)}.${two(t.month)}';
-  }
-}
-
-/// "Саналар" табидаги бирлашган элемент (туғилган кун ёки махсус сана).
-class _Reminder {
-  _Reminder({
-    required this.days,
-    required this.leading,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
-
-  final int days;
-  final Widget leading;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
+  Widget _rowTile({
+    required String key,
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) =>
+      Material(
+        color: AvaLight.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(FamilyStyle.radius),
+          side: const BorderSide(color: AvaLight.line),
+        ),
+        child: InkWell(
+          key: ValueKey(key),
+          borderRadius: BorderRadius.circular(FamilyStyle.radius),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 64),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  Icon(icon, color: AvaLight.brandText),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500, color: AvaLight.ink)),
+                        Text(subtitle, style: FamilyStyle.secondary),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right_rounded, color: AvaLight.ink2),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
 }

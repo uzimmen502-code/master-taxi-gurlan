@@ -1,89 +1,37 @@
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../../models/relative_event.dart';
-import '../../../models/relative_person.dart';
 import '../../../services/notification_service.dart';
 
-/// Qarindosh tug'ilgan kunlari va muhim sanalar uchun OS bildirishnomalarini
-/// rejalashtiradi. Har sync'da eski rejalashtirilganlar bekor qilinib, joriy
-/// ma'lumotlardan qaytadan rejalashtiriladi (ilova ochilganda chaqiriladi).
+/// Эски «Саналар» таби маҳаллий эслатмалари (туғилган кун / муҳим сана, 09:00) S2'да олиб ташланди (эга 12-24):
+/// туғилган кун эслатмаси энди сервер робот хабари орқали. Аввал қурилмада режалаштирилганлари бир марта бекор
+/// қилинади (id'лар `relative_reminder_ids` да сақланган). Маълумот (`relatives/{uid}/events`) ЎЧИРИЛМАЙДИ.
 class RelativeReminderScheduler {
-  static const _prefsKey = 'relative_reminder_ids';
-  static const _notifyHour = 9; // 09:00 da eslatma
+  RelativeReminderScheduler._();
 
-  /// [tomorrowTemplate] — `{title}`, [birthdayBodyTemplate] — `{age}` o'rniga
-  /// qiymat qo'yiladi; [importantDateBody] — izohsiz sana uchun matn.
-  /// Matnlar chaqiruvchi tomonidan (joriy til bilan) oldindan tarjima qilinadi.
-  Future<void> sync({
-    required List<RelativePerson> people,
-    required List<RelativeEvent> events,
-    required String tomorrowTemplate,
-    required String birthdayBodyTemplate,
-    required String importantDateBody,
+  static const prefsKey = 'relative_reminder_ids';
+
+  /// Бир марта (калит ўчирилади). Хато — жим (лог).
+  static Future<void> cancelLegacy({
+    SharedPreferences? prefs,
+    Future<void> Function(int id)? cancel,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
-
-    // Eski rejani tozalash.
-    final old = prefs.getStringList(_prefsKey) ?? const [];
-    for (final raw in old) {
-      final id = int.tryParse(raw);
-      if (id != null) await NotificationService.instance.cancelReminder(id);
+    try {
+      final p = prefs ?? await SharedPreferences.getInstance();
+      final ids = p.getStringList(prefsKey);
+      if (ids == null) return;
+      final c = cancel ?? NotificationService.instance.cancelReminder;
+      var n = 0;
+      for (final raw in ids) {
+        final id = int.tryParse(raw);
+        if (id == null) continue;
+        await c(id);
+        n++;
+      }
+      await p.remove(prefsKey);
+      debugPrint('[Family] action=legacy_reminders_cancel result=ok count=$n');
+    } catch (e) {
+      debugPrint('[Family] action=legacy_reminders_cancel result=error ${e.runtimeType}');
     }
-
-    final newIds = <int>[];
-
-    Future<void> add(
-        String key, String title, String body, DateTime day) async {
-      final base = key.hashCode & 0x3FFFFFFF;
-      final dayOf = DateTime(day.year, day.month, day.day, _notifyHour);
-      final dayBefore = dayOf.subtract(const Duration(days: 1));
-      final idDayOf = base * 2;
-      final idDayBefore = base * 2 + 1;
-      await NotificationService.instance.scheduleReminder(
-        id: idDayOf,
-        title: title,
-        body: body,
-        when: dayOf,
-      );
-      await NotificationService.instance.scheduleReminder(
-        id: idDayBefore,
-        title: tomorrowTemplate.replaceAll('{title}', title),
-        body: body,
-        when: dayBefore,
-      );
-      newIds.add(idDayOf);
-      newIds.add(idDayBefore);
-    }
-
-    for (final p in people) {
-      final nb = p.nextBirthday;
-      if (nb == null) continue;
-      final turning = (p.age ?? 0) + 1;
-      await add(
-        'bd_${p.id}',
-        '🎂 ${p.fullName}',
-        birthdayBodyTemplate.replaceAll('{age}', '$turning'),
-        nb,
-      );
-    }
-
-    for (final e in events) {
-      if (e.isPast) continue;
-      final body = [
-        if (e.place.isNotEmpty) e.place,
-        if (e.note.isNotEmpty) e.note,
-      ].join(' · ');
-      await add(
-        'ev_${e.id}',
-        '${e.type.emoji} ${e.title}',
-        body.isEmpty ? importantDateBody : body,
-        e.nextOccurrence,
-      );
-    }
-
-    await prefs.setStringList(
-      _prefsKey,
-      newIds.map((e) => e.toString()).toList(),
-    );
   }
 }

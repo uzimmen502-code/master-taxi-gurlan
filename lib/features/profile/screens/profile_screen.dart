@@ -1,4 +1,3 @@
-import '../../relatives/widgets/family_prompt.dart' show FamilyLinksEntryTile;
 import 'dart:async';
 import 'dart:io';
 
@@ -411,8 +410,6 @@ class _ProfileViewState extends State<_ProfileView> {
                 const HolidayRemindersToggle(),
                 // «AI ёрдамчи пуфакчаси» (эга 2026-12-13): «Ўчириш»дан кейин шу ердан қайта ёқилади.
                 const AvaBubbleToggle(),
-                // Оила боғланиши (эга 2026-11-28): турмуш ўртоғи ва қариндошлар — ўзаро тасдиқ.
-                const FamilyLinksEntryTile(),
                 // «Чиқиш» қатори бу ерда йўқ: у ҳедернинг ўнг юқори бурчагидаги
                 // ихчам стрелкага кўчди (эга, 2026-10-24).
               ],

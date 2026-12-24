@@ -123,6 +123,7 @@ import 'widgets/wallet_card.dart';
 import '../realty/screens/realty_detail_screen.dart';
 import '../realty/screens/realty_screen.dart';
 import '../my_shop/pending_shop_link.dart';
+import '../relatives/data/pending_tree_invite.dart';
 import '../tv_market/models/tv_shop.dart';
 import '../tv_market/repositories/tv_shop_repository.dart';
 import '../tv_market/screens/tv_market_feed_screen.dart';
@@ -338,6 +339,8 @@ class _HomeViewState extends State<_HomeView> {
     GeoContext.revision.addListener(_configListener!);
     // Android App Link (`/s/<id>`) илова очиқ турганда келди — шу ерда очилади (cold start — пастдаги post-frame).
     PendingShopLink.arrivals.addListener(_onShopLinkArrived);
+    // Шажара таклифи (`/i/<token>`, Install Referrer `ava_inv`) — «Ҳа, бу менман» экрани (S2).
+    PendingTreeInvite.arrivals.addListener(_onTreeInviteArrived);
     // Тур (эга 2026-12-17): одамчалар тур пайтида тўхтайди; «Иловани таништир» сўрови ([AvaTourHub.request]).
     _searchResultsOpen.addListener(_syncCrowdPaused);
     _tourActive.addListener(_syncCrowdPaused);
@@ -352,6 +355,7 @@ class _HomeViewState extends State<_HomeView> {
       unawaited(ServiceConfigHolder.bootstrap());
       // Дўкон ҳаволаси (веб `/?shop=<id>` ёки Android App Link `/s/<id>`) билан очилган бўлса — шу дўкон.
       unawaited(PendingShopLink.openIfAny(context));
+      unawaited(PendingTreeInvite.openIfAny(context));
       // Фаол буюртма топилганда АВТОМАТИК кузатиш экранига ўтиш олиб
       // ташланди (эга қарори) — энди `ActiveOrderCard` кўринади ва ўтиш
       // фойдаланувчи босганда бўлади. Push орқали келган «сафар қабул
@@ -562,7 +566,7 @@ class _HomeViewState extends State<_HomeView> {
             }
             await _push(ShopStatsScreen(phone: phone));
           case 'relatives_dates':
-            await _openGated('circles', const RelativesScreen(initialTabIndex: 2));
+            await _openGated('circles', const RelativesScreen());
           case 'business_map':
             await _openGated('business_map', const BusinessMapScreen());
           case 'factories':
@@ -1097,12 +1101,17 @@ class _HomeViewState extends State<_HomeView> {
       GeoContext.revision.removeListener(_configListener!);
     }
     PendingShopLink.arrivals.removeListener(_onShopLinkArrived);
+    PendingTreeInvite.arrivals.removeListener(_onTreeInviteArrived);
     _homeCtrl?.removeListener(_onHomeControllerChanged);
     super.dispose();
   }
 
   void _onShopLinkArrived() {
     if (mounted) unawaited(PendingShopLink.openIfAny(context));
+  }
+
+  void _onTreeInviteArrived() {
+    if (mounted) unawaited(PendingTreeInvite.openIfAny(context));
   }
 
   void _showAgroPromo(void _) {

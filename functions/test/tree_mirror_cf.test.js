@@ -154,8 +154,9 @@ async function seed() {
   await clearEmulator();
   logs = [];
   const w = (p, d) => db.doc(p).set(d);
+  // S1 Q7 / §22а-1 (эга 12-24 «ҳа»): таклиф юборувчи ва бирлаштириш орқали ҳисобни кўчирувчи рақами тасдиқланган.
   await w(`users/${V}`, { name: 'Vali Karimov', phone: `+${V}`, gender: 'male', birthDate: '1990-05-05', photoUrl: 'pV',
-    address: 'Gurlan', treeComponentId: 'cmp_V', treePersonId: 'selfV', treeBackfillV: 1 });
+    address: 'Gurlan', treeComponentId: 'cmp_V', treePersonId: 'selfV', treeBackfillV: 1, phoneVerified: true, phoneVerifiedPhone: V });
   await w('tree_persons/selfV', { fullName: 'Vali Karimov', gender: 'male', photoUrl: 'pV', photoPath: '',
     birthDate: day('1990-05-05'), fatherId: 'nVf', motherId: null, spouseId: null, claimedBy: V, ownerUid: V,
     componentId: 'cmp_V', createdBy: V });
@@ -176,7 +177,7 @@ async function seed() {
 async function seedB() {
   const w = (p, d) => db.doc(p).set(d);
   await w(`users/${B}`, { name: 'Bobur', phone: `+${B}`, gender: 'male', treeComponentId: 'cmp_V', treePersonId: 'selfB',
-    treeBackfillV: 1 });
+    treeBackfillV: 1, phoneVerified: true, phoneVerifiedPhone: B }); // S1 §22а-1а: merge орқали ҳисоб кўчиши — тасдиқланган
   await w('tree_persons/selfB', { fullName: 'Bobur', gender: 'male', photoUrl: '', photoPath: '', birthDate: null,
     fatherId: null, motherId: null, spouseId: null, claimedBy: B, ownerUid: B, componentId: 'cmp_V', createdBy: B });
   await w(`relatives/${B}/people/selfB`, { fullName: 'Bobur', isSelf: true, relationDegree: 'Мен', gender: 'male',
@@ -209,13 +210,18 @@ async function main() {
     const selfN = (await get(`users/${N}`)).treePersonId;
     assert.ok(selfN);
     const { result: r } = await pump(() => call('respondTreeLinkInvite', { inviteId: 'invN', accept: true }, N));
-    assert.strictEqual(r.personId, selfN);
-    assert.strictEqual((await get(`tree_persons/${selfN}`)).fatherId, 'nVf', 'claim otani berdi');
+    // S1 §10.3: таклиф қилинган тугун (nN, отаси nVf) омон қолади — «Мен» унга кўчади, selfN → nN redirect.
+    assert.strictEqual(r.personId, 'nN');
+    assert.strictEqual((await get(`tree_redirects/${selfN}`)).to, 'nN');
+    const X = r.personId;
+    assert.strictEqual((await get(`tree_persons/${X}`)).fatherId, 'nVf', 'claim otani berdi');
     const { rounds } = await profileChange(N, { name: 'Nodir Valiyev' });
-    const n = await get(`tree_persons/${selfN}`);
+    const n = await get(`tree_persons/${X}`);
     assert.deepStrictEqual([n.fullName, n.fatherId, n.claimedBy, n.componentId], ['Nodir Valiyev', 'nVf', N, 'cmp_V']);
     // «Мен» ёзуви ҳам тугундаги отани кўрсатади (I4) — кейинги тўлиқ ёзув ҳам ўчирмайди.
-    assert.strictEqual((await get(`relatives/${N}/people/${selfN}`)).fatherId, 'nVf');
+    assert.strictEqual((await get(`relatives/${N}/people/${X}`)).fatherId, 'nVf');
+    assert.strictEqual((await get(`relatives/${N}/people/${X}`)).isSelf, true);
+    assert.strictEqual(await get(`relatives/${N}/people/${selfN}`), undefined);
     assert.ok(rounds <= 2, `trigger aylanishi ${rounds}`);
   });
 

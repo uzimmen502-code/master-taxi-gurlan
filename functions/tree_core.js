@@ -28,7 +28,7 @@ const TREE_VIEW = Object.freeze({
   REDIRECT_HOPS: 4, // осилган id'лар учун redirect занжири қадами
 });
 
-function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady }) {
+function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady, phoneGate = null }) {
   function parseBirthDateValue(raw) {
     if (!raw) return null;
     if (raw.toDate && typeof raw.toDate === 'function') return raw;
@@ -1029,6 +1029,27 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady }
       'Vafot etgan odamga taklif yuborib bölmaydi.', 'Нельзя отправить приглашение умершему.'],
     TREE_PLACEHOLDER_INVITE: ['failed-precondition', 'Аввал бу одамнинг исмини киритинг.',
       'Avval bu odamning ismini kiriting.', 'Сначала укажите имя этого человека.'],
+    // S1 §10 (commit 6): ягона улаш йўли.
+    TREE_INVITE_NOT_FOUND: ['not-found', 'Таклиф топилмади.', 'Taklif topilmadi.', 'Приглашение не найдено.'],
+    TREE_INVITE_EXPIRED: ['failed-precondition', 'Таклиф муддати тугаган. Қариндошингиздан янгисини сўранг.',
+      'Taklif muddati tugagan. Qarindoşingizdan yangisini söring.', 'Срок приглашения истёк. Попросите новое.'],
+    TREE_INVITE_TAKEN: ['failed-precondition', 'Бу таклифдан аллақачон фойдаланилган.',
+      'Bu taklifdan allaqaçon foydalanilgan.', 'Это приглашение уже использовано.'],
+    TREE_INVITE_NOT_FOR_YOU: ['permission-denied', 'Бу таклиф бошқа рақам учун юборилган.',
+      'Bu taklif boşqa raqam uçun yuborilgan.', 'Приглашение отправлено на другой номер.'],
+    TREE_ALREADY_CLAIMED: ['failed-precondition', 'Бу ёзувни бошқа одам аллақачон олган.',
+      'Bu yozuvni boşqa odam allaqaçon olgan.', 'Эту запись уже занял другой человек.'],
+    TREE_CLAIM_IN_PROGRESS: ['aborted', 'Ёзув ҳозир уланмоқда. Бироздан кейин қайта уриниб кўринг.',
+      'Yozuv hozir ulanmoqda. Birozdan keyin qayta urinib köring.', 'Запись сейчас привязывается. Повторите позже.'],
+    TREE_ALREADY_IN_FAMILY: ['failed-precondition',
+      'Сиз аллақачон шу оила шажарасидасиз. Бу ёзув сиз бўлсангиз — ўзингиз билан бирлаштиринг.',
+      'Siz allaqaçon şu oila şajarasidasiz. Bu yozuv siz bölsangiz — özingiz bilan birlaştiring.',
+      'Вы уже в этом древе. Если эта запись — вы, объедините её с собой.'],
+    // PROPOSED (Q7, §22а-1б): таклиф юборган одам рақамини тасдиқламаган (эски таклиф ҳам — қабулда қайта текширилади).
+    TREE_INVITER_NOT_VERIFIED: ['failed-precondition',
+      'Таклиф юборган қариндошингиз рақамини ҳали тасдиқламаган. Ундан AVA’да рақамини тасдиқлашни сўранг.',
+      'Taklif yuborgan qarindoşingiz raqamini hali tasdiqlamagan. Undan AVA’da raqamini tasdiqlaşni söring.',
+      'Пригласивший родственник ещё не подтвердил номер. Попросите его подтвердить номер в AVA.'],
     TREE_UNDO_CONFLICT: ['failed-precondition', 'Қайтариб бўлмайди: кейин бу маълумот яна ўзгартирилган.',
       'Qaytarib bölmaydi: keyin bu ma\'lumot yana özgartirilgan.', 'Нельзя отменить: данные после этого менялись.'],
     TREE_STALE: ['aborted', 'Маълумот янгиланган. Саҳифани янгилаб, қайта уриниб кўринг.',
@@ -1285,7 +1306,7 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady }
     });
   }
 
-  return {
+  const api = {
     parseBirthDateValue, profileAddressLine, profileSelfFields, profileSelfFieldsChanged,
     syncSelfRelativePerson, treeComponentIdFor, treeNodeFromRelative, TREE_CLAIMED_LOCKED_FIELDS,
     TREE_CLAIMED_LOCKED_MESSAGES, TREE_DAY_MS, treeNodeIsForeign, treeSelfNodeIsMine,
@@ -1304,6 +1325,9 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady }
     TREE_SERVER_COPY_FIELDS, TREE_ERRORS, treeError, historyValue, historyChange, historyChangesOf, writeTreeHistoryV2, undoV2,
     TREE_KEEP_SHARED_ON_DELETE, releaseOwnedNode,
   };
+  // S1 §10, §12 (commit 6-7): ягона улаш йўли (claim ядроси, claim Undo) — tree_claim.js; шу ядро ёрдамчиларини ишлатади.
+  Object.assign(api, require('./tree_claim').makeTreeClaim({ db, admin, functions, core: api, phoneGate }));
+  return api;
 }
 
 module.exports = { makeTreeCore, TREE_VIEW };

@@ -204,8 +204,9 @@ async function seed() {
     fullName: '', photoUrl: '', photoPath: '', gender: '', birthDate: null, fatherId: null, motherId: null, spouseId: null,
     componentId: 'cmp_V', updatedAt: FV.serverTimestamp(), ...d,
   });
+  // S1 Q7 / §22а-1 (эга 12-24 «ҳа»): таклиф юборувчи ва бирлаштириш орқали ҳисобни кўчирувчи рақами тасдиқланган.
   await w(`users/${V}`, { name: 'Vali Karimov', phone: `+${V}`, gender: 'male', birthDate: '1990-05-05', photoUrl: 'pV',
-    treeComponentId: 'cmp_V', treePersonId: 'selfV', treeBackfillV: 1 });
+    treeComponentId: 'cmp_V', treePersonId: 'selfV', treeBackfillV: 1, phoneVerified: true, phoneVerifiedPhone: V });
   await node('selfV', { fullName: 'Vali Karimov', gender: 'male', photoUrl: 'pV', birthDate: day('1990-05-05'), fatherId: 'nVf',
     motherId: 'nVm', spouseId: 'nW', claimedBy: V, ownerUid: V, createdBy: V });
   await w(`relatives/${V}/people/selfV`, { fullName: 'Vali Karimov', isSelf: true, relationDegree: 'Мен', phone: `+${V}`,

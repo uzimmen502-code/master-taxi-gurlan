@@ -85,8 +85,9 @@ async function seed() {
   logs = [];
   const w = (p, d) => db.doc(p).set(d);
   // Оила V: «Мен» (ҳисобга уланган) + ота (уланмаган).
+  // S1 Q7 / §22а-1 (эга 12-24 «ҳа»): таклиф юборувчи ва бирлаштириш орқали ҳисобни кўчирувчи рақами тасдиқланган.
   await w(`users/${V}`, { name: 'Vali Karimov', phone: `+${V}`, gender: 'male', birthDate: '1990-05-05',
-    photoUrl: 'pV', treeComponentId: 'cmp_V', treePersonId: 'selfV', treeBackfillV: 1 });
+    photoUrl: 'pV', treeComponentId: 'cmp_V', treePersonId: 'selfV', treeBackfillV: 1, phoneVerified: true, phoneVerifiedPhone: V });
   await w('tree_persons/selfV', { fullName: 'Vali Karimov', gender: 'male', photoUrl: 'pV', photoPath: '',
     birthDate: day('1990-05-05'), fatherId: null, motherId: null, spouseId: null,
     claimedBy: V, ownerUid: V, componentId: 'cmp_V' });
@@ -110,7 +111,8 @@ async function seed() {
 
 async function seedB() {
   const w = (p, d) => db.doc(p).set(d);
-  await w(`users/${B}`, { name: 'Bobur Aliyev', phone: `+${B}`, treeComponentId: 'cmp_V', treePersonId: 'selfB', treeBackfillV: 1 });
+  await w(`users/${B}`, { name: 'Bobur Aliyev', phone: `+${B}`, treeComponentId: 'cmp_V', treePersonId: 'selfB', treeBackfillV: 1,
+    phoneVerified: true, phoneVerifiedPhone: B }); // S1 §22а-1а: бирлаштириш орқали ҳисоб кўчиши — тасдиқланган рақам
   await w('tree_persons/selfB', { fullName: 'Bobur Aliyev', gender: 'male', photoUrl: '', photoPath: '', birthDate: null,
     fatherId: null, motherId: null, spouseId: null, claimedBy: B, ownerUid: B, componentId: 'cmp_V' });
   await w(`relatives/${B}/people/selfB`, { fullName: 'Bobur Aliyev', isSelf: true, relationDegree: 'Мен' });
@@ -276,7 +278,8 @@ async function main() {
 
   await check('H2c begona treePersonId + ulash taklifini qabul qilish: rad (TREE_SELF_FOREIGN), tugun o\'zgarmaydi', async () => {
     await seed();
-    await db.doc(`users/${Y}`).set({ name: 'Yordamchi', treeComponentId: 'cmp_Y', treePersonId: 'selfY', treeBackfillV: 1 });
+    await db.doc(`users/${Y}`).set({ name: 'Yordamchi', treeComponentId: 'cmp_Y', treePersonId: 'selfY', treeBackfillV: 1,
+      phoneVerified: true, phoneVerifiedPhone: Y }); // Q7: таклиф юборувчи тасдиқланган (тест — TREE_SELF_FOREIGN ҳақида)
     await db.doc('tree_persons/selfY').set({ fullName: 'Yordamchi', claimedBy: Y, ownerUid: Y, componentId: 'cmp_Y' });
     await db.doc('tree_persons/pY').set({ fullName: 'Xaker', ownerUid: Y, componentId: 'cmp_Y' });
     await db.doc(`relatives/${Y}/people/pY`).set({ fullName: 'Xaker' });
@@ -507,13 +510,19 @@ async function main() {
     assert.deepStrictEqual([before.componentId, before.fatherId], ['cmp_V', 'nVf']);
     await db.doc(`users/${N}`).set({ photoUrl: 'pN2', birthDate: '1995-07-08' }, { merge: true });
     await call('ensureMyTree', {}, N);
-    const [h] = await historyOf('link');
+    // S1 §10.3: claim — X (nN) омон қолади; Undo «Мен»ни (S) тиклайди. Қабул қилганнинг профил маълумоти (кейин ўзи
+    // ўзгартирган расм/сана) йўқолмайди: S кейинги ensureMyTree'да профилдан олади.
+    const [h] = await historyOf('claim');
     await call('undoTreeOperation', { historyId: h.id }, V);
-    const n = await get(`tree_persons/${r.personId}`);
+    const sId = (await get(`users/${N}`)).treePersonId;
+    assert.notStrictEqual(sId, r.personId);
+    await call('ensureMyTree', {}, N);
+    const n = await get(`tree_persons/${sId}`);
     assert.deepStrictEqual([n.componentId, n.claimedBy, n.fatherId, n.photoUrl, ms(n.birthDate)],
       [`cmp_${N}`, N, null, 'pN2', ms(day('1995-07-08'))]);
     assert.strictEqual((await get(`users/${N}`)).treeComponentId, `cmp_${N}`);
-    assert.strictEqual((await get('tree_persons/nN')).ownerUid, V);
+    const x = await get('tree_persons/nN');
+    assert.deepStrictEqual([x.ownerUid, x.claimedBy, x.componentId, x.fatherId], [V, undefined, 'cmp_V', 'nVf']);
   });
 
   await check('L14 undo create: keyin boshqa odam hisobiga ulangan tugun o\'chirilmaydi - TREE_CLAIMED_LOCKED', async () => {
@@ -581,9 +590,12 @@ async function main() {
     await db.doc(`users/${N}`).set({ phoneVerified: true, phoneVerifiedPhone: N, phoneVerifiedMethod: 'telegram_contact' }, { merge: true });
     const r = await call('respondTreeLinkInvite', { inviteId: 'invN', accept: true }, N);
     assert.strictEqual(r.status, 'accepted');
+    // S1 §10.3: таклиф қилинган тугун (nN) омон қолади ва N'ники бўлади; V'нинг CRM ёзуви ўчмайди (ownerUid V).
+    assert.strictEqual(r.personId, 'nN');
     const self = await get(`tree_persons/${r.personId}`);
-    assert.deepStrictEqual([self.claimedBy, self.componentId, self.fatherId], [N, 'cmp_V', 'nVf']);
-    assert.strictEqual(await get('tree_persons/nN'), undefined);
+    assert.deepStrictEqual([self.claimedBy, self.componentId, self.fatherId, self.ownerUid], [N, 'cmp_V', 'nVf', V]);
+    assert.ok(await get(`relatives/${V}/people/nN`), 'taklif qilganning CRM yozuvi qoladi');
+    assert.strictEqual((await get(`users/${N}`)).treePersonId, 'nN');
     await db.doc(`users/${N}`).set({ name: 'Nodir Valiyev' }, { merge: true });
     await call('ensureMyTree', {}, N);
     assert.strictEqual((await get(`tree_persons/${r.personId}`)).fullName, 'Nodir Valiyev');
@@ -598,7 +610,7 @@ async function main() {
     return r;
   };
   const undoLink = async (who = V) => {
-    const [h] = await historyOf('link');
+    const [h] = await historyOf('claim');
     await call('undoTreeOperation', { historyId: h.id }, who);
     assert.deepStrictEqual([(await get('tree_persons/nNf')).componentId, (await get(`users/${N}`)).treeComponentId], ['cmp_N', 'cmp_N']);
   };
@@ -705,7 +717,7 @@ async function main() {
     await seed();
     await seedFamN();
     const r = await linkVN();
-    const [h] = await historyOf('link');
+    const [h] = await historyOf('claim');
     await db.doc(`tree_persons/${r.personId}`).set({ claimedBy: X }, { merge: true });
     for (const who of [V, N]) assertLocked(await rejects(call('undoTreeOperation', { historyId: h.id }, who)));
     const s = await get(`tree_persons/${r.personId}`);

@@ -522,6 +522,105 @@ function attachFamilyLinks(exportsObj, deps) {
     return { ok: true, inviteId, duplicate: res.duplicate, onAva: !!to };
   }
 
+  /**
+   * Жуфтликни боғлаш (транзакция ичида; respond() ва шажара claim'и — S1 §10.4, B16; эга 2026-12-24 «розиман»,
+   * «ҳа, албатта бошла»). [x] = {fromKey, toKey, kind, relation, reverse, pairKey, inviteId?, treeInviteId?, names?}.
+   * [mode] 'familylinks' — эскидек: банд турмуш ўртоғи / чегара → хато; 'tree' — `{result:'skip', code}` (шажара жойлашуви
+   * ҳеч қачон чекланмаган — фақат бонус йўқ). Фаол link: 'tree' режимида шу таклифники бўлса 'own', бошқаси 'duplicate'
+   * (бонус аввал FamilyLinks'да олинган). Қайтаради: { result: 'accepted'|'own'|'duplicate'|'skip', code? }.
+   */
+  async function linkPairInTx(t, x, mode, caps) {
+    const tree = mode === 'tree';
+    const linkRef = db.collection(LINKS).doc(x.pairKey);
+    const [sa, sb, link] = await Promise.all([t.get(db.collection(STATE).doc(x.fromKey)), t.get(db.collection(STATE).doc(x.toKey)), t.get(linkRef)]);
+    const A = sa.exists ? (sa.data() || {}) : {};
+    const B = sb.exists ? (sb.data() || {}) : {};
+    if (link.exists && (link.data() || {}).status === 'active') {
+      const l = link.data() || {};
+      return { result: tree && l.treeInviteId && l.treeInviteId === x.treeInviteId ? 'own' : 'duplicate' };
+    }
+    if (x.kind === 'spouse') {
+      if ((A.spousePair && A.spousePair !== x.pairKey) || (B.spousePair && B.spousePair !== x.pairKey)) {
+        if (tree) return { result: 'skip', code: 'SPOUSE_TAKEN' };
+        throw fail('failed-precondition', 'SPOUSE_TAKEN');
+      }
+    } else if (!capAllows(A, x.relation, caps) || !capAllows(B, x.reverse, caps)) {
+      if (tree) return { result: 'skip', code: 'CAP_REACHED' };
+      throw fail('failed-precondition', 'CAP_REACHED');
+    }
+    const inc1 = (rel) => { const c = counterOf(rel); return c ? { [c]: FV.increment(1) } : {}; };
+    t.set(db.collection(STATE).doc(x.fromKey), { ...(x.kind === 'spouse' ? { spousePair: x.pairKey } : inc1(x.relation)), updatedAt: ts() }, { merge: true });
+    t.set(db.collection(STATE).doc(x.toKey), { ...(x.kind === 'spouse' ? { spousePair: x.pairKey } : inc1(x.reverse)), updatedAt: ts() }, { merge: true });
+    t.set(linkRef, {
+      keys: [x.fromKey, x.toKey].sort(), kind: x.kind, rel: { [x.fromKey]: x.relation, [x.toKey]: x.reverse },
+      status: 'active', ...(tree ? { source: 'tree', treeInviteId: x.treeInviteId, ...(x.names ? { names: x.names } : {}) } : { inviteId: x.inviteId }),
+      createdAt: ts(), updatedAt: ts(), unlinkedAt: null, unlinkedBy: null,
+    });
+    return { result: 'accepted' };
+  }
+
+  /**
+   * Шажарадаги «Ҳа, бу менман» бонуси (S1 §10.4, K11; эга 2026-12-24 «розиман», «ҳа, албатта бошла»): ҲОЗИРГИ FamilyLinks
+   * шартлари — фақат `INVITE_RELATIONS`, қариндош бонуси фақат таклифдан КЕЙИН рўйхатдан ўтган билан ([newUser]),
+   * умрбод 10, бир қурилма — бир шахс, spouse_link умрбод бир марта, сумма/босқич — `incentive_programs` ([grantFamilyBonus]).
+   * [fromKey] — таклиф қилувчи (I), [toKey] — ёзувни олган (E); [relation] — E I учун ким (I нигоҳидан), [reverse] — тескариси.
+   * Link транзакцияда ([linkPairInTx] 'tree'); кейин accepted|own бўлса — иккала калитга грант (идемпотент: t.create).
+   * FamilyLinks `accepted` хабари юборилмайди. Қайтаради: { link, code?, pairKey, results:{me, other}, codes:{me?, other?} }.
+   */
+  async function recordTreeLink(a) {
+    const fromKey = personKeyOf(a.fromKey);
+    const toKey = personKeyOf(a.toKey);
+    if (!fromKey || !toKey || fromKey === toKey || !INVITE_RELATIONS.includes(a.relation) || !a.reverse || !a.treeInviteId) {
+      return { link: 'skip', code: 'INVALID_REQUEST', results: {} };
+    }
+    const kind = a.relation === 'spouse' ? 'spouse' : 'relative';
+    const pairKey = pairKeyOf(fromKey, toKey);
+    const caps = capsOf(await program(RELATIVE_PROGRAM));
+    const names = a.names && typeof a.names === 'object' ? a.names : null;
+    const link = await db.runTransaction((t) => linkPairInTx(t, {
+      fromKey, toKey, kind, relation: a.relation, reverse: a.reverse, pairKey, treeInviteId: a.treeInviteId, names,
+    }, 'tree', caps));
+    const out = { link: link.result, pairKey, results: {}, codes: {} };
+    if (link.code) out.code = link.code;
+    if (link.result === 'accepted' || link.result === 'own') {
+      const programId = kind === 'spouse' ? SPOUSE_PROGRAM : RELATIVE_PROGRAM;
+      for (const [k, who] of [[toKey, 'me'], [fromKey, 'other']]) {
+        try {
+          const g = await grantFamilyBonus(programId, k, pairKey, { newUser: a.newUser === true });
+          out.results[who] = g.result;
+          if (g.code) out.codes[who] = g.code;
+        } catch (e) {
+          out.results[who] = 'error';
+          log({ action: 'treeLinkBonus', result: 'error', errorCode: 'GRANT_FAILED', userId: tail(k) });
+        }
+      }
+    }
+    log({ action: 'recordTreeLink', result: link.result, errorCode: link.code, kind, results: out.results });
+    return out;
+  }
+
+  /** Шажара claim'и Undo (S1 §10.4): шу таклиф ([treeInviteId]) берган фаол `source:'tree'` link → `unlinked`, ҳисоблагичлар
+   *  камаяди (unlink() каби). Бонус қайтарилмайди ва қайта берилмайди (грант id'лари сақланади). */
+  async function unlinkTreeLink({ pairKey, treeInviteId }) {
+    if (!pairKey || !treeInviteId) return { result: 'skip' };
+    const linkRef = db.collection(LINKS).doc(pairKey);
+    const res = await db.runTransaction(async (t) => {
+      const link = await t.get(linkRef);
+      const x = link.exists ? (link.data() || {}) : null;
+      if (!x || x.status !== 'active' || x.source !== 'tree' || x.treeInviteId !== treeInviteId) return { result: 'skip' };
+      for (const k of x.keys) {
+        const c = counterOf(x.rel[k]);
+        t.set(db.collection(STATE).doc(k), {
+          ...(x.kind === 'spouse' ? { spousePair: null } : c ? { [c]: FV.increment(-1) } : {}), updatedAt: ts(),
+        }, { merge: true });
+      }
+      t.update(linkRef, { status: 'unlinked', unlinkedAt: ts(), unlinkedBy: 'tree_undo', updatedAt: ts() });
+      return { result: 'unlinked' };
+    });
+    log({ action: 'unlinkTreeLink', result: res.result });
+    return res;
+  }
+
   // ── Жавоб ──
   async function respond(data, context, kind) {
     const started = now();
@@ -545,23 +644,8 @@ function attachFamilyLinks(exportsObj, deps) {
         t.update(invRef, { status: 'declined', respondedAt: ts(), updatedAt: ts() });
         return { result: 'declined', x };
       }
-      const linkRef = db.collection(LINKS).doc(x.pairKey);
-      const [sa, sb, link] = await Promise.all([t.get(db.collection(STATE).doc(x.fromKey)), t.get(db.collection(STATE).doc(me)), t.get(linkRef)]);
-      const A = sa.exists ? (sa.data() || {}) : {};
-      const B = sb.exists ? (sb.data() || {}) : {};
-      if (link.exists && (link.data() || {}).status === 'active') return { result: 'duplicate', x };
-      if (x.kind === 'spouse') {
-        if ((A.spousePair && A.spousePair !== x.pairKey) || (B.spousePair && B.spousePair !== x.pairKey)) throw fail('failed-precondition', 'SPOUSE_TAKEN');
-      } else if (!capAllows(A, x.relation, caps) || !capAllows(B, x.reverse, caps)) {
-        throw fail('failed-precondition', 'CAP_REACHED');
-      }
-      const inc1 = (rel) => { const c = counterOf(rel); return c ? { [c]: FV.increment(1) } : {}; };
-      t.set(db.collection(STATE).doc(x.fromKey), { ...(x.kind === 'spouse' ? { spousePair: x.pairKey } : inc1(x.relation)), updatedAt: ts() }, { merge: true });
-      t.set(db.collection(STATE).doc(me), { ...(x.kind === 'spouse' ? { spousePair: x.pairKey } : inc1(x.reverse)), updatedAt: ts() }, { merge: true });
-      t.set(linkRef, {
-        keys: [x.fromKey, me].sort(), kind: x.kind, rel: { [x.fromKey]: x.relation, [me]: x.reverse },
-        status: 'active', inviteId, createdAt: ts(), updatedAt: ts(), unlinkedAt: null, unlinkedBy: null,
-      });
+      const r = await linkPairInTx(t, { ...x, toKey: me, inviteId }, 'familylinks', caps);
+      if (r.result === 'duplicate') return { result: 'duplicate', x };
       t.update(invRef, { status: 'accepted', respondedAt: ts(), updatedAt: ts() });
       return { result: 'accepted', x };
     });
@@ -792,7 +876,7 @@ function attachFamilyLinks(exportsObj, deps) {
   exportsObj.familyInviteRemindersDaily = functions.runWith(fnCaps.scheduler({ timeoutSeconds: INVITE_REMINDER_TIMEOUT_SEC }))
     .pubsub.schedule('0 11 * * *').timeZone('Asia/Tashkent').onRun(() => runInviteReminders(now()));
 
-  return { grantFamilyBonus, enrollInviteReminder, runInviteReminders };
+  return { grantFamilyBonus, enrollInviteReminder, runInviteReminders, recordTreeLink, unlinkTreeLink };
 }
 
 module.exports = {

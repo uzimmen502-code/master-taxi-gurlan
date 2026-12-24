@@ -36,7 +36,7 @@ const phoneGate = phoneVerification.makePhoneVerification({ db, admin, functions
 phoneGate.attach(exports);
 // Шажара ядроси (S1, эга 2026-12-24): умумий ёрдамчилар `tree_core.js`да — index.js'дан кўчирилди, хулқ ўзгармаган.
 // `canonicalUid`, `isUserProfileReady` — hoisted function declaration (пастда).
-const treeCore = require('./tree_core').makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady });
+const treeCore = require('./tree_core').makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady, phoneGate });
 const {
   profileSelfFieldsChanged, syncSelfRelativePerson, treeComponentIdFor, treeNodeFromRelative, treeNodeIsForeign,
   treeSelfNodeIsMine, treeClaimedByOther, treeClaimedLockChanges, omitTreeClaimedLocked, treeLogId,
@@ -290,8 +290,10 @@ const { attachHoliday } = require('./holiday');
 attachHoliday(exports, { functions, db, admin, callerPhone, canonicalUid, requireCallerRoles, notifyUserInApp, actorAlias });
 // Оила боғланиши ўзаро тасдиқ + бонус (эга 2026-11-28): inviteSpouse/respondSpouseInvite/unlinkSpouse, inviteRelative/
 // respondRelativeInvite/unlinkRelative, getMyFamilyLinks, adminUpsertFamilyBonusProgram, adminGetFamilyBonusPrograms.
-const { attachFamilyLinks } = require('./family_links');
-attachFamilyLinks(exports, { functions, db, admin, callerPhone, canonicalUid, requireCallerRoles, notifyUserInApp, phoneGate });
+const familyLinksModule = require('./family_links');
+const { attachFamilyLinks } = familyLinksModule;
+// Қайтган API сақланади (S1 §10.4, B16): шажара claim'и бонуси ва Undo'си шу функциялар орқали (ҲОЗИРГИ шартлар).
+const familyLinksApi = attachFamilyLinks(exports, { functions, db, admin, callerPhone, canonicalUid, requireCallerRoles, notifyUserInApp, phoneGate });
 // «Туғилган кунингизни киритинг» пуш (эга 2026-11-28, 9-банд): users.birthDate йўқларга, settings/birthday_prompt
 // босқичи (ҳужжат йўқ = OFF); 4 кун кунига бир марта, 7 кун танаффус, кейин ҳар якшанба (birthday_prompt_state).
 // birthdayPromptDaily, adminGet/SetBirthdayPromptSettings.
@@ -19491,7 +19493,7 @@ exports.ensureMyTree = functions.https.onCall(async (data, context) => {
   const userRef = db.collection('users').doc(uid);
   const userSnap = await userRef.get();
   const u = userSnap.data() || {};
-  const componentId = u.treeComponentId || treeComponentIdFor(uid);
+  let componentId = u.treeComponentId || treeComponentIdFor(uid);
 
   const updates = {};
   if (!u.treeComponentId) updates.treeComponentId = componentId;
@@ -19521,6 +19523,25 @@ exports.ensureMyTree = functions.https.onCall(async (data, context) => {
   }
 
   await syncSelfRelativePerson(uid, selfId, u, componentId);
+
+  // S1 §10.3 (PROPOSED): узилиб қолган «Ҳа, бу менман» claim'и (`claiming`) — давом эттирилади (1 сўров; жавоб ўзгармайди).
+  try {
+    const pend = await db.collection('tree_link_invites').where('toUid', '==', uid).where('status', '==', 'claiming').limit(3).get();
+    for (const inv of pend.docs) {
+      if (((inv.data() || {}).claim || {}).uid !== uid) continue;
+      const r = await treeCore.claimCore({ uid, invRef: inv.ref, action: 'ensureMyTree.resumeClaim' });
+      if (r.status === 'accepted') {
+        componentId = r.componentId;
+        selfId = r.personId;
+        delete updates.treeComponentId; // claimCore ёзди (users.treeComponentId / treePersonId)
+        delete updates.treePersonId;
+        await treeBonusStep(inv.id).catch(() => null);
+      }
+    }
+  } catch (e) {
+    console.warn(JSON.stringify({ module: 'tree', action: 'ensureMyTree.resumeClaim', result: 'error',
+      errorCode: (e && e.details && e.details.code) || 'TREE_CLAIM_RESUME_FAILED', user: uid.slice(-4) }));
+  }
 
   // Qarindoshlar ro'yxati — BIR marta («Мен» yozuvi sinxronidan keyin, avvalgidek).
   const peopleDocs =
@@ -19760,78 +19781,44 @@ exports.addRelativePerson = functions.https.onCall(async (data, context) => {
   return { ok: true, personId: ref.id };
 });
 
-/// Daraxt tugunini telefon raqamiga ulash taklifi (taklif → qabul).
-exports.sendTreeLinkInvite = functions.https.onCall(async (data, context) => {
-  const fromUid = datingCallerUid(context);
-  const nodeId = String(data.nodeId || '');
-  const toPhone = canonicalUid(String(data.toPhone || ''));
-  if (!nodeId) {
-    throw new functions.https.HttpsError('invalid-argument', 'nodeId required');
-  }
-  if (!toPhone || toPhone.length < 12) {
-    throw new functions.https.HttpsError('invalid-argument', 'telefon notogri');
-  }
-  if (toPhone === fromUid) {
-    throw new functions.https.HttpsError(
-      'failed-precondition', 'ozingizni ulay olmaysiz');
-  }
-
-  const nodeSnap = await db.collection('tree_persons').doc(nodeId).get();
-  if (!nodeSnap.exists) {
-    throw new functions.https.HttpsError('not-found', 'tugun yoq');
-  }
-  const node = nodeSnap.data();
-  // S1 §9.3, §10.1: вафот этган ва номаълум (placeholder) одамга таклиф юборилмайди (3 тилда код).
-  if (node.isDeceased === true) throw treeCore.treeError('TREE_NODE_DECEASED');
-  if (node.isPlaceholder === true) throw treeCore.treeError('TREE_PLACEHOLDER_INVITE');
-  if (node.ownerUid !== fromUid) {
-    throw new functions.https.HttpsError('permission-denied', 'sizniki emas');
-  }
-  if (node.claimedBy) {
-    throw new functions.https.HttpsError(
-      'failed-precondition', 'allaqachon ulangan');
-  }
-
-  const fromUserSnap = await db.collection('users').doc(fromUid).get();
-  const fu = fromUserSnap.data() || {};
-  const fromComponentId = fu.treeComponentId || treeComponentIdFor(fromUid);
-
-  const dup = await db.collection('tree_link_invites')
-    .where('fromNodeId', '==', nodeId)
-    .where('toUid', '==', toPhone)
-    .where('status', '==', 'pending')
-    .limit(1).get();
-  if (!dup.empty) return { ok: true, alreadySent: true };
-
-  const fromName = String(fu.name || fu.fullName || fu.displayName || '');
-  const nodeName = String(node.fullName || '');
-  const invRef = await db.collection('tree_link_invites').add({
-    fromUid,
-    fromComponentId,
-    fromNodeId: nodeId,
-    fromName,
-    nodeName,
-    toPhone,
-    toUid: toPhone,
-    status: 'pending',
-    createdAt: admin.firestore.FieldValue.serverTimestamp(),
-  });
-
-  await notifyUserInApp({
-    userId: toPhone,
-    title: 'Насаб дарахти — улаш таклифи',
-    body: `${fromName || 'Қариндош'} сизни «${nodeName || 'қариндош'}» сифатида `
-      + 'ўз дарахтига улашни таклиф қилмоқда.',
-    category: 'info',
-    source: 'tree_link_invite',
-    dataType: 'tree_link_invite',
-    screen: 'relatives',
-    tab: 'tree',
-    extraData: { inviteId: invRef.id },
-  });
-
-  return { ok: true };
+// Daraxt tugunini telefon raqamiga ulash taklifi (taklif → qabul) — S1 §10 ягона улаш йўли.
+/// Шажара таклифи ва claim хабарлари (S1 §10; 3 тил — қабул қилувчи `appLang`и бўйича, family_links.js `notify` каби).
+const TREE_LINK_NOTICE = Object.freeze({
+  invite: {
+    uz_Cyrl: { title: 'Оила шажараси — таклиф', body: '{name} сизни оила шажарасида «{node}» деб кўрсатди. Бу сизми?' },
+    uz_Latn: { title: 'Oila şajarasi — taklif', body: '{name} sizni oila şajarasida «{node}» deb körsatdi. Bu sizmi?' },
+    ru: { title: 'Семейное древо — приглашение', body: '{name} указал(а) вас в семейном древе как «{node}». Это вы?' },
+  },
+  claimed: {
+    uz_Cyrl: { title: 'Оила шажараси', body: '{name} шажарадаги ўз ўрнини олди.' },
+    uz_Latn: { title: 'Oila şajarasi', body: '{name} şajaradagi öz örnini oldi.' },
+    ru: { title: 'Семейное древо', body: '{name} занял(а) своё место в древе.' },
+  },
 });
+const treeKinship = require('./tree_kinship');
+const firstNameOf = (s) => String(s || '').trim().split(/\s+/)[0] || '';
+const fillText = (s, p) => String(s).replace(/\{(\w+)\}/g, (m, k) => (p[k] == null ? m : String(p[k])));
+async function treeUserDoc(key) {
+  for (const id of [key, String(key).slice(3)]) {
+    if (!id || id.length < 9) continue;
+    const s = await db.collection('users').doc(id).get();
+    if (s.exists) return { id: s.id, data: s.data() || {} };
+  }
+  return null;
+}
+async function treeNotify(userId, kind, params, extraData = {}) {
+  try {
+    const u = await treeUserDoc(userId);
+    const lang = notifI18n.normalizeLang((u && u.data.appLang) || 'uz_Cyrl');
+    const t = TREE_LINK_NOTICE[kind][lang] || TREE_LINK_NOTICE[kind].uz_Cyrl;
+    await notifyUserInApp({
+      userId, title: t.title, body: fillText(t.body, params), category: 'info', source: 'tree_link_invite',
+      dataType: 'tree_link_invite', screen: 'relatives', tab: 'tree', extraData,
+    });
+  } catch (e) {
+    console.warn(JSON.stringify({ module: 'tree', action: 'notify', result: 'error', errorCode: 'NOTIFY_FAILED', kind }));
+  }
+}
 
 /// Тасдиқланмаган рақам + эски илова (телефон тасдиғини билмайди): «иловани янгиланг» (3 тил; эски илова матнни
 /// `details.code` ENDPOINT_RETIRED бўйича ўз калитидан кўрсатади).
@@ -19841,238 +19828,257 @@ const TREE_LINK_UPDATE_APP_MESSAGES = Object.freeze({
   ru: 'Чтобы присоединиться к древу, обновите приложение и подтвердите номер через Telegram.',
 });
 
-/// Ulash taklifiga javob (qabul → komponentlar birlashadi, tugunlar merge).
+/// Телефон тасдиғи МАЖБУРИЙ (эга 2026-12-24 D-S3, аудит H8; S1 §22а-1: таклиф юборувчи ҳам — Q7): `gateStage`дан
+/// қатъи назар. `phoneVerifyAware: true` юборган (янги) илова — PHONE_NOT_VERIFIED (Telegram тасдиқлаш ойнаси);
+/// бошқаси — у танийдиган ENDPOINT_RETIRED («…Иловани янгиланг.»), `reason` — асл код.
+async function assertTreePhoneVerified(uid, data, action) {
+  const pv = await phoneGate.statusFor(uid);
+  if (pv.verified) return;
+  const aware = !!data && data.phoneVerifyAware === true;
+  console.warn(JSON.stringify({
+    module: 'tree', action, result: 'refused', errorCode: phoneVerification.CODE,
+    user: uid.slice(-4), stage: pv.stage, client: aware ? 'aware' : 'legacy',
+  }));
+  if (aware) throw phoneVerification.notVerifiedError(functions);
+  throw new functions.https.HttpsError('failed-precondition', TREE_LINK_UPDATE_APP_MESSAGES.uz_Cyrl,
+    { code: 'ENDPOINT_RETIRED', reason: phoneVerification.CODE, messages: TREE_LINK_UPDATE_APP_MESSAGES });
+}
+
+/// [nodeId] таклиф қилувчи ([fromSelfId]) учун ким — қариндошлик коди (кеш нусхадан; хато бўлса '').
+async function treeRelationCodeFor(componentId, fromSelfId, nodeId) {
+  try {
+    const v = await treeCore.loadComponentView(componentId, { selfId: fromSelfId });
+    const G = treeKinship.buildGraph(v.nodes || [], null);
+    const r = treeKinship.kinshipFrom(G, fromSelfId).get(nodeId);
+    return (r && r.code) || '';
+  } catch (e) {
+    return '';
+  }
+}
+
+/**
+ * Шажарадаги одамга «Таклиф юбориш» (S1 §10.1, K10; эга 2026-12-24 «розиман», «ҳа, албатта бошла»):
+ * `{nodeId, channel?:'ava'|'telegram', toPhone?}`. Оиланинг ИСТАЛГАН аъзоси (тугун унинг компонентида ёки эгаси ўзи —
+ * эски); тугун мавжуд, ҳисобга уланмаган, исми бор (`TREE_PLACEHOLDER_INVITE`), тирик (`TREE_NODE_DECEASED`).
+ * Юборувчи рақамини тасдиқлаган бўлиши шарт (Q7 — [treeCore.TREE_INVITER_VERIFY_REQUIRED]).
+ * `ava` (сукут, эски): `toPhone` мажбурий; қабул қилувчи аллақачон шу оилада — `TREE_ALREADY_IN_FAMILY`; такрор —
+ * `{ok, alreadySent:true}`; push 3 тилда. `telegram`: бир марталик токен (фақат sha256 сақланади), 7 кун (Q1),
+ * `toPhone` берилса — фақат шу рақам ола олади; жавоб `{ok, inviteId, url, expiresAtMs}` (клиент t.me/share ни ўзи йиғади).
+ */
+exports.sendTreeLinkInvite = functions.https.onCall(async (data, context) => {
+  const started = Date.now();
+  const fromUid = datingCallerUid(context);
+  const d = data || {};
+  const nodeId = String(d.nodeId || '');
+  const channel = d.channel === 'telegram' ? 'telegram' : 'ava';
+  const rawPhone = String(d.toPhone || '').trim();
+  const toPhone = rawPhone ? canonicalUid(rawPhone) : '';
+  if (!nodeId) {
+    throw new functions.https.HttpsError('invalid-argument', 'nodeId required');
+  }
+  if ((channel === 'ava' || rawPhone) && (!toPhone || toPhone.length < 12)) {
+    throw new functions.https.HttpsError('invalid-argument', 'telefon notogri');
+  }
+  if (toPhone && toPhone === fromUid) {
+    throw new functions.https.HttpsError(
+      'failed-precondition', 'ozingizni ulay olmaysiz');
+  }
+  if (treeCore.TREE_INVITER_VERIFY_REQUIRED) await assertTreePhoneVerified(fromUid, d, 'sendTreeLinkInvite');
+
+  const nodeSnap = await db.collection('tree_persons').doc(nodeId).get();
+  if (!nodeSnap.exists) {
+    throw new functions.https.HttpsError('not-found', 'tugun yoq');
+  }
+  const node = nodeSnap.data();
+  // S1 §9.3, §10.1: вафот этган ва номаълум (placeholder) одамга таклиф юборилмайди (3 тилда код).
+  if (node.isDeceased === true) throw treeCore.treeError('TREE_NODE_DECEASED');
+  if (node.isPlaceholder === true) throw treeCore.treeError('TREE_PLACEHOLDER_INVITE');
+
+  const fromUserSnap = await db.collection('users').doc(fromUid).get();
+  const fu = fromUserSnap.data() || {};
+  const fromComponentId = fu.treeComponentId || treeComponentIdFor(fromUid);
+  if (node.componentId !== fromComponentId && node.ownerUid !== fromUid) {
+    throw new functions.https.HttpsError('permission-denied', 'sizniki emas');
+  }
+  if (node.claimedBy) {
+    throw new functions.https.HttpsError(
+      'failed-precondition', 'allaqachon ulangan');
+  }
+
+  let invitee = null;
+  if (toPhone) {
+    invitee = await treeUserDoc(toPhone);
+    if (invitee && String(invitee.data.treeComponentId || '') === String(node.componentId || '')) {
+      throw treeCore.treeError('TREE_ALREADY_IN_FAMILY', { nodeId }, { action: 'sendTreeLinkInvite', uid: fromUid, nodeId });
+    }
+  }
+  if (channel === 'ava') {
+    const dup = await db.collection('tree_link_invites')
+      .where('fromNodeId', '==', nodeId)
+      .where('toUid', '==', toPhone)
+      .where('status', '==', 'pending')
+      .limit(1).get();
+    if (!dup.empty) return { ok: true, alreadySent: true, inviteId: dup.docs[0].id };
+  }
+
+  const fromName = String(fu.name || fu.fullName || fu.displayName || '');
+  const nodeName = String(node.fullName || '');
+  const relationCode = await treeRelationCodeFor(String(node.componentId || fromComponentId),
+    String(fu.treePersonId || ''), nodeId);
+  const base = {
+    fromUid,
+    fromComponentId,
+    fromNodeId: nodeId,
+    fromName,
+    nodeName,
+    fromFirstName: firstNameOf(fromName),
+    nodeFirstName: firstNameOf(nodeName),
+    relationCode,
+    channel,
+    status: 'pending',
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+  };
+  if (channel === 'telegram') {
+    const token = treeCore.newInviteToken();
+    const inviteId = treeCore.inviteDocIdForToken(token);
+    const expiresAtMs = Date.now() + treeCore.TREE_INVITE_LINK_TTL_DAYS * 86400000;
+    await db.collection('tree_link_invites').doc(inviteId).create({
+      ...base, toPhone: toPhone || null, toUid: null, inviteeOnAva: !!invitee,
+      expiresAt: admin.firestore.Timestamp.fromMillis(expiresAtMs),
+    });
+    console.log(JSON.stringify({ module: 'tree', action: 'sendTreeLinkInvite', result: 'ok', channel, user: fromUid.slice(-4),
+      nodeId: treeLogId(nodeId), inviteId, bound: !!toPhone, duration: Date.now() - started }));
+    return { ok: true, inviteId, url: `${AVA_PUBLIC_BASE}/i/${token}`, expiresAtMs };
+  }
+  const invRef = await db.collection('tree_link_invites').add({
+    ...base, toPhone, toUid: toPhone, inviteeOnAva: !!invitee,
+  });
+  await treeNotify(toPhone, 'invite', { name: firstNameOf(fromName) || 'Қариндош', node: nodeName || '—' },
+    { inviteId: invRef.id });
+  console.log(JSON.stringify({ module: 'tree', action: 'sendTreeLinkInvite', result: 'ok', channel, user: fromUid.slice(-4),
+    nodeId: treeLogId(nodeId), inviteId: invRef.id, onAva: !!invitee, duration: Date.now() - started }));
+  return { ok: true, inviteId: invRef.id };
+});
+
+/**
+ * «Ҳа, бу менман» бонуси (S1 §10.4; миграцияда ЧАҚИРИЛМАЙДИ). Таклиф `accepted` ва `bonus.state == 'pending'` бўлмаса —
+ * сақланган натижа. Муносабат — шажарадан (`directRelation`: таклиф қилувчининг «Мен»и I → олинган тугун X); фақат
+ * `INVITE_RELATIONS`; «янги фойдаланувчи» пулни ҳимоялайди (пайванд 4): telegram — `family_invite_reminders` таклифдан
+ * КЕЙИН яратилган ва backfill эмас; push — `inviteeOnAva === false` (майдон йўқ эски таклиф — янги ЭМАС).
+ * Банд турмуш ўртоғи / чегара — claim бекор бўлмайди, фақат бонус йўқ.
+ */
+async function treeBonusStep(inviteId) {
+  const invRef = db.collection('tree_link_invites').doc(inviteId);
+  const inv = (await invRef.get()).data() || {};
+  const b = inv.bonus || {};
+  if (inv.status !== 'accepted' || b.state !== 'pending') return b.state ? b : null;
+  const claimer = String((inv.claim && inv.claim.uid) || inv.toUid || '');
+  const done = async (bonus) => {
+    await invRef.set({ bonus }, { merge: true });
+    console.log(JSON.stringify({ module: 'tree', action: 'treeBonusStep', result: bonus.state, errorCode: bonus.code || undefined,
+      inviteId, relation: bonus.relation || '', results: bonus.results || {} }));
+    return bonus;
+  };
+  const fu = (await db.collection('users').doc(String(inv.fromUid || '-')).get()).data() || {};
+  const iId = String(fu.treePersonId || '');
+  const xId = String(inv.mergedInto || '');
+  if (!iId || !xId || !claimer) return done({ state: 'skipped', code: 'RELATION_NOT_ELIGIBLE' });
+  const [iS, xS] = await db.getAll(db.collection('tree_persons').doc(iId), db.collection('tree_persons').doc(xId));
+  const nodes = [iS, xS].filter((s) => s.exists).map((s) => ({ id: s.id, ...(s.data() || {}) }));
+  const refIds = [...new Set(nodes.flatMap((n) => [n.fatherId, n.motherId, n.spouseId]).filter(Boolean))];
+  const red = refIds.length ? await db.getAll(...refIds.map((id) => db.collection('tree_redirects').doc(id))) : [];
+  const redirectMap = {};
+  for (const r of red) if (r.exists && (r.data() || {}).to) redirectMap[r.id] = r.data().to;
+  const relation = treeKinship.directRelation(nodes, iId, xId, redirectMap);
+  if (!relation || !familyLinksModule.INVITE_RELATIONS.includes(relation)) {
+    return done({ state: 'skipped', code: 'RELATION_NOT_ELIGIBLE', relation: relation || '' });
+  }
+  const iNode = nodes.find((n) => n.id === iId) || {};
+  const reverse = familyLinksModule.reverseRelation(relation, iNode.gender || fu.gender || '');
+  if (!reverse) return done({ state: 'skipped', code: 'RELATION_NOT_ELIGIBLE', relation });
+  let newUser = false;
+  if (inv.channel === 'telegram') {
+    const key = familyLinksModule.personKeyOf(claimer);
+    const rs = key ? await db.collection(familyLinksModule.INVITE_REMINDERS).doc(key).get() : null;
+    const r = rs && rs.exists ? (rs.data() || {}) : null;
+    const rMs = r && r.createdAt && typeof r.createdAt.toMillis === 'function' ? r.createdAt.toMillis() : 0;
+    const iMs = inv.createdAt && typeof inv.createdAt.toMillis === 'function' ? inv.createdAt.toMillis() : Infinity;
+    newUser = !!r && r.source !== 'backfill_2026_11_30' && rMs > iMs;
+  } else {
+    newUser = inv.inviteeOnAva === false;
+  }
+  const xNode = nodes.find((n) => n.id === xId) || {};
+  const fromKey = familyLinksModule.personKeyOf(inv.fromUid);
+  const toKey = familyLinksModule.personKeyOf(claimer);
+  const names = fromKey && toKey ? { [fromKey]: firstNameOf(fu.name || iNode.fullName), [toKey]: firstNameOf(xNode.fullName) } : null;
+  const r = await familyLinksApi.recordTreeLink({ fromKey, toKey, relation, reverse, treeInviteId: inviteId, newUser, names });
+  return done({
+    state: r.link === 'accepted' || r.link === 'own' ? 'done' : 'skipped', relation, newUser, link: r.link,
+    results: r.results || {}, ...(r.code ? { code: r.code } : {}), ...(r.pairKey ? { pairKey: r.pairKey } : {}),
+  });
+}
+
+/**
+ * Улаш таклифига жавоб — «Ҳа, бу менман» (S1 §10.3; эга 2026-12-24 «розиман», «ҳа, албатта бошла»): `{inviteId}` (эски)
+ * ёки `{token}` (Telegram ҳаволаси), `accept`. Рад этиш: push таклифида ёки `toPhone` = чақирувчи бўлганда `declined`;
+ * боғланмаган Telegram ҳаволасида ҳолат ЎЗГАРМАЙДИ (бегона ҳаволани ўчириб қўймасин). Қабул: телефон тасдиғи (D-S3) ва
+ * таклиф юборувчи тасдиғи (Q7) → `treeCore.claimCore` (X омон қолади, кичик компонент ютилади, CRM ўчмайди) → таклиф
+ * қилувчига хабар → бонус. Жавоб (эски шакл + қўшимча): `{ok, status, componentId, personId, conflicts?, bonus?}`.
+ */
 exports.respondTreeLinkInvite =
   functions.https.onCall(async (data, context) => {
     const uid = datingCallerUid(context);
-    const inviteId = String(data.inviteId || '');
-    const accept = data.accept === true;
+    const d = data || {};
+    const accept = d.accept === true;
+    const token = typeof d.token === 'string' ? d.token.trim() : '';
+    const inviteId = token ? (treeCore.inviteTokenValid(token) ? treeCore.inviteDocIdForToken(token) : '') : String(d.inviteId || '');
     if (!inviteId) {
+      if (token) throw treeCore.treeError('TREE_INVITE_NOT_FOUND');
       throw new functions.https.HttpsError(
         'invalid-argument', 'inviteId required');
     }
     const invRef = db.collection('tree_link_invites').doc(inviteId);
     const invSnap = await invRef.get();
-    if (!invSnap.exists) {
-      throw new functions.https.HttpsError('not-found', 'topilmadi');
-    }
-    const inv = invSnap.data();
-    if (inv.toUid !== uid) {
+    if (!invSnap.exists) throw treeCore.treeError('TREE_INVITE_NOT_FOUND');
+    const inv = invSnap.data() || {};
+    const tg = inv.channel === 'telegram';
+    if (!tg && inv.toUid !== uid) {
       throw new functions.https.HttpsError('permission-denied', 'sizniki emas');
     }
-    if (inv.status !== 'pending') {
-      return { ok: true, status: inv.status };
-    }
-
+    if (tg && !token && inv.toUid !== uid && inv.fromUid !== uid) throw treeCore.treeError('TREE_INVITE_NOT_FOUND');
+    const mine = (inv.status === 'claiming' || inv.status === 'accepted') && inv.claim && inv.claim.uid === uid;
     if (!accept) {
+      if (tg && inv.toPhone !== uid) return { ok: true, status: inv.status };
+      if (inv.status !== 'pending') return { ok: true, status: inv.status };
       await invRef.set({
         status: 'declined',
         respondedAt: admin.firestore.FieldValue.serverTimestamp(),
       }, { merge: true });
       return { ok: true, status: 'declined' };
     }
+    if (!tg && inv.status !== 'pending' && !mine) return { ok: true, status: inv.status };
 
-    // Телефон тасдиғи МАЖБУРИЙ (эга 2026-12-24 D-S3, аудит H8): `settings/phone_verification.gateStage`дан қатъи
-    // назар — бировнинг рақами билан кирган одам оила шажарасига кирмасин. Рад этиш — тасдиқсиз ҳам (юқорида).
-    // Эски илова (web 158 / APK 158-159) PHONE_NOT_VERIFIED'ни танимайди: умумий «Ҳозир бу амални бажариб бўлмайди…»
-    // чиқарар, тасдиқлаш ойнаси очилмас эди (шарҳ 2026-12-24). Шу сабаб: `phoneVerifyAware: true` юборган (янги)
-    // илова — PHONE_NOT_VERIFIED (Telegram тасдиқлаш ойнаси); бошқаси — у танийдиган ENDPOINT_RETIRED («…Иловани
-    // янгиланг.»), `reason` — асл код. Иккаласида ҳам қабул қилинмайди.
-    const pv = await phoneGate.statusFor(uid);
-    if (!pv.verified) {
-      const aware = data.phoneVerifyAware === true;
-      console.warn(JSON.stringify({
-        module: 'tree', action: 'respondTreeLinkInvite', result: 'refused', errorCode: phoneVerification.CODE,
-        user: uid.slice(-4), stage: pv.stage, client: aware ? 'aware' : 'legacy',
-      }));
-      if (aware) throw phoneVerification.notVerifiedError(functions);
-      throw new functions.https.HttpsError('failed-precondition', TREE_LINK_UPDATE_APP_MESSAGES.uz_Cyrl,
-        { code: 'ENDPOINT_RETIRED', reason: phoneVerification.CODE, messages: TREE_LINK_UPDATE_APP_MESSAGES });
+    await assertTreePhoneVerified(uid, d, 'respondTreeLinkInvite');
+    if (!mine && !(await treeCore.inviterVerified(inv.fromUid))) {
+      throw treeCore.treeError('TREE_INVITER_NOT_VERIFIED', {}, { action: 'respondTreeLinkInvite', uid, nodeId: inviteId });
     }
-
-    // Qabul qiluvchi daraxtini ta'minlaymiz.
-    const me = await ensureTreeForUid(uid);
-    const meComp = me.componentId;
-    const survivorId = me.selfId; // omon qoladigan tugun (qabul qiluvchi "Men")
-    const target = inv.fromComponentId; // omon qoladigan komponent (taklifchi)
-    const victimId = inv.fromNodeId; // taklifchidagi placeholder
-
-    const victimSnap = await db.collection('tree_persons').doc(victimId).get();
-    const survivorSnap =
-      await db.collection('tree_persons').doc(survivorId).get();
-    if (!victimSnap.exists || !survivorSnap.exists) {
-      throw new functions.https.HttpsError('failed-precondition', 'tugun yoq');
+    const r = await treeCore.claimCore({ uid, invRef });
+    if (r.status !== 'accepted') return { ok: true, status: r.status };
+    if (!r.replay && !r.alreadySelf && r.fromUid) {
+      const me = (await db.collection('users').doc(uid).get()).data() || {};
+      await treeNotify(r.fromUid, 'claimed', { name: firstNameOf(me.name || me.fullName) || 'Қариндош' }, { inviteId });
     }
-    const victim = victimSnap.data();
-    const survivor = survivorSnap.data();
-    // Сохта `users.treePersonId` (бегона тугун) — бегона тугун бу оилага ўтиб, ҳужумчига уланмасин (аудит H2).
-    if (!treeSelfNodeIsMine(survivor, uid)) {
-      console.warn(JSON.stringify({
-        module: 'tree', action: 'respondTreeLinkInvite', result: 'refused', errorCode: 'TREE_SELF_FOREIGN',
-        user: uid.slice(-4), nodeId: treeLogId(survivorId),
-      }));
-      throw new functions.https.HttpsError('failed-precondition', 'tugun sizniki emas', { code: 'TREE_SELF_FOREIGN' });
+    let bonus = null;
+    try {
+      bonus = await treeBonusStep(inviteId);
+    } catch (e) {
+      console.error(JSON.stringify({ module: 'tree', action: 'treeBonusStep', result: 'error', errorCode: 'TREE_BONUS_FAILED',
+        inviteId, msg: String((e && e.message) || e).slice(0, 200) }));
     }
-
-    // Undo uchun snapshot.
-    const survivorBefore = {
-      componentId: survivor.componentId || meComp,
-      claimedBy: survivor.claimedBy || null,
-      fatherId: survivor.fatherId || null,
-      motherId: survivor.motherId || null,
-      spouseId: survivor.spouseId || null,
-      photoUrl: survivor.photoUrl || '',
-      birthDate: survivor.birthDate || null,
-    };
-    const toRestamped = []; // meComp → target ko'chgan tugunlar (survivor ham)
-    const toRefChanges = []; // toNodes ichida victim → survivor o'zgargan refs
-    const targetReferrers = []; // target ichida victim → survivor o'zgargan refs
-    const usersRestamped = [];
-
-    let batch = db.batch();
-    let ops = 0;
-    const flush = async () => {
-      if (ops > 0) {
-        await batch.commit();
-        batch = db.batch();
-        ops = 0;
-      }
-    };
-
-    // Survivor: identity/link to'ldirish + komponent target + claim.
-    batch.set(db.collection('tree_persons').doc(survivorId), {
-      componentId: target,
-      claimedBy: uid,
-      fatherId: survivor.fatherId || victim.fatherId || null,
-      motherId: survivor.motherId || victim.motherId || null,
-      spouseId: survivor.spouseId || victim.spouseId || null,
-      photoUrl: survivor.photoUrl || victim.photoUrl || '',
-      birthDate: survivor.birthDate || victim.birthDate || null,
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-    }, { merge: true });
-    ops++;
-    if (meComp !== target) toRestamped.push(survivorId);
-
-    // Redirect: victimId → survivorId (mirror trigger uchun).
-    batch.set(db.collection('tree_redirects').doc(victimId), {
-      to: survivorId,
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
-    });
-    ops++;
-
-    // Qabul qiluvchi komponenti → target (survivor yuqorida).
-    if (meComp !== target) {
-      const toNodes = await db.collection('tree_persons')
-        .where('componentId', '==', meComp).get();
-      for (const d of toNodes.docs) {
-        if (d.id === survivorId) continue;
-        const dd = d.data();
-        const upd = {
-          componentId: target,
-          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-        };
-        const fields = [];
-        if (dd.fatherId === victimId) { upd.fatherId = survivorId; fields.push('fatherId'); }
-        if (dd.motherId === victimId) { upd.motherId = survivorId; fields.push('motherId'); }
-        if (dd.spouseId === victimId) { upd.spouseId = survivorId; fields.push('spouseId'); }
-        if (fields.length) toRefChanges.push({ id: d.id, fields });
-        toRestamped.push(d.id);
-        batch.set(d.ref, upd, { merge: true });
-        ops++;
-        if (ops >= 400) await flush();
-      }
-    }
-
-    // Target (taklifchi) komponentidagi victim refs → survivor.
-    const fromNodes = await db.collection('tree_persons')
-      .where('componentId', '==', target).get();
-    for (const d of fromNodes.docs) {
-      const dd = d.data();
-      const upd = {};
-      const fields = [];
-      if (dd.fatherId === victimId) { upd.fatherId = survivorId; fields.push('fatherId'); }
-      if (dd.motherId === victimId) { upd.motherId = survivorId; fields.push('motherId'); }
-      if (dd.spouseId === victimId) { upd.spouseId = survivorId; fields.push('spouseId'); }
-      if (fields.length) {
-        targetReferrers.push({ id: d.id, fields });
-        upd.updatedAt = admin.firestore.FieldValue.serverTimestamp();
-        batch.set(d.ref, upd, { merge: true });
-        ops++;
-        if (ops >= 400) await flush();
-      }
-    }
-
-    // Victim tugunini o'chiramiz (redirect orqali resurrect bo'lmaydi).
-    batch.delete(db.collection('tree_persons').doc(victimId));
-    ops++;
-    await flush();
-
-    // Shaxsiy ro'yxat: havolalar survivor ga, taklifchi placeholder o'chiriladi.
-    const relativeRefChanges = [
-      ...(await rewriteComponentRelativeRefs(target, victimId, survivorId)),
-    ];
-    if (meComp !== target) {
-      relativeRefChanges.push(
-        ...(await rewriteComponentRelativeRefs(meComp, victimId, survivorId)));
-    }
-    relativeRefChanges.push(
-      ...(await rewriteRelativePersonRefs(inv.fromUid, victimId, survivorId)));
-    const victimRelativeSnapshot =
-      await snapshotRelativePersonDoc(inv.fromUid, victimId);
-    await deleteRelativePersonDocAdmin(inv.fromUid, victimId);
-
-    // Users: qabul qiluvchi komponenti → target.
-    if (meComp !== target) {
-      const us = await db.collection('users')
-        .where('treeComponentId', '==', meComp).get();
-      let b2 = db.batch();
-      let o2 = 0;
-      for (const d of us.docs) {
-        usersRestamped.push(d.id);
-        b2.set(d.ref, { treeComponentId: target }, { merge: true });
-        o2++;
-        if (o2 >= 400) {
-          await b2.commit();
-          b2 = db.batch();
-          o2 = 0;
-        }
-      }
-      if (o2 > 0) await b2.commit();
-    }
-
-    await invRef.set({
-      status: 'accepted',
-      respondedAt: admin.firestore.FieldValue.serverTimestamp(),
-      mergedInto: survivorId,
-    }, { merge: true });
-
-    await writeTreeHistory({
-      type: 'link',
-      componentId: target,
-      actorUid: uid,
-      summary: `«${inv.nodeName || victim.fullName || ''}» дарахтга уланди`,
-      data: {
-        inviteId,
-        victimId,
-        survivorId,
-        meComp,
-        target,
-        victimNode: stripServerFields(victim),
-        survivorBefore,
-        toRestamped,
-        toRefChanges,
-        targetReferrers,
-        usersRestamped,
-        relativeRefChanges,
-        victimRelativeSnapshot,
-      },
-    });
-
-    // Survivor («Мен») шахсий ёзуви тугундагидек (S1, I4): claim берган ота/она/турмуш ўртоғи ва сана «Мен» ёзувида
-    // ҳам — кейинги профил синхрони ёки эски форма уларни ўчирмайди.
-    await syncPersonalCopies(survivorId, { actorUid: uid });
-
-    return { ok: true, status: 'accepted', componentId: target, personId: survivorId };
+    const out = { ok: true, status: 'accepted', componentId: r.componentId, personId: r.personId };
+    if (r.conflicts && r.conflicts.length) out.conflicts = r.conflicts;
+    if (bonus) out.bonus = { state: bonus.state, ...(bonus.code ? { code: bonus.code } : {}), results: bonus.results || {} };
+    return out;
   });
 
 /// Komponent ichida ikki tugunni birlashtirish (dedup, Faza 3).
@@ -20107,6 +20113,11 @@ exports.mergeTreePersons = functions.https.onCall(async (data, context) => {
   // исм/сана/расм/жинси ўзгармайди; бошқа тугунга қўшиб юбориб бўлмайди (эски илова keep'ни claimed'дан танлайди).
   if (treeClaimedByOther(merge, uid)) {
     throw treeClaimedLockedError('mergeTreePersons', uid, mergeId, ['merge']);
+  }
+  // S1 §22а-1а (D-S3 = claim; эга 2026-12-24 «розиман»): бирлаштириш орқали ҳисоб БОШҚА тугунга кўчса (чақирувчининг
+  // «Мен»и бировнинг ёзувига қўшилади — у энди уники бўлади) — чақирувчи рақамини Telegram орқали тасдиқлаган бўлиши шарт.
+  if (merge.claimedBy === uid && !keep.claimedBy) {
+    await assertTreePhoneVerified(uid, data, 'mergeTreePersons');
   }
   const keepLocked = treeClaimedByOther(keep, uid);
 
@@ -20241,6 +20252,17 @@ exports.undoTreeOperation = functions.https.onCall(async (data, context) => {
   }
   // S1 §11 (эга 2026-12-24 «розиман», «ҳа, албатта бошла»): v2 ёзуви (янги callable'лар) — умумий ишловчи (майдон
   // текшируви: кейин ўзгарган бўлса TREE_UNDO_CONFLICT). Legacy ёзувлар — пастдаги мавжуд тармоқлар.
+  // S1 §10.3, §11: «Ҳа, бу менман» claim'и — махсус қайтариш (компонентлар ажралади, S тикланади, «Мен» X → S);
+  // шу claim берган FamilyLinks боғланиши (`source:'tree'`) → `unlinked` (бонус қайтарилмайди, қайта берилмайди).
+  if (h.v === 2 && h.type === 'claim') {
+    const r = await treeCore.undoClaim({ uid, hRef });
+    if (r.inviteId && !r.alreadyUndone) {
+      const inv = (await db.collection('tree_link_invites').doc(r.inviteId).get()).data() || {};
+      const pairKey = (inv.bonus && inv.bonus.pairKey) || '';
+      if (pairKey) await familyLinksApi.unlinkTreeLink({ pairKey, treeInviteId: r.inviteId });
+    }
+    return { ok: true, ...(r.alreadyUndone ? { alreadyUndone: true } : {}) };
+  }
   if (h.v === 2 && h.undo) return treeCore.undoV2({ uid, myComp, hRef });
 
   const d = h.data || {};
@@ -20770,6 +20792,7 @@ exports.saveTreeNode = functions.https.onCall(async (data, context) => {
 // getFamilyView (кеш нусха + fingerprint). `tree_family.js`; ёрдамчилар — `tree_core.js` (treeCore).
 require('./tree_family').attachTreeFamily(exports, {
   functions, db, admin, fnCaps, treeCore, datingCallerUid, canonicalUid, notifyUserInApp,
+  publicBase: AVA_PUBLIC_BASE, playUrl: AVA_PLAY_URL, apkUrl: AVA_APP_DOWNLOAD_PAGE,
 });
 
 // ══════════════════════════════════════

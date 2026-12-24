@@ -8,13 +8,15 @@
  *   updateTreePerson     — қисман таҳрир (S0 қулфи, TREE_STALE, жинс/ота-она роли) (§9.1).
  *   setTreeMarriage      — ажрашиш / маълумот хатоси / никоҳ (§9.2).
  *   setTreePersonDeceased — вафот (исталган аъзо, K6), туғилган кун эслатмалари тўхтайди (§9.3).
+ *   getTreeInvite        — «Ҳа, бу менман» preview (фақат биринчи исмлар, §10.2, Q1).
+ *   treeInvitePage       — `/i/<token>` Telegram ҳавола саҳифаси (onRequest; Play referrer `ava_inv=`, `private, no-store`).
  * Ҳамма янги амаллар: битта транзакция, `tree_ops/{uid}_{opId}` (бир opId — бир натижа), тарих v2 + Undo v2 (§11,
  * tree_core.undoV2), кейин шахсий нусхалар (I4). Сервер фақат КОД қайтаради (3 тилда хато матни — tree_core.treeError).
  * Телефон, `claimedBy`, `ownerUid` жавобда ЙЎҚ (§40) — `claimed: bool`. Телефон тугунга ёзилмайди — фақат қўшувчининг
  * шахсий ёзувида. Тугун (`tree_persons`), кеш (`tree_components`), `tree_ops` — фақат сервер ёзади (rules ёпиқ).
  *
  * Боғлиқликлар (index.js беради): functions, db, admin, treeCore (tree_core.makeTreeCore), datingCallerUid, canonicalUid,
- * notifyUserInApp.
+ * notifyUserInApp, fnCaps, publicBase / playUrl / apkUrl (AVA_PUBLIC_BASE, AVA_PLAY_URL, AVA_APP_DOWNLOAD_PAGE).
  */
 'use strict';
 
@@ -899,6 +901,135 @@ function attachTreeFamily(exportsObj, deps) {
     if (res.noop) { delete res.noop; delete res.historyId; }
     return res;
   });
+
+  // ══════════════ S1 §10.2 (эга 2026-12-24 «розиман», «ҳа, албатта бошла»): таклиф preview ва ҳавола саҳифаси ══════════════
+
+  /// Таклиф ҳужжати: `{token}` (Telegram ҳаволаси — эгаси ҳар ким, токен ўзи калит) ёки `{inviteId}` (фақат `fromUid`/`toUid`).
+  async function inviteFor(uid, d) {
+    const token = typeof d.token === 'string' ? d.token.trim() : '';
+    if (token) {
+      if (!treeCore.inviteTokenValid(token)) return null;
+      const s = await db.collection('tree_link_invites').doc(treeCore.inviteDocIdForToken(token)).get();
+      return s.exists ? s : null;
+    }
+    const id = typeof d.inviteId === 'string' ? d.inviteId.trim() : '';
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) return null;
+    const s = await db.collection('tree_link_invites').doc(id).get();
+    if (!s.exists) return null;
+    const x = s.data() || {};
+    return x.fromUid === uid || x.toUid === uid ? s : null;
+  }
+  const expired = (x) => x.status === 'pending' && x.expiresAt && typeof x.expiresAt.toMillis === 'function'
+    && x.expiresAt.toMillis() < Date.now();
+  const firstOf = (s) => String(s || '').trim().split(/\s+/)[0] || '';
+
+  /**
+   * «Ҳа, бу менман» экрани учун preview (§10.2, Q1): `{token}|{inviteId}` → `{ok, inviteId, status, inviterFirstName,
+   * nodeFirstName, relationCode, expiresAtMs, channel, boundToOtherPhone, alreadyInFamily}`. Фақат биринчи исмлар —
+   * телефон, сана, сурат ЙЎҚ. Бегона `inviteId` ва йўқ токен — бир хил `TREE_INVITE_NOT_FOUND` (борлиги билинмасин).
+   */
+  exportsObj.getTreeInvite = functions.https.onCall(async (data, context) => {
+    const uid = datingCallerUid(context);
+    const s = await inviteFor(uid, data || {});
+    if (!s) throw treeError('TREE_INVITE_NOT_FOUND', {}, { action: 'getTreeInvite', uid });
+    const x = s.data() || {};
+    const xId = await treeCore.resolveChain(String(x.fromNodeId || ''));
+    const [ns, us] = await db.getAll(tp(xId || '-'), db.collection('users').doc(uid));
+    const myComp = String(((us.exists ? us.data() : null) || {}).treeComponentId || treeCore.treeComponentIdFor(uid));
+    const n = ns.exists ? (ns.data() || {}) : null;
+    const out = {
+      ok: true,
+      inviteId: s.id,
+      status: expired(x) ? 'expired' : String(x.status || ''),
+      inviterFirstName: x.fromFirstName || firstOf(x.fromName),
+      nodeFirstName: x.nodeFirstName || firstOf(x.nodeName),
+      relationCode: String(x.relationCode || ''),
+      channel: x.channel === 'telegram' ? 'telegram' : 'ava',
+      boundToOtherPhone: !!(x.toPhone && x.toPhone !== uid),
+      alreadyInFamily: !!n && n.componentId === myComp,
+    };
+    if (x.expiresAt && typeof x.expiresAt.toMillis === 'function') out.expiresAtMs = x.expiresAt.toMillis();
+    log({ action: 'getTreeInvite', result: 'ok', user: uid.slice(-4), inviteId: s.id, status: out.status });
+    return out;
+  });
+
+  /**
+   * `/i/<token>` (hosting rewrite — илова hosting релизида, §10.2) — сервер HTML: OG preview (фақат таклиф қилувчининг
+   * биринчи исми), Play тугмаси `referrer=ava_inv=<token>` (Install Referrer — илова ўзи очади), захира APK ҳаволаси.
+   * Йўқ/муддати ўтган/ишлатилган токен — умумий саҳифа + оддий Play ҳаволаси. `Cache-Control: private, no-store`
+   * (токен — бир марталик калит, CDN кешида қолмасин). 1 ўқиш.
+   */
+  exportsObj.treeInvitePage = functions
+    .runWith(deps.fnCaps.http({ memory: '256MB', timeoutSeconds: 30 }))
+    .https.onRequest(async (req, res) => {
+      const started = Date.now();
+      const lang = /^\s*ru\b/i.test(String((req.get && req.get('accept-language')) || '')) ? 'ru' : 'uz';
+      const token = String(req.path || '').replace(/^\/+|\/+$/g, '').split('/').filter(Boolean).pop() || '';
+      res.set('Cache-Control', 'private, no-store');
+      res.set('X-Robots-Tag', 'noindex');
+      let inviter = '';
+      let ok = false;
+      try {
+        if (treeCore.inviteTokenValid(token)) {
+          const s = await db.collection('tree_link_invites').doc(treeCore.inviteDocIdForToken(token)).get();
+          const x = s.exists ? (s.data() || {}) : null;
+          ok = !!x && x.channel === 'telegram' && x.status === 'pending' && !expired(x);
+          if (ok) inviter = x.fromFirstName || firstOf(x.fromName);
+        }
+      } catch (e) {
+        console.error(JSON.stringify({ module: 'tree', action: 'treeInvitePage', result: 'error', errorCode: 'TREE_INVITE_PAGE_FAILED' }));
+        ok = false;
+      }
+      res.status(200).send(buildTreeInvitePageHtml({
+        ok, inviterFirstName: inviter, lang,
+        appUrl: ok ? playUrlWithInvite(deps.playUrl, token) : String(deps.playUrl || ''),
+        altUrl: String(deps.apkUrl || ''), pageUrl: ok ? `${deps.publicBase || ''}/i/${token}` : String(deps.publicBase || ''),
+      }));
+      log({ action: 'treeInvitePage', result: ok ? 'ok' : 'not_found', durationMs: Date.now() - started });
+    });
 }
 
-module.exports = { attachTreeFamily };
+/// Play URL + Install Referrer `ava_inv=<token>` (shop_links.js `playUrlWithReferrer` намунаси). Токен нотўғри — оддий URL.
+function playUrlWithInvite(playUrl, token) {
+  const base = String(playUrl == null ? '' : playUrl).trim();
+  if (!base || !/^[A-Za-z0-9_-]{32}$/.test(String(token || ''))) return base;
+  return `${base}${base.includes('?') ? '&' : '?'}referrer=${encodeURIComponent(`ava_inv=${token}`)}`;
+}
+
+const INVITE_PAGE_TEXTS = Object.freeze({
+  uz: {
+    title: (n) => (n ? `${n} сизни AVA оила шажарасига таклиф қилмоқда` : 'AVA оила шажараси'),
+    body: 'AVA иловасини ўрнатинг, рақамингизни тасдиқланг ва «Ҳа, бу менман» тугмасини босинг — оилангиз шажарасида ўз ўрнингизни оласиз.',
+    gone: 'Бу таклиф ҳаволаси энди ишламайди. Қариндошингиздан янгисини сўранг ёки AVA иловасини ўрнатинг.',
+    open: 'AVA иловасини очиш', apk: 'Тўғридан-тўғри юклаб олиш (APK)',
+  },
+  ru: {
+    title: (n) => (n ? `${n} приглашает вас в семейное древо AVA` : 'Семейное древо AVA'),
+    body: 'Установите приложение AVA, подтвердите номер и нажмите «Да, это я» — вы займёте своё место в семейном древе.',
+    gone: 'Эта ссылка-приглашение больше не действует. Попросите у родственника новую или установите приложение AVA.',
+    open: 'Открыть приложение AVA', apk: 'Скачать напрямую (APK)',
+  },
+});
+const escHtml = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/// Ҳавола саҳифаси (соф — тест учун): фақат биринчи исм; телефон/сана/сурат ЙЎҚ.
+function buildTreeInvitePageHtml({ ok, inviterFirstName = '', lang = 'uz', appUrl = '', altUrl = '', pageUrl = '' }) {
+  const t = INVITE_PAGE_TEXTS[lang] || INVITE_PAGE_TEXTS.uz;
+  const name = ok ? String(inviterFirstName || '').slice(0, 40) : '';
+  const title = escHtml(t.title(name));
+  const body = escHtml(ok ? t.body : t.gone);
+  return `<!DOCTYPE html><html lang="${lang === 'ru' ? 'ru' : 'uz'}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>${title}</title>
+<meta property="og:title" content="${title}"><meta property="og:description" content="${body}">
+<meta property="og:type" content="website">${pageUrl ? `<meta property="og:url" content="${escHtml(pageUrl)}">` : ''}
+<style>body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0;padding:32px 20px;background:#fff7e6;color:#222;text-align:center}
+.card{max-width:420px;margin:0 auto;background:#fff;border-radius:16px;padding:28px 20px;box-shadow:0 2px 12px rgba(0,0,0,.08)}
+h1{font-size:20px;line-height:1.35;margin:0 0 12px}p{font-size:15px;line-height:1.5;margin:0 0 20px;color:#444}
+a.btn{display:block;background:#FFA500;color:#fff;text-decoration:none;font-weight:600;padding:14px;border-radius:12px;margin-bottom:12px}
+a.alt{color:#777;font-size:13px}</style></head><body><div class="card"><h1>${title}</h1><p>${body}</p>
+${appUrl ? `<a class="btn" href="${escHtml(appUrl)}">${escHtml(t.open)}</a>` : ''}${altUrl ? `<a class="alt" href="${escHtml(altUrl)}">${escHtml(t.apk)}</a>` : ''}
+</div></body></html>`;
+}
+
+module.exports = { attachTreeFamily, buildTreeInvitePageHtml, playUrlWithInvite };

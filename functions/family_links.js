@@ -677,6 +677,15 @@ function attachFamilyLinks(exportsObj, deps) {
         } catch (e) { bonus[k === me ? 'me' : 'other'] = 'error'; }
       }
       await notify(from, 'accepted', { name: displayName(meDoc) || x.name }, { source: 'family_link', dataType: 'family_link', screen: 'relatives' });
+      // S1 §10.5 (K12; эга 2026-12-24 «розиман»): тасдиқланган боғланиш шажарага қариндошлиги бўйича ёзилади (иккала рақам
+      // тасдиқланган бўлса — Q5; акс ҳолда `waiting_phone`). Хато respond() жавобини ўзгартирмайди.
+      if (deps.onFamilyLinkAccepted) {
+        try {
+          await deps.onFamilyLinkAccepted({ pairKey: x.pairKey });
+        } catch (e) {
+          log({ action: 'respond', result: 'error', errorCode: 'FL_TREE_PLACE_FAILED', msg: String((e && e.message) || e).slice(0, 200) });
+        }
+      }
     }
     log({ action: `respond_${x.kind}`, result: out.result, userId: tail(me), bonus, duration: now() - started });
     // `bonusCode` — qo'shimcha (eski klient e'tiborsiz): bonus raqam tasdiqlanmagani uchun berilmadi.

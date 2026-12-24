@@ -1145,12 +1145,14 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady, 
     const ts = () => admin.firestore.FieldValue.serverTimestamp();
     let synced = [];
     let cleared = new Map();
+    let postUndo = null;
     const res = await db.runTransaction(async (t) => {
       const hs = await t.get(hRef);
       const h = hs.exists ? (hs.data() || {}) : null;
       if (!h) throw treeError('TREE_NODE_NOT_FOUND');
       if (h.undone) return { ok: true, alreadyUndone: true };
       const u = h.undo || {};
+      postUndo = { personalMoves: u.personalMoves || [], personalRefs: u.personalRefs || [] };
       const nodes = Array.isArray(u.nodes) ? u.nodes : [];
       const personal = Array.isArray(u.personal) ? u.personal : [];
       const redirects = Array.isArray(u.redirects) ? u.redirects : [];
@@ -1242,6 +1244,11 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady, 
       synced = nodes.filter((e) => e.mode !== 'create').map((e) => e.id);
       return { ok: true, undoId };
     });
+    // S1 §12 (миграция бирлаштириши): шахсий ёзув кўчишлари ва ҳаволалари қайтади (транзакциядан кейин, `undone` бўлса).
+    if (res && res.ok && !res.alreadyUndone && postUndo) {
+      for (const m of postUndo.personalMoves || []) await api.moveRelativeDoc(m.uid, m.to, m.from);
+      for (const r of postUndo.personalRefs || []) await undoRelativeRefChanges(r.changes || [], r.toId, r.fromId);
+    }
     for (const id of synced) await syncPersonalCopies(id, { actorUid: uid, cleared: cleared.get(id) || [] });
     return res;
   }
@@ -1333,6 +1340,8 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady, 
   };
   // S1 §10, §12 (commit 6-7): ягона улаш йўли (claim ядроси, claim Undo) — tree_claim.js; шу ядро ёрдамчиларини ишлатади.
   Object.assign(api, require('./tree_claim').makeTreeClaim({ db, admin, functions, core: api, phoneGate }));
+  // S1 §10.5, §12 (commit 7): FamilyLinks → шажара жойлаштириш (hook ва CLI миграция бир ядро).
+  Object.assign(api, require('./tree_fl_place').makeFamilyLinkPlacer({ db, admin, core: api, phoneGate }));
   return api;
 }
 

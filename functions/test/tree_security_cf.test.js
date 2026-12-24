@@ -730,6 +730,9 @@ async function main() {
   await check('FL1 FamilyLinks: link_<tel>_<tel> id\'ni oldindan egallash qabul qiluvchining shajara yozuvini to\'smaydi', async () => {
     await seed();
     await seedFamN();
+    // S1 commit 7: respond() hook иккала рақам тасдиқланган жуфтни шажарага жойлаштиради (Q5) — бу тест эса эски
+    // FamilyLinks йўлини (squat id тўсмаслиги) текширади, шунинг учун N тасдиқланмаган (hook → waiting_phone).
+    await db.doc(`users/${N}`).set({ phoneVerified: false }, { merge: true });
     const pair = [V, N].sort().join('_');
     const squat = `link_${pair}`;
     await relWrite(X, squat, { fullName: 'SQUAT', gender: 'male' });
@@ -745,6 +748,7 @@ async function main() {
     const node = await get(`tree_persons/${mine[0].id}`);
     assert.deepStrictEqual([node.fullName, node.ownerUid, node.componentId], ['Vali Karimov', N, 'cmp_N']);
     assert.deepStrictEqual([(await get(`tree_persons/${squat}`)).ownerUid, (await get(`tree_persons/${squat}`)).fullName], [X, 'SQUAT']);
+    assert.strictEqual((await get(`family_links/${pair}`)).treePlacement.status, 'waiting_phone');
   });
 
   await clearEmulator();

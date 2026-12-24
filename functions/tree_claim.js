@@ -226,7 +226,7 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
       plan.step = CLAIM_STEP.SELF;
     }
     if (plan.step <= CLAIM_STEP.SELF) {
-      await moveSelfRecord(uid, plan.victimId, plan.survivorId);
+      await moveRelativeDoc(uid, plan.victimId, plan.survivorId);
       // Бонус қадами (§10.4) — фақат «Ҳа, бу менман»да; миграцияда БЕРИЛМАЙДИ (FamilyLinks'да аввал берилган).
       await invRef.set({ status: 'accepted', respondedAt: ts(), mergedInto: plan.survivorId, claim: { step: CLAIM_STEP.DONE },
         bonus: bonus ? { state: 'pending' } : { state: 'skipped', code: 'MIGRATION' } }, { merge: true });
@@ -421,10 +421,10 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
     });
   }
 
-  /// 5-қадам: «Мен» шахсий ёзуви S → X (аввал X яратилади, кейин S ўчади — ўз туғилган куни индекси тўғри кўчади;
+  /// 5-қадам (ва миграция бирлаштириши): шахсий ёзув S → X — «Мен» ёзуви S → X (аввал X яратилади, кейин S ўчади — ўз туғилган куни индекси тўғри кўчади;
   /// photos ҳужжатлари нусхаланади, Storage файллари ўзгармайди). X'да caller ёзуви бор бўлса — бўш CRM майдонлари
   /// тўлдирилади. Қайта юриш: S йўқ — тайёр.
-  async function moveSelfRecord(uid, S, X) {
+  async function moveRelativeDoc(uid, S, X) {
     if (!S || !X || S === X) return false;
     const from = relRef(uid, S);
     const to = relRef(uid, X);
@@ -553,7 +553,7 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
       await b.commit();
     }
     await core.undoRelativeRefChanges(c.personalRefs || [], X, S);
-    await moveSelfRecord(claimUid, X, S);
+    await moveRelativeDoc(claimUid, X, S);
     await core.syncPersonalCopies(X, { actorUid: uid });
     await core.syncPersonalCopies(S, { actorUid: uid });
     log({ action: 'undoClaim', result: 'ok', user: uid.slice(-4), nodeId: treeLogId(X), inviteId: invRef.id });
@@ -568,7 +568,7 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
 
   return {
     TREE_INVITE_LINK_TTL_DAYS, TREE_INVITER_VERIFY_REQUIRED, TREE_CLAIM_LOCK_MS, CLAIM_STEP,
-    newInviteToken, inviteTokenValid, inviteDocIdForToken, resolveChain, claimCore, undoClaim, moveSelfRecord, inviterVerified,
+    newInviteToken, inviteTokenValid, inviteDocIdForToken, resolveChain, swapRefs, claimCore, undoClaim, moveRelativeDoc, inviterVerified,
   };
 }
 

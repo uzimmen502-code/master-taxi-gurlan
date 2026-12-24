@@ -293,7 +293,12 @@ attachHoliday(exports, { functions, db, admin, callerPhone, canonicalUid, requir
 const familyLinksModule = require('./family_links');
 const { attachFamilyLinks } = familyLinksModule;
 // Қайтган API сақланади (S1 §10.4, B16): шажара claim'и бонуси ва Undo'си шу функциялар орқали (ҲОЗИРГИ шартлар).
-const familyLinksApi = attachFamilyLinks(exports, { functions, db, admin, callerPhone, canonicalUid, requireCallerRoles, notifyUserInApp, phoneGate });
+const familyLinksApi = attachFamilyLinks(exports, {
+  functions, db, admin, callerPhone, canonicalUid, requireCallerRoles, notifyUserInApp, phoneGate,
+  // S1 §10.5: тасдиқланган FamilyLinks боғланиши шажарага жойлаштирилади (катта компонент — `queued`, миграция воситаси).
+  onFamilyLinkAccepted: (a) => treeCore.placeFamilyLinkInTree(a.pairKey,
+    { maxAbsorb: require('./tree_fl_place').TREE_FL_HOOK_MAX_ABSORB, runId: 'hook' }),
+});
 // «Туғилган кунингизни киритинг» пуш (эга 2026-11-28, 9-банд): users.birthDate йўқларга, settings/birthday_prompt
 // босқичи (ҳужжат йўқ = OFF); 4 кун кунига бир марта, 7 кун танаффус, кейин ҳар якшанба (birthday_prompt_state).
 // birthdayPromptDaily, adminGet/SetBirthdayPromptSettings.

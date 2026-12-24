@@ -1,5 +1,5 @@
 {
-  "codesV": 1,
+  "codesV": 2,
   "_doc": "AVA оилавий тармоғи — қариндошлик кодлари жадвали (S1 §6). Ягона манба: ядро (tree_kinship.js) фақат КОД қайтаради, клиент 3 тилда кўрсатади (uz_Cyrl бу ерда — маълумотнома ва эски иловалар учун тарих summary'си). Натижага таъсир қиладиган ҲАР ўзгаришда codesV +1 (getFamilyView fingerprint'и, §7). side: close|father|mother|spouse|other — қатъий; line — биринчи қадам чизиғи (a≥2: ота орқали → father, она орқали → mother; a≤1 → close ва closeGroup); partner — pairId шеригининг томони ва гуруҳи (§5.6). Q2/Q3 жойлашуви — шу маълумот (side/group/degree), код ўзгармасдан тузатилади.",
   "sides": ["close", "father", "mother", "spouse", "other"],
   "sideLabels": {
@@ -104,6 +104,7 @@
     "son_in_law": { "uz_Cyrl": "Куёв", "side": "close", "group": "children_in_law", "degree": 3 },
     "child_spouse": { "uz_Cyrl": "Келин ёки куёв", "side": "close", "group": "children_in_law", "degree": 3 },
     "brother_wife": { "uz_Cyrl": "Янга", "side": "close", "group": "children_in_law", "degree": 3, "q": "Q2" },
+    "younger_brother_wife": { "uz_Cyrl": "Келин (уканинг хотини)", "side": "close", "group": "children_in_law", "degree": 3, "q": "Q2" },
     "sister_husband": { "uz_Cyrl": "Почча (язна)", "side": "close", "group": "children_in_law", "degree": 3, "q": "Q2" },
     "sibling_spouse": { "uz_Cyrl": "Ака-ука ёки опа-сингилнинг турмуш ўртоғи", "side": "close", "group": "children_in_law", "degree": 3, "q": "Q2" },
     "grandchild_spouse": { "uz_Cyrl": "Набиранинг турмуш ўртоғи", "side": "close", "group": "children_in_law", "degree": 4 },

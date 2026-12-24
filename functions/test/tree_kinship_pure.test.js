@@ -65,9 +65,9 @@ const allEgos = (fam) => famNodes(fam).map((n) => n.i);
 const FAMS = Object.keys(GOLD.families);
 
 // ---------- T-K0 жадвал ----------
-check('T-K0 жадвал: codesV=1, ENGINE_V=1, ҳар код томон/гуруҳ/даража тўғри ва гуруҳ рўйхатида; golden сарлавҳаси мос', () => {
+check('T-K0 жадвал: codesV=2 (12-24 younger_brother_wife), ENGINE_V=1, ҳар код томон/гуруҳ/даража тўғри ва гуруҳ рўйхатида; golden сарлавҳаси мос', () => {
   assert.strictEqual(K.ENGINE_V, 1);
-  assert.strictEqual(TABLE.codesV, 1);
+  assert.strictEqual(TABLE.codesV, 2);
   assert.strictEqual(GOLD.engineV, K.ENGINE_V);
   assert.strictEqual(GOLD.codesV, TABLE.codesV);
   const v = K.validateTable(TABLE);
@@ -87,6 +87,8 @@ check('T-K0 жадвал: codesV=1, ENGINE_V=1, ҳар код томон/гур�
   assert.deepStrictEqual(['stepfather', 'ex_wife', 'great_grandchild', 'paternal_uncle_child', 'co_parent_in_law', 'relative', 'unlinked'].map(deg), [4, 4, 4, 4, 4, 4, 4]);
   // Q2/Q3 сукутлари маълумот сифатида
   assert.strictEqual(TABLE.codes.brother_wife.group, 'children_in_law');
+  assert.strictEqual(TABLE.codes.younger_brother_wife.group, 'children_in_law');
+  assert.strictEqual(TABLE.codes.younger_brother_wife.degree, TABLE.codes.brother_wife.degree);
   assert.strictEqual(TABLE.codes.grandmother.side, 'line');
   assert.strictEqual(TABLE.codes.ex_spouse.side, 'close');
   assert.strictEqual(TABLE.codes.co_parent_in_law.side, 'other');

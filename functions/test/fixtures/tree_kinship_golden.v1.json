@@ -1,7 +1,7 @@
 {
   "_doc": "Қариндошлик ядроси олтин векторлари (S1 §5, §6, §16 T-K1..T-K4). Кутилган натижалар spec бўйича ҚЎЛДА чиқарилган (ядро ёзилишидан олдин). Тугун — кеш ихчам қатори (§4.3): i, g, b ('YYYY-MM-DD' ёки мс), by, f, m, s, pm [[id, status, endMs]], o, y, d, p, c. Қатор сатри: '<code> <side> <group> <degree>' + ихтиёрий ' alt=a,b' ' half=…' ' order=…' ' pair=<id>' ' alsoMother'. exact:true — ҳамма тугунлар рўйхатда. Ўзгартирилса — сабаби ҳисоботда (golden — шартнома).",
   "engineV": 1,
-  "codesV": 1,
+  "codesV": 2,
   "families": {
     "K1": {
       "_doc": "T-K1: 4 авлод иккала томон + турмуш ўртоғи томони; ego E (эркак). Q2/Q3 сукутлари.",
@@ -272,6 +272,21 @@
       "redirects": { "oldR0": "R0", "r1": "r2", "r2": "R0", "c1": "c2", "c2": "c1", "R5old": "R5" },
       "stats": { "superseded": 1, "selfRefs": 1, "droppedRefs": 2 }
     },
+    "S14": {
+      "_doc": "Эга 2026-12-24 «Келинни ҳам қўш»: аканинг хотини — янга (brother_wife), уканинг хотини — келин (younger_brother_wife); ёши номаълум ака-ука — янга (сукут). Опа-сингил учун ҳам шу.",
+      "nodes": [
+        { "i": "KP", "g": "male", "s": "KPM" },
+        { "i": "KPM", "g": "female", "s": "KP" },
+        { "i": "KE", "g": "male", "f": "KP", "m": "KPM", "b": "1990-01-01" },
+        { "i": "KEB", "g": "male", "f": "KP", "m": "KPM", "s": "KEBW", "b": "1985-03-01" },
+        { "i": "KEBW", "g": "female", "s": "KEB" },
+        { "i": "KYB", "g": "male", "f": "KP", "m": "KPM", "s": "KYBW", "b": "1995-07-01" },
+        { "i": "KYBW", "g": "female", "s": "KYB" },
+        { "i": "KUB", "g": "male", "f": "KP", "m": "KPM", "s": "KUBW" },
+        { "i": "KUBW", "g": "female", "s": "KUB" },
+        { "i": "KS", "g": "female", "f": "KP", "m": "KPM", "by": 1998 }
+      ]
+    },
     "S13": {
       "_doc": "T-K3: бир томонлама, зид, ҳозирги+тугаган, иккита кўрсаткич, ҳар хил ҳолатли тугаган, ўзига турмуш.",
       "nodes": [
@@ -324,6 +339,32 @@
     }
   },
   "kinship": [
+    {
+      "case": "T-K5 янга/келин (эга 12-24): аканинг хотини — янга, уканинг хотини — келин, ёши номаълум — янга",
+      "family": "S14", "ego": "KE", "exact": true,
+      "rows": {
+        "KE": "self close self 0",
+        "KP": "father close parents 1",
+        "KPM": "mother close parents 1",
+        "KEB": "elder_brother close brothers 2 order=elder",
+        "KEBW": "brother_wife close children_in_law 3",
+        "KYB": "younger_brother close brothers 2 order=younger",
+        "KYBW": "younger_brother_wife close children_in_law 3",
+        "KUB": "brother close brothers 2",
+        "KUBW": "brother_wife close children_in_law 3",
+        "KS": "younger_sister close sisters 2 order=younger"
+      }
+    },
+    {
+      "case": "T-K5 энг кичик сингил: ака-укаларининг хотини — янга (ёши номаълум ҳам)",
+      "family": "S14", "ego": "KS", "exact": false,
+      "rows": { "KEBW": "brother_wife close children_in_law 3", "KYBW": "brother_wife close children_in_law 3", "KUBW": "brother_wife close children_in_law 3" }
+    },
+    {
+      "case": "T-K5 энг катта ака: укаларининг хотини — келин, ёши номаълум — янга",
+      "family": "S14", "ego": "KEB", "exact": false,
+      "rows": { "KYBW": "younger_brother_wife close children_in_law 3", "KUBW": "brother_wife close children_in_law 3" }
+    },
     {
       "case": "T-K1 E: 4 авлод, ота/она томон, турмуш ўртоғи томони, келин-куёв, янга/почча, бажа/овсин, қуда, собиқ/марҳум, ўгай, ярим ака-ука",
       "family": "K1", "ego": "E", "exact": true,

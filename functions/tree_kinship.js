@@ -56,7 +56,7 @@ const ENGINE_CODES = Object.freeze([
   'elder_brother', 'younger_brother', 'brother', 'elder_sister', 'younger_sister', 'sister', 'sibling',
   'grandson', 'granddaughter', 'grandchild', 'great_grandchild', 'great_great_grandchild', 'descendant',
   'nephew', 'niece', 'sibling_child', 'grand_nephew',
-  'daughter_in_law', 'son_in_law', 'child_spouse', 'brother_wife', 'sister_husband', 'sibling_spouse',
+  'daughter_in_law', 'son_in_law', 'child_spouse', 'brother_wife', 'younger_brother_wife', 'sister_husband', 'sibling_spouse',
   'grandchild_spouse', 'nephew_spouse',
   'grandfather', 'grandmother', 'grandparent', 'great_grandfather', 'great_grandmother', 'great_grandparent', 'ancestor',
   'grandparent_spouse', 'paternal_uncle', 'paternal_aunt', 'maternal_uncle', 'maternal_aunt', 'parent_sibling',
@@ -699,6 +699,8 @@ function spouseBloodCode(G, T, c, spk, SP) {
 /**
  * B·S коди: ego'нинг қон-қариндоши R (энг яхши номзоди rc) нинг турмуш ўртоғи T. Келин/куёв, янга/почча — R
  * жинсидан (brother_wife = аканинг/уканинг хотини), R жинси номаълум бўлса T жинсидан, иккаласи ҳам — нейтрал.
+ * Ака-уканинг хотини R'нинг ego'га нисбатан ёшидан (эга 2026-12-24 «Келинни ҳам қўш»): R ego'дан кичик (rc.order
+ * 'younger') — younger_brother_wife («Келин»); катта ёки ёши номаълум — brother_wife («Янга», эски код ўзгармайди).
  */
 function bloodSpouseCode(G, ego, R, T, rc) {
   const gR = genderOf(G, R);
@@ -713,7 +715,7 @@ function bloodSpouseCode(G, ego, R, T, rc) {
   const { a, b } = rc;
   if (a === 0 && b === 1) return inLaw('daughter_in_law', 'son_in_law', 'child_spouse');
   if (a === 0 && b === 2) return 'grandchild_spouse';
-  if (a === 1 && b === 1) return inLaw('brother_wife', 'sister_husband', 'sibling_spouse');
+  if (a === 1 && b === 1) return inLaw(rc.order === 'younger' ? 'younger_brother_wife' : 'brother_wife', 'sister_husband', 'sibling_spouse');
   if (a === 1 && b === 2) return 'nephew_spouse';
   if (a === 1 && b === 0) {
     // Ўгай ота/она (ego'нинг бошқа ота-онаси — аждод — олдинроқ ўтказиб юборилган). Нейтрал код йўқ: охирги чора — слот.

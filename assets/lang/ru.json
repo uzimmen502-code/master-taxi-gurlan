@@ -8986,5 +8986,13 @@
   "famn_chip_great_grandfather": "Прадедушка",
   "famn_chip_great_grandmother": "Прабабушка",
   "famn_chip_daughter_in_law": "Невестка",
-  "famn_chip_son_in_law": "Зять"
+  "famn_chip_son_in_law": "Зять",
+  "famn_my_brother_wife": "Жена моего брата",
+  "famn_my_sister_husband": "Муж моей сестры",
+  "famn_my_spouse_elder_brother": "Старший брат моего супруга (супруги)",
+  "famn_my_spouse_younger_brother": "Младший брат моего супруга (супруги)",
+  "famn_my_spouse_elder_sister": "Старшая сестра моего супруга (супруги)",
+  "famn_my_spouse_younger_sister": "Младшая сестра моего супруга (супруги)",
+  "famn_chat": "Написать",
+  "famn_chat_title": "Чат с родственником"
 }

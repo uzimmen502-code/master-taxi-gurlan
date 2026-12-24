@@ -122,6 +122,7 @@ class DealChat {
     this.unread = const {},
     this.businessId = '',
     this.sellerName = '',
+    this.names = const {},
   });
 
   final String id;
@@ -150,8 +151,23 @@ class DealChat {
   /// Сотувчи номи (объект номи) — сервер бор бўлса ёзади; йўқ — `''`.
   final String sellerName;
 
+  /// Оила чати (`source: family`, сервер tree_family.js `openFamilyChat`): аъзоларнинг биринчи исмлари (рақам
+  /// ЭМАС — экранда рақам кўрсатилмайди). Бошқа чатларда бўш.
+  final Map<String, String> names;
+
   /// Объект билан чат (маҳсулот эмас): нарх йўқ, сарлавҳада объект номи.
   bool get isBusiness => source == 'business';
+
+  /// Қариндош билан чат (маҳсулот/нарх йўқ, сарлавҳа — қариндош исми).
+  bool get isFamily => source == 'family';
+
+  /// Қарши томон исми (оила чати); бўлмаса ''.
+  String otherName(String myUid) {
+    for (final m in members) {
+      if (m != myUid) return names[m] ?? '';
+    }
+    return '';
+  }
 
   int unreadFor(String uid) => unread[uid] ?? 0;
   bool isSeller(String uid) => sellerId == uid;
@@ -181,6 +197,11 @@ class DealChat {
       unread: unread,
       businessId: d['businessId'] is String ? (d['businessId'] as String).trim() : '',
       sellerName: d['sellerName'] is String ? (d['sellerName'] as String).trim() : '',
+      names: {
+        if (d['names'] is Map)
+          for (final e in (d['names'] as Map).entries)
+            if (e.value is String && (e.value as String).trim().isNotEmpty) '${e.key}': (e.value as String).trim(),
+      },
     );
   }
 }

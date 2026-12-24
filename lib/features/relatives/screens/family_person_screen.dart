@@ -6,6 +6,7 @@ import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/phone_launcher.dart';
 import '../../../models/relative_person.dart';
+import '../../deal_chat/screens/deal_chat_screen.dart';
 import '../data/family_api.dart';
 import '../data/family_view.dart';
 import '../data/family_view_store.dart';
@@ -20,8 +21,8 @@ import 'relative_album_screen.dart';
 /// Одам карточкаси (макет Person.dc.html / PersonLinked.dc.html): исм, «сизга ким», ҳолат, «AVA'га таклиф қилиш»,
 /// қўнғироқ, «Оиласи» (турмуш ўртоғи, фарзандлари, ота-онаси, ака-укаси — `getFamilyView` қатор боғланишларидан,
 /// қўшимча сўровсиз), таҳрирлаш / қариндошлик боғланишини таҳрирлаш / вафот этган деб белгилаш / ажрашиш.
-/// «Хабар ёзиш» (PersonLinked) ЙЎҚ: мавжуд чат (`ChatScreen`) фақат рақам бўйича очилади — бошқанинг рақами
-/// шажарадан берилмайди (§40); сервер орқали очиладиган чат йўқ (UNKNOWN / NEEDS CONFIRMATION).
+/// «Хабар ёзиш» (PersonLinked, эга 12-24): AVA'га уланган тирик қариндош — сервер `openFamilyChat(nodeId)` мавжуд
+/// «Буюртма ёзиш» чатини (`deal_chats`, source family) очади; рақам иловага берилмайди ва экранда кўрсатилмайди.
 /// Эга қарорлари 12-24: тенг ҳуқуқ, модератор йўқ; ҳар бир аъзо «вафот этган» деб белгилай олади; AVA'га уланган
 /// тирик одамнинг исми ва туғилган кунини бошқалар ўзгартира олмайди (сервер ҳам: TREE_CLAIMED_LOCKED).
 class FamilyPersonScreen extends StatefulWidget {
@@ -32,6 +33,7 @@ class FamilyPersonScreen extends StatefulWidget {
     required this.personal,
     this.call,
     this.openUrl,
+    this.openChat,
   });
 
   final FamilyViewStore store;
@@ -41,6 +43,9 @@ class FamilyPersonScreen extends StatefulWidget {
   /// Тест учун (бўлмаса [callPhone]).
   final Future<bool> Function(String phone)? call;
   final Future<bool> Function(String url)? openUrl;
+
+  /// Тест учун (бўлмаса [DealChatScreen]).
+  final Future<void> Function(BuildContext context, String chatId)? openChat;
 
   @override
   State<FamilyPersonScreen> createState() => _FamilyPersonScreenState();
@@ -122,6 +127,26 @@ class _FamilyPersonScreenState extends State<FamilyPersonScreen> {
     await Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => FamilyEditScreen(store: widget.store, person: p, personal: personal),
     ));
+  }
+
+  Future<void> _chat(FamilyRow p) async {
+    setState(() => _busy = true);
+    try {
+      final chatId = await _api.openFamilyChat(p.id);
+      if (!mounted) return;
+      setState(() => _busy = false);
+      final open = widget.openChat ??
+          (BuildContext ctx, String id) => Navigator.of(ctx).push(MaterialPageRoute<void>(
+                builder: (_) => DealChatScreen(chatId: id, myUid: widget.store.uid),
+              ));
+      await open(context, chatId);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      await showFamilyError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _callNow(String phone) async {
@@ -206,6 +231,16 @@ class _FamilyPersonScreenState extends State<FamilyPersonScreen> {
                     onPressed: () => _callNow(phone),
                     icon: const Icon(Icons.call_outlined),
                     label: Text(context.tr('famn_call')),
+                  ),
+                ],
+                if (p.claimed && !p.isDeceased && !p.isSelf) ...[
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    key: const ValueKey('famn_chat_btn'),
+                    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                    onPressed: () => _chat(p),
+                    icon: const Icon(Icons.chat_bubble_outline_rounded),
+                    label: Text(context.tr('famn_chat')),
                   ),
                 ],
                 _familySection(view, p),

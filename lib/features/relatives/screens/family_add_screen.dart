@@ -95,7 +95,8 @@ class _FamilyAddScreenState extends State<FamilyAddScreen> {
 
   bool _isMain(FamilyAddChip c) => kFamilyServerChips.contains(c.id);
 
-  String _chipLabel(FamilyAddChip c) => context.tr(_isMain(c) ? 'kin_${c.id}' : 'famn_chip_${c.id}');
+  String _chipLabel(FamilyAddChip c) =>
+      context.tr(_isMain(c) || kFamilyKinLabelChips.contains(c.id) ? 'kin_${c.id}' : 'famn_chip_${c.id}');
 
   String _myLabel(FamilyAddChip c) => context.tr(_isMain(c) ? 'famn_add_you_${c.id}' : 'famn_my_${c.id}');
 

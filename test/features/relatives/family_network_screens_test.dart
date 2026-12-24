@@ -286,6 +286,51 @@ void main() {
       expect(_k('famn_famp_f'), findsOneWidget);
     });
 
+    testWidgets('«Хабар ёзиш»: AVA\'га уланган тирик қариндош — openFamilyChat(nodeId) → чат; уланмаган/ўзим — йўқ', (t) async {
+      await t.binding.setSurfaceSize(const Size(420, 1400));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final api = FakeFamilyApi();
+      final store = await readyStore(api);
+      addTearDown(store.dispose);
+      final opened = <String>[];
+      Widget card(String id) => famApp(FamilyPersonScreen(
+          store: store, personId: id, personal: _noPersonal, openChat: (ctx, chatId) async => opened.add(chatId)));
+      await t.pumpWidget(card('m'));
+      await t.pumpAndSettle();
+      expect(find.text(tr('famn_chat')), findsOneWidget);
+      await t.tap(_k('famn_chat_btn'));
+      await t.pumpAndSettle();
+      expect(api.callsOf('openFamilyChat').single, {'nodeId': 'm'});
+      expect(opened, ['fm-chat1']);
+      for (final id in ['b', 'me']) {
+        await t.pumpWidget(const SizedBox());
+        await t.pumpWidget(card(id));
+        await t.pumpAndSettle();
+        expect(_k('famn_chat_btn'), findsNothing, reason: id);
+      }
+    });
+
+    testWidgets('«Хабар ёзиш»: вафот этган (уланган бўлса ҳам) — йўқ; сервер TREE_CHAT_UNAVAILABLE — матни', (t) async {
+      final v = sampleView();
+      final rows = [...(v['rows'] as List).cast<Map<String, dynamic>>()];
+      final i = rows.indexWhere((r) => r['id'] == 'f');
+      rows[i] = {...rows[i], 'claimed': true};
+      final api = FakeFamilyApi(view: {...v, 'rows': rows});
+      api.errors['openFamilyChat'] = [treeErr('TREE_CHAT_UNAVAILABLE', uz: 'Бу қариндош AVA’да йўқ.')];
+      final store = await readyStore(api);
+      addTearDown(store.dispose);
+      await t.pumpWidget(famApp(FamilyPersonScreen(store: store, personId: 'f', personal: _noPersonal)));
+      await t.pumpAndSettle();
+      expect(_k('famn_chat_btn'), findsNothing, reason: 'вафот этган');
+      await t.pumpWidget(const SizedBox());
+      await t.pumpWidget(famApp(FamilyPersonScreen(
+          store: store, personId: 'm', personal: _noPersonal, openChat: (ctx, id) async {})));
+      await t.pumpAndSettle();
+      await t.tap(_k('famn_chat_btn'));
+      await t.pumpAndSettle();
+      expect(find.text('Бу қариндош AVA’да йўқ.'), findsOneWidget);
+    });
+
     testWidgets('«Қариндошлик боғланишини таҳрирлаш» — қўшиш экрани existingNodeId билан; ўзим учун йўқ', (t) async {
       await pumpPerson(t, 'u');
       await t.tap(_k('famn_relink_btn'));
@@ -464,6 +509,56 @@ void main() {
       await save(t);
       final c = api.callsOf('addTreeRelative').single;
       expect([c['relation'], c['anchorId'], c['otherParentId']], ['son', 'u', 'uw']);
+    });
+
+    testWidgets('Қуда томон: янга (ака-уканинг хотини), қайноға/қайни/қайнопа/қайнсингил (турмуш ўртоғи); опа-сингил йўқ — почча йўқ', (t) async {
+      final api = await pumpAdd(t);
+      for (final r in ['brother_wife', 'spouse_elder_brother', 'spouse_younger_brother', 'spouse_elder_sister',
+        'spouse_younger_sister']) {
+        expect(_k('famn_rel_$r'), findsOneWidget, reason: r);
+      }
+      expect(_k('famn_rel_sister_husband'), findsNothing);
+      expect(find.text(tr('kin_brother_wife')), findsOneWidget);
+      expect(find.text(tr('kin_spouse_elder_brother')), findsOneWidget);
+      await t.enterText(_k('famn_add_name'), 'Шаҳло');
+      await tapK(t, 'famn_rel_brother_wife');
+      expect(find.text(tr('famn_pick_spouse_of')), findsOneWidget);
+      expect(summary(t), 'Шаҳло — ${tr('famn_my_brother_wife')} · Бобурнинг турмуш ўртоғи');
+      await save(t);
+      var c = api.callsOf('addTreeRelative').single;
+      expect([c['relation'], c['anchorId'], c['gender']], ['spouse', 'b', 'female']);
+      api.calls.clear();
+      await t.pumpWidget(const SizedBox());
+      final store = await readyStore(api);
+      addTearDown(store.dispose);
+      await t.pumpWidget(famApp(FamilyAddScreen(store: store)));
+      await t.pumpAndSettle();
+      await t.enterText(_k('famn_add_name'), 'Анвар');
+      await tapK(t, 'famn_rel_spouse_younger_brother');
+      expect(_k('famn_add_picker'), findsNothing, reason: 'таянч битта — турмуш ўртоғи');
+      await save(t);
+      c = api.callsOf('addTreeRelative').single;
+      expect([c['relation'], c['anchorId']], ['younger_brother', 'w']);
+    });
+
+    testWidgets('Қуда томон: турмуш ўртоғи йўқ — қайноға…қайнсингил йўқ; уйланган ака — янга йўқ; опа бор — почча', (t) async {
+      await pumpAdd(t, view: {
+        'fp': 'x',
+        'componentId': 'c',
+        'selfId': 'me',
+        'rows': [
+          row('me', 'self', 'close', 'self', name: 'Мен', gender: 'female', self: true, fatherId: 'f'),
+          row('f', 'father', 'close', 'parents', name: 'Ота', gender: 'male'),
+          row('b', 'elder_brother', 'close', 'brothers', name: 'Акам', gender: 'male', fatherId: 'f', spouseId: 'bw'),
+          row('bw', 'brother_wife', 'close', 'children_in_law', name: 'Янгам', gender: 'female', spouseId: 'b'),
+          row('o', 'elder_sister', 'close', 'sisters', name: 'Опам', gender: 'female', fatherId: 'f'),
+        ],
+      });
+      for (final r in ['spouse_elder_brother', 'spouse_younger_brother', 'spouse_elder_sister', 'spouse_younger_sister',
+        'brother_wife']) {
+        expect(_k('famn_rel_$r'), findsNothing, reason: r);
+      }
+      expect(_k('famn_rel_sister_husband'), findsOneWidget);
     });
 
     testWidgets('исм ёки рақам: бўш — хато; «Азиз +998…» — исм ва рақам; ўғил — иккинчи ота-она хотин', (t) async {

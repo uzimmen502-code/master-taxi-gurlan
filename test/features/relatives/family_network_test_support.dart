@@ -108,6 +108,10 @@ class FakeFamilyApi implements FamilyApi {
 
   @override
   Future<Map<String, dynamic>> ensureMyTree() => _do('ensureMyTree', const {}, {'ok': true, 'migrated': 0});
+
+  @override
+  Future<String> openFamilyChat(String nodeId) async =>
+      '${(await _do('openFamilyChat', {'nodeId': nodeId}, {'ok': true, 'chatId': 'fm-chat1'}))['chatId']}';
 }
 
 Map<String, dynamic> row(String id, String code, String side, String group,

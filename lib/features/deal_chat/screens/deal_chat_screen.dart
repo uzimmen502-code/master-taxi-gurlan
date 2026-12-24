@@ -137,10 +137,15 @@ class _DealChatScreenState extends State<DealChatScreen> {
   Widget build(BuildContext context) {
     final chat = _chat;
     final iAmSeller = chat?.isSeller(widget.myUid) ?? false;
+    final family = chat?.isFamily ?? widget.chatId.startsWith('fm-');
+    final otherName = chat?.otherName(widget.myUid) ?? '';
+    final title = family
+        ? (otherName.isNotEmpty ? otherName : context.tr('famn_chat_title'))
+        : context.tr(iAmSeller ? 'deal_chat_with_buyer' : 'deal_chat_with_seller');
     return Scaffold(
       backgroundColor: context.ava.bg,
       appBar: AppBar(
-        title: Text(context.tr(iAmSeller ? 'deal_chat_with_buyer' : 'deal_chat_with_seller')),
+        title: Text(title),
         backgroundColor: context.ava.surface,
         foregroundColor: context.ava.ink,
         surfaceTintColor: Colors.transparent,
@@ -148,8 +153,11 @@ class _DealChatScreenState extends State<DealChatScreen> {
       ),
       body: Column(
         children: [
-          _ProductHeader(chat: chat, product: _product),
-          const Divider(height: 1),
+          // Оила чати (S2, эга 12-24): маҳсулот қатори йўқ — қариндош исми сарлавҳада.
+          if (!family) ...[
+            _ProductHeader(chat: chat, product: _product),
+            const Divider(height: 1),
+          ],
           Expanded(child: _messages()),
           _composer(),
         ],

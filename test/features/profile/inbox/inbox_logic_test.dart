@@ -200,6 +200,27 @@ void main() {
       expect(e.unreadCount, 3);
     });
 
+    test('оила чати: сарлавҳа — қариндош исми, қарши томон хабари — исми билан; рақам йўқ', () {
+      const rel = '998905550001';
+      DealChat fam({String lastFrom = rel, Map<String, String> names = const {uid: 'Вали', rel: 'Малика'}}) => DealChat(
+          id: 'fm-${rel}_$uid',
+          members: const [uid, rel],
+          buyerId: rel,
+          sellerId: uid,
+          productId: '',
+          source: 'family',
+          names: names,
+          lastMessage: 'салом',
+          lastFrom: lastFrom,
+          lastAt: now);
+      InboxEntry row(DealChat c) => build(InboxData(deals: [c])).firstWhere((x) => x.kind == InboxKind.deal);
+      expect(row(fam()).title, 'Малика');
+      expect(row(fam()).preview, 'Малика: салом');
+      expect(row(fam(lastFrom: uid)).preview, 'deal_chat_you салом');
+      expect(row(fam(names: const {})).title, 'famn_chat_title', reason: 'исм йўқ — умумий ном, рақам эмас');
+      expect(row(fam(names: const {})).preview, 'famn_chat_title: салом');
+    });
+
     group('объект номи (sellerName, S3 2026-11-03)', () {
       const seller = '998907777777';
       DealChat c({String source = 'shop_item', String title = 'Ун 50 кг', String sellerName = '', String sellerId = seller,

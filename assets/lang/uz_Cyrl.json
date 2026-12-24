@@ -8986,5 +8986,13 @@
   "famn_chip_great_grandfather": "Катта бобо",
   "famn_chip_great_grandmother": "Катта буви",
   "famn_chip_daughter_in_law": "Келин",
-  "famn_chip_son_in_law": "Куёв"
+  "famn_chip_son_in_law": "Куёв",
+  "famn_my_brother_wife": "Янгам",
+  "famn_my_sister_husband": "Поччам",
+  "famn_my_spouse_elder_brother": "Қайноғам",
+  "famn_my_spouse_younger_brother": "Қайним",
+  "famn_my_spouse_elder_sister": "Қайнопам",
+  "famn_my_spouse_younger_sister": "Қайнсинглим",
+  "famn_chat": "Хабар ёзиш",
+  "famn_chat_title": "Қариндош билан чат"
 }

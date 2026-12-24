@@ -45,6 +45,10 @@ abstract class FamilyApi {
 
   /// `ensureMyTree()` → `{ok, componentId, personId, migrated}` (эски рўйхат шажарага кўчади, тугалланмаган claim давоми).
   Future<Map<String, dynamic>> ensureMyTree();
+
+  /// «Хабар ёзиш» (сервер `openFamilyChat`, feat/family-network-srv 7e3ca1f5): бир оиладаги AVA'га уланган тирик
+  /// қариндош билан `deal_chats` чати → `chatId`. Рақам жавобда йўқ.
+  Future<String> openFamilyChat(String nodeId);
 }
 
 class FirebaseFamilyApi implements FamilyApi {
@@ -107,6 +111,14 @@ class FirebaseFamilyApi implements FamilyApi {
 
   @override
   Future<Map<String, dynamic>> ensureMyTree() => _call('ensureMyTree');
+
+  @override
+  Future<String> openFamilyChat(String nodeId) async {
+    final r = await _call('openFamilyChat', {'nodeId': nodeId});
+    final id = '${r['chatId'] ?? ''}';
+    if (id.isEmpty) throw StateError('openFamilyChat: chatId missing');
+    return id;
+  }
 }
 
 /// Бир амал — бир `opId` (сервер `tree_ops/{uid}_{opId}`: қайта юборилса сақланган натижа, CLAUDE.md §21).

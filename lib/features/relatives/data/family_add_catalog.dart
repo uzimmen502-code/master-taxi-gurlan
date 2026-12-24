@@ -94,6 +94,16 @@ class FamilyAddCatalog {
   }
 }
 
+/// Ёрлиғи тўғридан-тўғри қариндошлик моторининг кодидан (`kin_<id>`, tree_kinship_codes.json) олинадиган гуруҳ
+/// чиплари (эга 12-24 «Тузат»: почча, янга, қайноға, қайни, қайнопа, қайнсингил). Моторда ака/уканинг хотини учун
+/// битта код бор — `brother_wife` («Янга»); катта/кичик фарқи йўқ.
+const kFamilyKinLabelChips = {
+  'brother_wife', 'sister_husband', 'spouse_elder_brother', 'spouse_younger_brother', 'spouse_elder_sister',
+  'spouse_younger_sister',
+};
+
+const _brotherCodes = {'elder_brother', 'younger_brother', 'brother'};
+const _sisterCodes = {'elder_sister', 'younger_sister', 'sister'};
 const _siblingCodes = {
   'elder_brother', 'younger_brother', 'brother', 'elder_sister', 'younger_sister', 'sister', 'sibling',
 };
@@ -202,6 +212,23 @@ FamilyAddCatalog familyAddCatalog(FamilyView view, {String existingId = ''}) {
           newGender: 'male',
           picker: FamilyAddPicker.spouseOf,
           anchors: [for (final r in codes({'daughter'})) if (noSpouse(r)) r])),
+      // Эга 12-24 «Тузат»: янга = ака/уканинг турмуш ўртоғи, почча = опа/сингилнинг; қайноға/қайни/қайнопа/қайнсингил —
+      // турмуш ўртоғингизнинг ака-ука/опа-сингили (сервер чипи — ака/ука/опа/сингил, таянч — турмуш ўртоғи).
+      chip(FamilyAddChip(
+          id: 'brother_wife',
+          relation: 'spouse',
+          newGender: 'female',
+          picker: FamilyAddPicker.spouseOf,
+          anchors: [for (final r in codes(_brotherCodes)) if (noSpouse(r)) r])),
+      chip(FamilyAddChip(
+          id: 'sister_husband',
+          relation: 'spouse',
+          newGender: 'male',
+          picker: FamilyAddPicker.spouseOf,
+          anchors: [for (final r in codes(_sisterCodes)) if (noSpouse(r)) r])),
+      if (spouse != null)
+        for (final r in const ['elder_brother', 'younger_brother', 'elder_sister', 'younger_sister'])
+          FamilyAddChip(id: 'spouse_$r', relation: r, anchors: [spouse]),
     ].nonNulls.toList()),
   ];
   return FamilyAddCatalog(main, [for (final g in groups) if (g.chips.isNotEmpty) g]);

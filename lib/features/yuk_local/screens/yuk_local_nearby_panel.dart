@@ -710,8 +710,8 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel> with WidgetsBi
   void _snack(String msg) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
 
   String _expiresLabel(DateTime exp) {
-    if (exp.isBefore(DateTime.now())) return context.tr('yuk_local_expired');
-    final days = exp.difference(DateTime.now()).inDays;
+    if (exp.isBefore(_now)) return context.tr('yuk_local_expired');
+    final days = exp.difference(_now).inDays;
     if (days <= 0) return context.tr('yuk_local_expires_soon');
     return context.tr('yuk_days_left').replaceAll('{n}', '$days');
   }
@@ -889,7 +889,7 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel> with WidgetsBi
       searching: _query.trim().isNotEmpty,
       now: _now,
     );
-    final myCargo = _myCargo.where((x) => x.isActive && !x.isExpired()).toList();
+    final myCargo = _myCargo.where((x) => x.isActive && !x.isExpired(_now)).toList();
     return [
       SliverToBoxAdapter(child: _tierBar()),
       SliverToBoxAdapter(

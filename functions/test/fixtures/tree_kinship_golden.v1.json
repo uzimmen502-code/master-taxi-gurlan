@@ -1,0 +1,1066 @@
+{
+  "_doc": "Қариндошлик ядроси олтин векторлари (S1 §5, §6, §16 T-K1..T-K4). Кутилган натижалар spec бўйича ҚЎЛДА чиқарилган (ядро ёзилишидан олдин). Тугун — кеш ихчам қатори (§4.3): i, g, b ('YYYY-MM-DD' ёки мс), by, f, m, s, pm [[id, status, endMs]], o, y, d, p, c. Қатор сатри: '<code> <side> <group> <degree>' + ихтиёрий ' alt=a,b' ' half=…' ' order=…' ' pair=<id>' ' alsoMother'. exact:true — ҳамма тугунлар рўйхатда. Ўзгартирилса — сабаби ҳисоботда (golden — шартнома).",
+  "engineV": 1,
+  "codesV": 1,
+  "families": {
+    "K1": {
+      "_doc": "T-K1: 4 авлод иккала томон + турмуш ўртоғи томони; ego E (эркак). Q2/Q3 сукутлари.",
+      "nodes": [
+        { "i": "FFFF", "g": "male" },
+        { "i": "FFF", "g": "male", "f": "FFFF", "s": "FFM" },
+        { "i": "FFM", "g": "female", "s": "FFF", "p": 1 },
+        { "i": "FF", "g": "male", "f": "FFF", "m": "FFM", "s": "FM", "by": 1935, "c": "uFF" },
+        { "i": "FM", "g": "female", "s": "FF", "by": 1938 },
+        { "i": "GU", "g": "male", "f": "FFF", "m": "FFM", "s": "GUW", "c": "uGU" },
+        { "i": "GUW", "g": "female", "s": "GU" },
+        { "i": "GUS", "g": "male", "f": "GU", "m": "GUW" },
+        { "i": "MF", "g": "male", "s": "MFW2", "pm": [["MM", "widowed", null]] },
+        { "i": "MM", "g": "female", "d": 1, "pm": [["MF", "widowed", null]] },
+        { "i": "MFW2", "g": "female", "s": "MF" },
+        { "i": "F", "g": "male", "f": "FF", "m": "FM", "s": "M", "pm": [["F2", "divorced", null]], "by": 1960, "c": "uF" },
+        { "i": "M", "g": "female", "f": "MF", "m": "MM", "s": "F", "by": 1963 },
+        { "i": "F2", "g": "female", "pm": [["F", "divorced", null]] },
+        { "i": "FB", "g": "male", "f": "FF", "m": "FM", "s": "FBW", "by": 1958, "c": "uFB" },
+        { "i": "FBW", "g": "female", "s": "FB" },
+        { "i": "FS", "g": "female", "f": "FF", "m": "FM", "s": "FSH", "by": 1965, "d": 1, "c": "uFS" },
+        { "i": "FSH", "g": "male", "s": "FS" },
+        { "i": "FX", "g": "", "f": "FF", "m": "FM" },
+        { "i": "MB", "g": "male", "f": "MF", "m": "MM", "s": "MBW", "c": "uMB" },
+        { "i": "MBW", "g": "female", "s": "MB" },
+        { "i": "MS", "g": "female", "f": "MF", "m": "MM", "s": "MSH", "c": "uMS" },
+        { "i": "MSH", "g": "male", "s": "MS" },
+        { "i": "E", "g": "male", "f": "F", "m": "M", "s": "W", "pm": [["XW", "divorced", null], ["LW", "widowed", null]], "b": "1990-05-10", "c": "uE" },
+        { "i": "EB1", "g": "male", "f": "F", "m": "M", "s": "EB1W", "b": "1985-01-01", "c": "uEB1" },
+        { "i": "EB1W", "g": "female", "s": "EB1" },
+        { "i": "ES1", "g": "female", "f": "F", "m": "M", "s": "ES1H", "by": 1993 },
+        { "i": "ES1H", "g": "male", "s": "ES1" },
+        { "i": "EX", "g": "", "f": "F", "m": "M" },
+        { "i": "EH", "g": "male", "f": "F", "m": "F2", "by": 1980 },
+        { "i": "EY", "g": "female", "f": "F", "c": "uE" },
+        { "i": "FBS", "g": "male", "f": "FB", "m": "FBW", "c": "uFBS" },
+        { "i": "FSD", "g": "female", "f": "FSH", "m": "FS", "s": "FSDH" },
+        { "i": "FSDH", "g": "male", "s": "FSD" },
+        { "i": "MBC", "g": "", "f": "MB", "m": "MBW", "c": "uMBC" },
+        { "i": "MSC", "g": "male", "f": "MSH", "m": "MS", "c": "uMB" },
+        { "i": "W", "g": "female", "f": "WF", "m": "WM", "s": "E", "pm": [["WP", "divorced", null]], "by": 1992, "c": "uW" },
+        { "i": "XW", "g": "female", "m": "XWM", "pm": [["E", "divorced", null]] },
+        { "i": "XWM", "g": "female" },
+        { "i": "LW", "g": "female", "m": "LWM", "d": 1, "pm": [["E", "widowed", null]] },
+        { "i": "LWM", "g": "female" },
+        { "i": "WP", "g": "male", "pm": [["W", "divorced", null]] },
+        { "i": "WF", "g": "male", "f": "WFF", "s": "WM" },
+        { "i": "WM", "g": "female", "s": "WF" },
+        { "i": "WFF", "g": "male" },
+        { "i": "WFB", "g": "male", "f": "WFF" },
+        { "i": "WB", "g": "male", "f": "WF", "m": "WM", "s": "WBW", "by": 1980, "c": "uWB" },
+        { "i": "WBW", "g": "female", "s": "WB" },
+        { "i": "WBS", "g": "male", "f": "WB", "m": "WBW" },
+        { "i": "WS", "g": "female", "f": "WF", "m": "WM", "s": "WSH", "by": 1995 },
+        { "i": "WSH", "g": "male", "s": "WS" },
+        { "i": "WC", "g": "male", "f": "WP", "m": "W" },
+        { "i": "ES", "g": "male", "f": "E", "m": "W", "s": "ESW", "c": "uES" },
+        { "i": "ESW", "g": "female", "f": "ESWF", "m": "ESWM", "s": "ES" },
+        { "i": "ESWF", "g": "male", "s": "ESWM" },
+        { "i": "ESWM", "g": "female", "s": "ESWF" },
+        { "i": "ED", "g": "female", "f": "E", "m": "W", "s": "EDH" },
+        { "i": "EDH", "g": "male", "s": "ED" },
+        { "i": "EXC", "g": "female", "f": "E", "m": "XW" },
+        { "i": "EB1S", "g": "male", "f": "EB1", "m": "EB1W", "s": "EB1SW" },
+        { "i": "EB1SW", "g": "female", "s": "EB1S" },
+        { "i": "EB1SS", "g": "male", "f": "EB1S", "m": "EB1SW" },
+        { "i": "ES1D", "g": "female", "f": "ES1H", "m": "ES1" },
+        { "i": "ESS", "g": "male", "f": "ES", "m": "ESW", "s": "ESSW" },
+        { "i": "ESSW", "g": "female", "s": "ESS" },
+        { "i": "ESSS", "g": "", "f": "ESS", "m": "ESSW" },
+        { "i": "ESSSS", "g": "", "f": "ESSS" },
+        { "i": "ESSSSS", "g": "", "f": "ESSSS" },
+        { "i": "U1", "g": "male" }
+      ]
+    },
+    "S2": {
+      "_doc": "Ўгай ота (она бевалиқдан кейин қайта турмуш қурган), она бир ака-сингил.",
+      "nodes": [
+        { "i": "A", "g": "male", "f": "AF", "m": "AM", "by": 2000 },
+        { "i": "AF", "g": "male", "d": 1, "pm": [["AM", "widowed", null]] },
+        { "i": "AM", "g": "female", "s": "AS", "pm": [["AF", "widowed", null]] },
+        { "i": "AS", "g": "male", "s": "AM", "pm": [["ASX", "divorced", null]] },
+        { "i": "ASX", "g": "female", "pm": [["AS", "divorced", null]] },
+        { "i": "ASC", "g": "male", "f": "AS", "m": "ASX" },
+        { "i": "AH", "g": "female", "f": "AS", "m": "AM", "by": 2010 }
+      ]
+    },
+    "S3": {
+      "_doc": "Марҳум турмуш ўртоғининг оиласи ва қайта никоҳ (§20.2-е).",
+      "nodes": [
+        { "i": "B", "g": "male", "s": "BW", "pm": [["BL", "widowed", null]] },
+        { "i": "BW", "g": "female", "s": "B" },
+        { "i": "BL", "g": "female", "d": 1, "f": "BLF", "by": 1980, "pm": [["B", "widowed", null]] },
+        { "i": "BLF", "g": "male" },
+        { "i": "BLB", "g": "male", "f": "BLF", "by": 1985 },
+        { "i": "BLS", "g": "female", "f": "BLF", "by": 1975 }
+      ]
+    },
+    "S4": {
+      "_doc": "Собиқ турмуш ўртоғининг оиласи (Q3).",
+      "nodes": [
+        { "i": "C", "g": "male", "pm": [["CX", "divorced", null]] },
+        { "i": "CX", "g": "female", "m": "CXM", "pm": [["C", "divorced", null]] },
+        { "i": "CXM", "g": "female" },
+        { "i": "CXB", "g": "male", "m": "CXM" },
+        { "i": "CC", "g": "male", "f": "C", "m": "CX" }
+      ]
+    },
+    "S5": {
+      "_doc": "Амакивачча-никоҳ: акамнинг хотини амакимнинг қизи (§5.4 мисоли, §20.2-а).",
+      "nodes": [
+        { "i": "D", "g": "male", "f": "DF", "m": "DM" },
+        { "i": "DF", "g": "male", "f": "DFF", "m": "DFM", "s": "DM" },
+        { "i": "DM", "g": "female", "s": "DF" },
+        { "i": "DFF", "g": "male", "s": "DFM" },
+        { "i": "DFM", "g": "female", "s": "DFF" },
+        { "i": "DU", "g": "male", "f": "DFF", "m": "DFM", "s": "DUW" },
+        { "i": "DUW", "g": "female", "s": "DU" },
+        { "i": "DB", "g": "male", "f": "DF", "m": "DM", "s": "DBW" },
+        { "i": "DBW", "g": "female", "f": "DU", "m": "DUW", "s": "DB" }
+      ]
+    },
+    "S6": {
+      "_doc": "Икки йўлли аждод: GA — отанинг отаси ва онанинг бобоси.",
+      "nodes": [
+        { "i": "G", "g": "male", "f": "GF", "m": "GM" },
+        { "i": "GF", "g": "male", "f": "GA", "s": "GM" },
+        { "i": "GM", "g": "female", "f": "GB", "s": "GF" },
+        { "i": "GA", "g": "male" },
+        { "i": "GB", "g": "male", "f": "GA" }
+      ]
+    },
+    "S6B": {
+      "_doc": "Бир хил чуқурликда икки чизиқ: H6Z ота ва она томондан катта бобо (alsoMother).",
+      "nodes": [
+        { "i": "H6", "g": "male", "f": "H6F", "m": "H6M" },
+        { "i": "H6F", "g": "male", "m": "H6FM", "s": "H6M" },
+        { "i": "H6M", "g": "female", "m": "H6MM", "s": "H6F" },
+        { "i": "H6FM", "g": "female", "f": "H6Z" },
+        { "i": "H6MM", "g": "female", "f": "H6Z" },
+        { "i": "H6Z", "g": "male" }
+      ]
+    },
+    "S7A": {
+      "_doc": "Ёш: тўлиқ саналар (кун аниқлиги), эгизак, санa фактдан устун.",
+      "nodes": [
+        { "i": "H", "g": "male", "f": "HP", "m": "HQ", "b": "2000-01-01" },
+        { "i": "HP", "g": "male" },
+        { "i": "HQ", "g": "female" },
+        { "i": "HT", "g": "female", "f": "HP", "m": "HQ", "b": "2000-01-01", "o": ["H"] },
+        { "i": "HA", "g": "male", "f": "HP", "m": "HQ", "b": "1998-03-03" },
+        { "i": "HK", "g": "female", "f": "HP", "m": "HQ", "b": "1997-06-01", "y": ["H"] },
+        { "i": "HZ", "g": "male", "f": "HP", "m": "HQ", "b": "2001-02-02", "o": ["H"] }
+      ]
+    },
+    "S7B": {
+      "_doc": "Ёш: чип фактлари иккала йўналишда ва транзитив.",
+      "nodes": [
+        { "i": "J", "g": "male", "f": "JP", "m": "JQ", "y": ["JX"], "o": ["JE"] },
+        { "i": "JP", "g": "male", "s": "JQ" },
+        { "i": "JQ", "g": "female", "s": "JP" },
+        { "i": "JC", "g": "female", "f": "JP", "m": "JQ", "o": ["J"] },
+        { "i": "JD", "g": "female", "f": "JP", "m": "JQ", "y": ["J"] },
+        { "i": "JE", "g": "male", "f": "JP", "m": "JQ" },
+        { "i": "JF", "g": "male", "f": "JP", "m": "JQ", "o": ["JC"] },
+        { "i": "JX", "g": "male", "f": "JP", "m": "JQ" }
+      ]
+    },
+    "S7C": {
+      "_doc": "Ёш: фақат йил; бир хил йил; зиддият (факт иккала томонда) → нейтрал.",
+      "nodes": [
+        { "i": "K", "g": "male", "f": "KP", "by": 2000, "o": ["KG"] },
+        { "i": "KP", "g": "male" },
+        { "i": "KB", "g": "male", "f": "KP", "by": 2003 },
+        { "i": "KL", "g": "", "f": "KP", "by": 1995 },
+        { "i": "KM", "g": "male", "f": "KP", "by": 2000 },
+        { "i": "KG", "g": "male", "f": "KP", "o": ["K"] }
+      ]
+    },
+    "S7D": {
+      "_doc": "Ёш: йил ва факт зид → нейтрал.",
+      "nodes": [
+        { "i": "N", "g": "male", "f": "NP", "by": 2000 },
+        { "i": "NP", "g": "male" },
+        { "i": "NN", "g": "male", "f": "NP", "by": 1990, "y": ["N"] }
+      ]
+    },
+    "S8": {
+      "_doc": "Жинс номаълум → нейтрал кодлар (сукут); inferGenderFromParentRole=true вариантида ота/она слотидан.",
+      "nodes": [
+        { "i": "P8", "g": "male", "f": "P8F", "m": "P8M", "s": "P8W", "pm": [["P8X", "divorced", null]] },
+        { "i": "P8F", "g": "", "f": "P8G", "s": "P8M" },
+        { "i": "P8M", "g": "female", "s": "P8F" },
+        { "i": "P8G", "g": "", "f": "P8GG" },
+        { "i": "P8GG", "g": "" },
+        { "i": "P8B", "g": "", "f": "P8F", "m": "P8M", "s": "P8BW" },
+        { "i": "P8BW", "g": "", "s": "P8B" },
+        { "i": "P8S", "g": "", "f": "P8", "s": "P8SW" },
+        { "i": "P8SW", "g": "", "s": "P8S" },
+        { "i": "P8SS", "g": "", "f": "P8S", "m": "P8SW" },
+        { "i": "P8U", "g": "", "f": "P8G" },
+        { "i": "P8C", "g": "male", "f": "P8U" },
+        { "i": "P8N", "g": "", "f": "P8B" },
+        { "i": "P8W", "g": "", "f": "P8WF", "s": "P8" },
+        { "i": "P8WF", "g": "" },
+        { "i": "P8WC", "g": "", "m": "P8W" },
+        { "i": "P8X", "g": "", "pm": [["P8", "divorced", null]] }
+      ]
+    },
+    "S9": {
+      "_doc": "Placeholder ота-она орқали ака-ука; placeholder ярим ака-ука эмас (номаълум).",
+      "nodes": [
+        { "i": "Q", "g": "male", "f": "QPF", "m": "QPM", "by": 1990 },
+        { "i": "QPF", "g": "male", "p": 1 },
+        { "i": "QPM", "g": "female", "p": 1 },
+        { "i": "QB", "g": "male", "f": "QPF", "m": "QPM", "o": ["Q"] },
+        { "i": "QH", "g": "male", "f": "QPF", "m": "QPM2" },
+        { "i": "QPM2", "g": "female", "p": 1 }
+      ]
+    },
+    "S10": {
+      "_doc": "Чуқурлик чегараси: юқорига a≤6, пастга b≤6 (§5.1).",
+      "nodes": [
+        { "i": "Z", "g": "male", "f": "Z1" },
+        { "i": "Z1", "g": "male", "f": "Z2" },
+        { "i": "Z2", "g": "male", "f": "Z3" },
+        { "i": "Z3", "g": "male", "f": "Z4" },
+        { "i": "Z4", "g": "male", "f": "Z5" },
+        { "i": "Z5", "g": "male", "f": "Z6" },
+        { "i": "Z6", "g": "male", "f": "Z7" },
+        { "i": "Z7", "g": "male" },
+        { "i": "D1", "g": "male", "f": "Z" },
+        { "i": "D2", "g": "male", "f": "D1" },
+        { "i": "D3", "g": "male", "f": "D2" },
+        { "i": "D4", "g": "male", "f": "D3" },
+        { "i": "D5", "g": "male", "f": "D4" },
+        { "i": "D6", "g": "male", "f": "D5" },
+        { "i": "D7", "g": "male", "f": "D6" },
+        { "i": "Y1", "g": "male", "f": "Z6" },
+        { "i": "Y2", "g": "male", "f": "Y1" },
+        { "i": "Y3", "g": "male", "f": "Y2" },
+        { "i": "Y4", "g": "male", "f": "Y3" },
+        { "i": "Y5", "g": "male", "f": "Y4" },
+        { "i": "Y6", "g": "male", "f": "Y5" },
+        { "i": "Y7", "g": "male", "f": "Y6" }
+      ]
+    },
+    "S11": {
+      "_doc": "T-K3: цикл (C1→C2→C3→C1 оталик) — йиқилмайди, детерминистик.",
+      "nodes": [
+        { "i": "C1", "g": "male", "f": "C2" },
+        { "i": "C2", "g": "male", "f": "C3" },
+        { "i": "C3", "g": "male", "f": "C1" },
+        { "i": "C4", "g": "male", "f": "C1" }
+      ]
+    },
+    "S12": {
+      "_doc": "T-K3: ўзига ота, осилган id, redirect занжири ва цикли, эскирган (redirect қилинган) тугун.",
+      "nodes": [
+        { "i": "R0", "g": "male", "f": "R0", "m": "ghost" },
+        { "i": "R2", "g": "male", "f": "oldR0" },
+        { "i": "R3", "g": "female", "f": "r1" },
+        { "i": "R4", "g": "male", "f": "c1" },
+        { "i": "R5old", "g": "male", "f": "R0" },
+        { "i": "R5", "g": "male", "f": "R0" },
+        { "i": "R6", "g": "female", "f": "R5old" }
+      ],
+      "redirects": { "oldR0": "R0", "r1": "r2", "r2": "R0", "c1": "c2", "c2": "c1", "R5old": "R5" },
+      "stats": { "superseded": 1, "selfRefs": 1, "droppedRefs": 2 }
+    },
+    "S13": {
+      "_doc": "T-K3: бир томонлама, зид, ҳозирги+тугаган, иккита кўрсаткич, ҳар хил ҳолатли тугаган, ўзига турмуш.",
+      "nodes": [
+        { "i": "N1", "g": "male", "s": "N2" },
+        { "i": "N2", "g": "female" },
+        { "i": "N3", "g": "male", "s": "N4" },
+        { "i": "N4", "g": "female", "s": "N5" },
+        { "i": "N5", "g": "male", "s": "N4" },
+        { "i": "N6", "g": "male", "s": "N7", "pm": [["N7", "divorced", null]] },
+        { "i": "N7", "g": "female", "s": "N6" },
+        { "i": "N8", "g": "male", "s": "N10" },
+        { "i": "N9", "g": "male", "s": "N10" },
+        { "i": "N10", "g": "female" },
+        { "i": "N11", "g": "male", "pm": [["N12", "divorced", null]] },
+        { "i": "N12", "g": "female", "d": 1, "pm": [["N11", "widowed", null]] },
+        { "i": "N13", "g": "male", "s": "N13" }
+      ],
+      "stats": { "spouseOneSided": 2, "selfRefs": 1 }
+    },
+    "R1": {
+      "_doc": "T-K4: alsoMother қабул қилувчи ва аккаунтли placeholder.",
+      "nodes": [
+        { "i": "RA", "g": "male", "f": "RF", "m": "RM", "c": "uRA" },
+        { "i": "RF", "g": "male", "f": "RPF", "m": "RFM" },
+        { "i": "RM", "g": "female", "m": "RMM" },
+        { "i": "RFM", "g": "female", "f": "RZ" },
+        { "i": "RMM", "g": "female", "f": "RZ" },
+        { "i": "RZ", "g": "male", "c": "uRZ" },
+        { "i": "RPF", "g": "male", "p": 1, "c": "uRPF" }
+      ]
+    },
+    "GEN1": {
+      "_doc": "T-K4 generationsFrom: рақамлар, жуфтлар (ҳозирги/собиқ), вафот этганлар, placeholder ҳамкор-ота-она.",
+      "nodes": [
+        { "i": "GR", "g": "male", "by": 1930, "s": "GW", "pm": [["GX", "divorced", null]] },
+        { "i": "GW", "g": "female", "by": 1935, "s": "GR" },
+        { "i": "GX", "g": "female", "pm": [["GR", "divorced", null]] },
+        { "i": "GC1", "g": "male", "f": "GR", "m": "GW", "by": 1960, "s": "GC1W" },
+        { "i": "GC1W", "g": "female", "s": "GC1" },
+        { "i": "GC2", "g": "female", "f": "GR", "m": "GX", "by": 1955, "s": "GC2H" },
+        { "i": "GC2H", "g": "male", "d": 1, "s": "GC2" },
+        { "i": "GC3", "g": "female", "f": "GR", "m": "GW", "by": 1965, "d": 1 },
+        { "i": "GG1", "g": "male", "f": "GC1", "m": "GC1W", "by": 1985 },
+        { "i": "GG2", "g": "female", "f": "GC2H", "m": "GC2", "by": 1980 },
+        { "i": "GGG1", "g": "male", "f": "GG1", "m": "GPM" },
+        { "i": "GPM", "g": "female", "p": 1 },
+        { "i": "GOUT", "g": "male" }
+      ],
+      "redirects": { "oldGR": "GR" }
+    }
+  },
+  "kinship": [
+    {
+      "case": "T-K1 E: 4 авлод, ота/она томон, турмуш ўртоғи томони, келин-куёв, янга/почча, бажа/овсин, қуда, собиқ/марҳум, ўгай, ярим ака-ука",
+      "family": "K1", "ego": "E", "exact": true,
+      "rows": {
+        "E": "self close self 0",
+        "F": "father close parents 1",
+        "M": "mother close parents 1",
+        "FF": "grandfather father grandparents 2",
+        "FM": "grandmother father grandparents 2",
+        "MF": "grandfather mother grandparents 2",
+        "MM": "grandmother mother grandparents 2",
+        "FFF": "great_grandfather father grandparents 4",
+        "FFM": "great_grandmother father grandparents 4",
+        "FFFF": "ancestor father grandparents 4",
+        "GU": "grandparent_sibling father far 4",
+        "GUW": "relative_spouse father far 4 pair=GU",
+        "GUS": "blood_relative father far 4",
+        "MFW2": "grandparent_spouse mother grandparents 4 pair=MF",
+        "F2": "relative other other 4",
+        "FB": "paternal_uncle father amaki 3",
+        "FBW": "parent_sibling_spouse father amaki 4 pair=FB",
+        "FS": "paternal_aunt father amma 3",
+        "FSH": "parent_sibling_spouse father amma 4 pair=FS",
+        "FX": "parent_sibling father parent_siblings 3",
+        "MB": "maternal_uncle mother toga 3",
+        "MBW": "parent_sibling_spouse mother toga 4 pair=MB",
+        "MS": "maternal_aunt mother xola 3",
+        "MSH": "parent_sibling_spouse mother xola 4 pair=MS",
+        "EB1": "elder_brother close brothers 2 order=elder",
+        "EB1W": "brother_wife close children_in_law 3",
+        "ES1": "younger_sister close sisters 2 order=younger",
+        "ES1H": "sister_husband close children_in_law 3",
+        "EX": "sibling close siblings 2",
+        "EH": "elder_brother close brothers 2 half=paternal order=elder",
+        "EY": "sister close sisters 2",
+        "FBS": "paternal_uncle_child father amakivachcha 4",
+        "FSD": "paternal_aunt_child father ammavachcha 4",
+        "FSDH": "cousin_spouse father ammavachcha 4 pair=FSD",
+        "MBC": "maternal_uncle_child mother togavachcha 4",
+        "MSC": "maternal_aunt_child mother xolavachcha 4",
+        "W": "wife close spouse 1",
+        "XW": "ex_wife close spouse 4",
+        "XWM": "relative other other 4",
+        "LW": "wife close spouse 1",
+        "LWM": "mother_in_law spouse parents_in_law 3",
+        "WP": "relative other other 4",
+        "WF": "father_in_law spouse parents_in_law 3",
+        "WM": "mother_in_law spouse parents_in_law 3",
+        "WFF": "spouse_grandparent spouse far 4",
+        "WFB": "spouse_relative spouse far 4",
+        "WB": "spouse_elder_brother spouse spouse_siblings 3 order=elder",
+        "WBW": "spouse_sibling_spouse spouse spouse_siblings 4 pair=WB",
+        "WBS": "spouse_sibling_child spouse spouse_sibling_children 4",
+        "WS": "spouse_younger_sister spouse spouse_siblings 3 order=younger",
+        "WSH": "spouse_sibling_spouse spouse spouse_siblings 4 pair=WS",
+        "WC": "stepson close children 4",
+        "ES": "son close children 1",
+        "ESW": "daughter_in_law close children_in_law 3",
+        "ESWF": "co_parent_in_law other kuda 4",
+        "ESWM": "co_parent_in_law other kuda 4",
+        "ED": "daughter close children 1",
+        "EDH": "son_in_law close children_in_law 3",
+        "EXC": "daughter close children 1",
+        "EB1S": "nephew close nephews 3",
+        "EB1SW": "nephew_spouse close children_in_law 4",
+        "EB1SS": "grand_nephew close nephews 4",
+        "ES1D": "niece close nephews 3",
+        "ESS": "grandson close grandchildren 2",
+        "ESSW": "grandchild_spouse close children_in_law 4",
+        "ESSS": "great_grandchild close grandchildren 4",
+        "ESSSS": "great_great_grandchild close grandchildren 4",
+        "ESSSSS": "descendant close grandchildren 4",
+        "U1": "unlinked other unlinked 4"
+      }
+    },
+    {
+      "case": "T-K1 W: эрининг оиласи (турмуш ўртоғи томони тескари), ўгай қиз, бажа/овсин эри томонидан",
+      "family": "K1", "ego": "W", "exact": true,
+      "rows": {
+        "E": "husband close spouse 1",
+        "F": "father_in_law spouse parents_in_law 3",
+        "M": "mother_in_law spouse parents_in_law 3",
+        "FF": "spouse_grandparent spouse far 4",
+        "FM": "spouse_grandparent spouse far 4",
+        "MF": "spouse_grandparent spouse far 4",
+        "MM": "spouse_grandparent spouse far 4",
+        "FFF": "spouse_relative spouse far 4",
+        "FFM": "spouse_relative spouse far 4",
+        "FFFF": "spouse_relative spouse far 4",
+        "GU": "spouse_relative spouse far 4",
+        "GUW": "relative other other 4",
+        "GUS": "spouse_relative spouse far 4",
+        "MFW2": "relative other other 4",
+        "F2": "relative other other 4",
+        "FB": "spouse_relative spouse far 4",
+        "FBW": "relative other other 4",
+        "FS": "spouse_relative spouse far 4",
+        "FSH": "relative other other 4",
+        "FX": "spouse_relative spouse far 4",
+        "MB": "spouse_relative spouse far 4",
+        "MBW": "relative other other 4",
+        "MS": "spouse_relative spouse far 4",
+        "MSH": "relative other other 4",
+        "EB1": "spouse_elder_brother spouse spouse_siblings 3 order=elder",
+        "EB1W": "spouse_sibling_spouse spouse spouse_siblings 4 pair=EB1",
+        "ES1": "spouse_younger_sister spouse spouse_siblings 3 order=younger",
+        "ES1H": "spouse_sibling_spouse spouse spouse_siblings 4 pair=ES1",
+        "EX": "spouse_sibling spouse spouse_siblings 3",
+        "EH": "spouse_elder_brother spouse spouse_siblings 3 half=paternal order=elder",
+        "EY": "spouse_sister spouse spouse_siblings 3",
+        "FBS": "spouse_relative spouse far 4",
+        "FSD": "spouse_relative spouse far 4",
+        "FSDH": "relative other other 4",
+        "MBC": "spouse_relative spouse far 4",
+        "MSC": "spouse_relative spouse far 4",
+        "W": "self close self 0",
+        "XW": "relative other other 4",
+        "XWM": "relative other other 4",
+        "LW": "relative other other 4",
+        "LWM": "relative other other 4",
+        "WP": "ex_husband close spouse 4",
+        "WF": "father close parents 1",
+        "WM": "mother close parents 1",
+        "WFF": "grandfather father grandparents 2",
+        "WFB": "paternal_uncle father amaki 3",
+        "WB": "elder_brother close brothers 2 order=elder",
+        "WBW": "brother_wife close children_in_law 3",
+        "WBS": "nephew close nephews 3",
+        "WS": "younger_sister close sisters 2 order=younger",
+        "WSH": "sister_husband close children_in_law 3",
+        "WC": "son close children 1",
+        "ES": "son close children 1",
+        "ESW": "daughter_in_law close children_in_law 3",
+        "ESWF": "co_parent_in_law other kuda 4",
+        "ESWM": "co_parent_in_law other kuda 4",
+        "ED": "daughter close children 1",
+        "EDH": "son_in_law close children_in_law 3",
+        "EXC": "stepdaughter close children 4",
+        "EB1S": "spouse_sibling_child spouse spouse_sibling_children 4",
+        "EB1SW": "relative other other 4",
+        "EB1SS": "spouse_relative spouse far 4",
+        "ES1D": "spouse_sibling_child spouse spouse_sibling_children 4",
+        "ESS": "grandson close grandchildren 2",
+        "ESSW": "grandchild_spouse close children_in_law 4",
+        "ESSS": "great_grandchild close grandchildren 4",
+        "ESSSS": "great_great_grandchild close grandchildren 4",
+        "ESSSSS": "descendant close grandchildren 4",
+        "U1": "unlinked other unlinked 4"
+      }
+    },
+    {
+      "case": "T-K1 FBS: амакивачча нигоҳи — амакининг хотини (pairId), амакиваччанинг турмуш ўртоғи, b≤6 чегараси",
+      "family": "K1", "ego": "FBS", "exact": false,
+      "rows": {
+        "FB": "father close parents 1",
+        "FBW": "mother close parents 1",
+        "F": "paternal_uncle father amaki 3",
+        "M": "parent_sibling_spouse father amaki 4 pair=F",
+        "FX": "parent_sibling father parent_siblings 3",
+        "E": "paternal_uncle_child father amakivachcha 4",
+        "W": "cousin_spouse father amakivachcha 4 pair=E",
+        "LW": "cousin_spouse father amakivachcha 4 pair=E",
+        "XW": "relative other other 4",
+        "FSD": "paternal_aunt_child father ammavachcha 4",
+        "GU": "grandparent_sibling father far 4",
+        "ES": "blood_relative father far 4",
+        "ESW": "relative_spouse father far 4 pair=ES",
+        "ESSSS": "blood_relative father far 4",
+        "ESSSSS": "relative other other 4",
+        "MB": "relative other other 4",
+        "U1": "unlinked other unlinked 4"
+      }
+    },
+    {
+      "case": "T-K1 EXC: ўгай она (отанинг ҳозирги ва марҳум хотини), ота бир ака-ука",
+      "family": "K1", "ego": "EXC", "exact": false,
+      "rows": {
+        "E": "father close parents 1",
+        "XW": "mother close parents 1",
+        "W": "stepmother close parents 4",
+        "LW": "stepmother close parents 4",
+        "ES": "brother close brothers 2 half=paternal",
+        "ED": "sister close sisters 2 half=paternal",
+        "F": "grandfather father grandparents 2",
+        "XWM": "grandmother mother grandparents 2"
+      }
+    },
+    {
+      "case": "T-K1 ўгай ота (B·S: онанинг ҳозирги эри), она бир сингил",
+      "family": "S2", "ego": "A", "exact": true,
+      "rows": {
+        "A": "self close self 0",
+        "AF": "father close parents 1",
+        "AM": "mother close parents 1",
+        "AS": "stepfather close parents 4",
+        "ASX": "relative other other 4",
+        "ASC": "relative other other 4",
+        "AH": "younger_sister close sisters 2 half=maternal order=younger"
+      }
+    },
+    {
+      "case": "T-K1 ўгай ўғил (S·B: хотинининг фарзанди)",
+      "family": "S2", "ego": "AS", "exact": true,
+      "rows": {
+        "AS": "self close self 0",
+        "AM": "wife close spouse 1",
+        "ASX": "ex_wife close spouse 4",
+        "ASC": "son close children 1",
+        "AH": "daughter close children 1",
+        "A": "stepson close children 4",
+        "AF": "relative other other 4"
+      }
+    },
+    {
+      "case": "T-K1 марҳум турмуш ўртоғи ва унинг оиласи қайта никоҳдан кейин ҳам (§20.2-е сукут)",
+      "family": "S3", "ego": "B", "exact": true,
+      "rows": {
+        "B": "self close self 0",
+        "BW": "wife close spouse 1",
+        "BL": "wife close spouse 1",
+        "BLF": "father_in_law spouse parents_in_law 3",
+        "BLB": "spouse_younger_brother spouse spouse_siblings 3 order=younger",
+        "BLS": "spouse_elder_sister spouse spouse_siblings 3 order=elder"
+      }
+    },
+    {
+      "case": "T-K1 §20.2-е байроғи: lateSpouseKinStays=false — марҳумнинг оиласи relative",
+      "family": "S3", "ego": "B", "exact": true, "options": { "lateSpouseKinStays": false },
+      "rows": {
+        "B": "self close self 0",
+        "BW": "wife close spouse 1",
+        "BL": "wife close spouse 1",
+        "BLF": "relative other other 4",
+        "BLB": "relative other other 4",
+        "BLS": "relative other other 4"
+      }
+    },
+    {
+      "case": "T-K1 марҳум опанинг эри — почча (B·S марҳум никоҳ орқали)",
+      "family": "S3", "ego": "BLB", "exact": true,
+      "rows": {
+        "BLB": "self close self 0",
+        "BLF": "father close parents 1",
+        "BL": "elder_sister close sisters 2 order=elder",
+        "BLS": "elder_sister close sisters 2 order=elder",
+        "B": "sister_husband close children_in_law 3",
+        "BW": "relative other other 4"
+      }
+    },
+    {
+      "case": "T-K1 §20.2-е байроғи тескари томондан: lateSpouseKinStays=false — қайта уйланган почча relative",
+      "family": "S3", "ego": "BLB", "exact": true, "options": { "lateSpouseKinStays": false },
+      "rows": {
+        "BLB": "self close self 0",
+        "BLF": "father close parents 1",
+        "BL": "elder_sister close sisters 2 order=elder",
+        "BLS": "elder_sister close sisters 2 order=elder",
+        "B": "relative other other 4",
+        "BW": "relative other other 4"
+      }
+    },
+    {
+      "case": "T-K1 Q3 сукут: собиқ хотин «Яқин оила»да 4-даража, унинг оиласи relative",
+      "family": "S4", "ego": "C", "exact": true,
+      "rows": {
+        "C": "self close self 0",
+        "CX": "ex_wife close spouse 4",
+        "CXM": "relative other other 4",
+        "CXB": "relative other other 4",
+        "CC": "son close children 1"
+      }
+    },
+    {
+      "case": "T-K1 Q3 байроғи: exSpouseKinAsSpouseSide=true — собиқнинг оиласи турмуш ўртоғи томони кодлари",
+      "family": "S4", "ego": "C", "exact": true, "options": { "exSpouseKinAsSpouseSide": true },
+      "rows": {
+        "C": "self close self 0",
+        "CX": "ex_wife close spouse 4",
+        "CXM": "mother_in_law spouse parents_in_law 3",
+        "CXB": "spouse_brother spouse spouse_siblings 3",
+        "CC": "son close children 1"
+      }
+    },
+    {
+      "case": "T-K2 бир марта: амакимнинг қизи акамнинг хотини → амакивачча, alt янга, даража 3 (§5.4 мисоли)",
+      "family": "S5", "ego": "D", "exact": true,
+      "rows": {
+        "D": "self close self 0",
+        "DF": "father close parents 1",
+        "DM": "mother close parents 1",
+        "DFF": "grandfather father grandparents 2",
+        "DFM": "grandmother father grandparents 2",
+        "DU": "paternal_uncle father amaki 3",
+        "DUW": "parent_sibling_spouse father amaki 4 pair=DU",
+        "DB": "brother close brothers 2 alt=cousin_spouse",
+        "DBW": "paternal_uncle_child father amakivachcha 3 alt=brother_wife"
+      }
+    },
+    {
+      "case": "T-K2 §20.2-а байроғи: bloodFirst=false — энг кичик даражали номзод асосий",
+      "family": "S5", "ego": "D", "exact": true, "options": { "bloodFirst": false },
+      "rows": {
+        "D": "self close self 0",
+        "DF": "father close parents 1",
+        "DM": "mother close parents 1",
+        "DFF": "grandfather father grandparents 2",
+        "DFM": "grandmother father grandparents 2",
+        "DU": "paternal_uncle father amaki 3",
+        "DUW": "parent_sibling_spouse father amaki 4 pair=DU",
+        "DB": "brother close brothers 2 alt=cousin_spouse",
+        "DBW": "brother_wife close children_in_law 3 alt=paternal_uncle_child"
+      }
+    },
+    {
+      "case": "T-K2 амакивачча-никоҳ эр нигоҳидан: хотин қон устун (alt wife, даража 1), қайнота=амаки",
+      "family": "S5", "ego": "DB", "exact": false,
+      "rows": {
+        "DBW": "paternal_uncle_child father amakivachcha 1 alt=wife",
+        "DU": "paternal_uncle father amaki 3 alt=father_in_law",
+        "DUW": "mother_in_law spouse parents_in_law 3 alt=parent_sibling_spouse",
+        "D": "brother close brothers 2 alt=spouse_relative",
+        "DF": "father close parents 1 alt=spouse_relative",
+        "DM": "mother close parents 1",
+        "DFF": "grandfather father grandparents 2 alt=spouse_grandparent"
+      }
+    },
+    {
+      "case": "T-K2 bloodFirst=false эр нигоҳидан: хотин — wife",
+      "family": "S5", "ego": "DB", "exact": false, "options": { "bloodFirst": false },
+      "rows": {
+        "DBW": "wife close spouse 1 alt=paternal_uncle_child",
+        "DU": "paternal_uncle father amaki 3 alt=father_in_law"
+      }
+    },
+    {
+      "case": "T-K2 икки йўлли аждод: бир қатор, энг кичик даража, alt",
+      "family": "S6", "ego": "G", "exact": true,
+      "rows": {
+        "G": "self close self 0",
+        "GF": "father close parents 1 alt=grandparent_sibling",
+        "GM": "mother close parents 1 alt=paternal_uncle_child",
+        "GA": "grandfather father grandparents 2 alt=great_grandfather",
+        "GB": "grandfather mother grandparents 2 alt=paternal_uncle"
+      }
+    },
+    {
+      "case": "T-K2 бир хил чуқурликда иккала чизиқ → father + alsoMother",
+      "family": "S6B", "ego": "H6", "exact": true,
+      "rows": {
+        "H6": "self close self 0",
+        "H6F": "father close parents 1 alt=blood_relative",
+        "H6M": "mother close parents 1 alt=blood_relative",
+        "H6FM": "grandmother father grandparents 2 alt=grandparent_sibling",
+        "H6MM": "grandmother mother grandparents 2 alt=grandparent_sibling",
+        "H6Z": "great_grandfather father grandparents 4 alsoMother"
+      }
+    },
+    {
+      "case": "T-K2 ёш: саналар кун аниқлигида, эгизак → order йўқ, сана фактдан устун",
+      "family": "S7A", "ego": "H", "exact": true,
+      "rows": {
+        "H": "self close self 0",
+        "HP": "father close parents 1",
+        "HQ": "mother close parents 1",
+        "HT": "sister close sisters 2",
+        "HA": "elder_brother close brothers 2 order=elder",
+        "HK": "elder_sister close sisters 2 order=elder",
+        "HZ": "younger_brother close brothers 2 order=younger"
+      }
+    },
+    {
+      "case": "T-K2 ёш: факт иккала йўналишда (o/y, ego ёзуви ҳам) ва транзитив",
+      "family": "S7B", "ego": "J", "exact": true,
+      "rows": {
+        "J": "self close self 0",
+        "JP": "father close parents 1",
+        "JQ": "mother close parents 1",
+        "JC": "elder_sister close sisters 2 order=elder",
+        "JD": "younger_sister close sisters 2 order=younger",
+        "JE": "younger_brother close brothers 2 order=younger",
+        "JF": "elder_brother close brothers 2 order=elder",
+        "JX": "elder_brother close brothers 2 order=elder"
+      }
+    },
+    {
+      "case": "T-K2 ёш: йил, бир хил йил → нейтрал, факт зиддияти → нейтрал, жинс номаълум → sibling (order сақланади)",
+      "family": "S7C", "ego": "K", "exact": true,
+      "rows": {
+        "K": "self close self 0",
+        "KP": "father close parents 1",
+        "KB": "younger_brother close brothers 2 order=younger",
+        "KL": "sibling close siblings 2 order=elder",
+        "KM": "brother close brothers 2",
+        "KG": "brother close brothers 2"
+      }
+    },
+    {
+      "case": "T-K2 ёш: йил ва факт зид → нейтрал",
+      "family": "S7D", "ego": "N", "exact": true,
+      "rows": {
+        "N": "self close self 0",
+        "NP": "father close parents 1",
+        "NN": "brother close brothers 2"
+      }
+    },
+    {
+      "case": "T-K2 жинс номаълум → нейтрал кодлар (§5.2 сўзма-сўз, сукут)",
+      "family": "S8", "ego": "P8", "exact": true,
+      "rows": {
+        "P8": "self close self 0",
+        "P8F": "parent close parents 1",
+        "P8M": "mother close parents 1",
+        "P8G": "grandparent father grandparents 2",
+        "P8GG": "great_grandparent father grandparents 4",
+        "P8B": "sibling close siblings 2",
+        "P8BW": "sibling_spouse close children_in_law 3",
+        "P8S": "child close children 1",
+        "P8SW": "child_spouse close children_in_law 3",
+        "P8SS": "grandchild close grandchildren 2",
+        "P8U": "parent_sibling father parent_siblings 3",
+        "P8C": "parent_sibling_child father parent_siblings 4",
+        "P8N": "sibling_child close nephews 3",
+        "P8W": "spouse close spouse 1",
+        "P8WF": "parent_in_law spouse parents_in_law 3",
+        "P8WC": "stepchild close children 4",
+        "P8X": "ex_spouse close spouse 4"
+      }
+    },
+    {
+      "case": "PROPOSED байроқ inferGenderFromParentRole=true: жинс бўш — ота/она слотидан",
+      "family": "S8", "ego": "P8", "exact": true, "options": { "inferGenderFromParentRole": true },
+      "rows": {
+        "P8": "self close self 0",
+        "P8F": "father close parents 1",
+        "P8M": "mother close parents 1",
+        "P8G": "grandfather father grandparents 2",
+        "P8GG": "great_grandfather father grandparents 4",
+        "P8B": "brother close brothers 2",
+        "P8BW": "brother_wife close children_in_law 3",
+        "P8S": "son close children 1",
+        "P8SW": "daughter_in_law close children_in_law 3",
+        "P8SS": "grandchild close grandchildren 2",
+        "P8U": "paternal_uncle father amaki 3",
+        "P8C": "paternal_uncle_child father amakivachcha 4",
+        "P8N": "sibling_child close nephews 3",
+        "P8W": "wife close spouse 1",
+        "P8WF": "father_in_law spouse parents_in_law 3",
+        "P8WC": "stepchild close children 4",
+        "P8X": "ex_spouse close spouse 4"
+      }
+    },
+    {
+      "case": "T-K1 placeholder ота-она орқали ака-ука (ёш факти чипдан); placeholder она → ярим эмас",
+      "family": "S9", "ego": "Q", "exact": true,
+      "rows": {
+        "Q": "self close self 0",
+        "QPF": "father close parents 1",
+        "QPM": "mother close parents 1",
+        "QB": "elder_brother close brothers 2 order=elder",
+        "QH": "brother close brothers 2",
+        "QPM2": "relative other other 4"
+      }
+    },
+    {
+      "case": "T-K2 чуқурлик 6: a=7, b=7, (6,7) — relative; (6,6) — blood_relative",
+      "family": "S10", "ego": "Z", "exact": true,
+      "rows": {
+        "Z": "self close self 0",
+        "Z1": "father close parents 1",
+        "Z2": "grandfather father grandparents 2",
+        "Z3": "great_grandfather father grandparents 4",
+        "Z4": "ancestor father grandparents 4",
+        "Z5": "ancestor father grandparents 4",
+        "Z6": "ancestor father grandparents 4",
+        "Z7": "relative other other 4",
+        "D1": "son close children 1",
+        "D2": "grandson close grandchildren 2",
+        "D3": "great_grandchild close grandchildren 4",
+        "D4": "great_great_grandchild close grandchildren 4",
+        "D5": "descendant close grandchildren 4",
+        "D6": "descendant close grandchildren 4",
+        "D7": "relative other other 4",
+        "Y1": "blood_relative father far 4",
+        "Y2": "blood_relative father far 4",
+        "Y3": "blood_relative father far 4",
+        "Y4": "blood_relative father far 4",
+        "Y5": "blood_relative father far 4",
+        "Y6": "blood_relative father far 4",
+        "Y7": "relative other other 4"
+      }
+    },
+    {
+      "case": "T-K3 цикл: йиқилмайди, натижа барқарор",
+      "family": "S11", "ego": "C1", "exact": true,
+      "rows": {
+        "C1": "self close self 0",
+        "C2": "father close parents 1 alt=grandson",
+        "C3": "son close children 1 alt=grandfather",
+        "C4": "son close children 1"
+      }
+    },
+    {
+      "case": "T-K3 ўзига ота, осилган id, redirect занжири/цикли, эскирган тугун",
+      "family": "S12", "ego": "R0", "exact": true,
+      "rows": {
+        "R0": "self close self 0",
+        "R2": "son close children 1",
+        "R3": "daughter close children 1",
+        "R4": "unlinked other unlinked 4",
+        "R5": "son close children 1",
+        "R6": "granddaughter close grandchildren 2"
+      }
+    },
+    {
+      "case": "T-K3 ego эски (redirect қилинган) id билан — бир хил натижа",
+      "family": "S12", "ego": "oldR0", "exact": true,
+      "rows": {
+        "R0": "self close self 0",
+        "R2": "son close children 1",
+        "R3": "daughter close children 1",
+        "R4": "unlinked other unlinked 4",
+        "R5": "son close children 1",
+        "R6": "granddaughter close grandchildren 2"
+      }
+    },
+    {
+      "case": "T-K3 бир томонлама турмуш қабул; бошқа ҳеч ким боғланмаган → unlinked",
+      "family": "S13", "ego": "N1", "exact": true,
+      "rows": {
+        "N1": "self close self 0",
+        "N2": "wife close spouse 1",
+        "N3": "unlinked other unlinked 4",
+        "N4": "unlinked other unlinked 4",
+        "N5": "unlinked other unlinked 4",
+        "N6": "unlinked other unlinked 4",
+        "N7": "unlinked other unlinked 4",
+        "N8": "unlinked other unlinked 4",
+        "N9": "unlinked other unlinked 4",
+        "N10": "unlinked other unlinked 4",
+        "N11": "unlinked other unlinked 4",
+        "N12": "unlinked other unlinked 4",
+        "N13": "unlinked other unlinked 4"
+      }
+    },
+    {
+      "case": "T-K3 бир томонлама турмуш — иккинчи томондан ҳам",
+      "family": "S13", "ego": "N2", "exact": false,
+      "rows": { "N1": "husband close spouse 1" }
+    },
+    {
+      "case": "T-K3 зид турмуш: N3→N4, лекин N4↔N5 — N3 жуфти эътиборсиз",
+      "family": "S13", "ego": "N3", "exact": false,
+      "rows": { "N4": "unlinked other unlinked 4", "N5": "unlinked other unlinked 4" }
+    },
+    {
+      "case": "T-K3 зид турмуш N4 нигоҳидан",
+      "family": "S13", "ego": "N4", "exact": false,
+      "rows": { "N5": "husband close spouse 1", "N3": "unlinked other unlinked 4" }
+    },
+    {
+      "case": "T-K3 ҳозирги + тугаган бир жуфтда → ҳозирги устун",
+      "family": "S13", "ego": "N6", "exact": false,
+      "rows": { "N7": "wife close spouse 1" }
+    },
+    {
+      "case": "T-K3 бир аёлга иккита бир томонлама кўрсаткич → id тартибида биттаси",
+      "family": "S13", "ego": "N10", "exact": false,
+      "rows": { "N8": "husband close spouse 1", "N9": "unlinked other unlinked 4" }
+    },
+    {
+      "case": "T-K3 тугаган никоҳ ҳолати зид (divorced/widowed), шерик вафот этган → widowed (иккала томонда бир хил)",
+      "family": "S13", "ego": "N11", "exact": false,
+      "rows": { "N12": "wife close spouse 1" }
+    },
+    {
+      "case": "T-K3 зид ҳолат тескари томондан",
+      "family": "S13", "ego": "N12", "exact": false,
+      "rows": { "N11": "husband close spouse 1" }
+    }
+  ],
+  "generations": [
+    {
+      "case": "T-K4 generationsFrom GR: авлод рақамлари, жуфтлар (ҳозирги, собиқ), вафот этганлар, placeholder ҳамкор ота-она",
+      "family": "GEN1", "root": "GR",
+      "rows": [
+        { "id": "GR", "gen": 0, "parentIds": [], "pairIds": ["GW", "GX"], "isDescendant": true },
+        { "id": "GW", "gen": 0, "parentIds": [], "pairIds": ["GR"], "isDescendant": false },
+        { "id": "GX", "gen": 0, "parentIds": [], "pairIds": ["GR"], "isDescendant": false },
+        { "id": "GC2", "gen": 1, "parentIds": ["GR", "GX"], "pairIds": ["GC2H"], "isDescendant": true },
+        { "id": "GC1", "gen": 1, "parentIds": ["GR", "GW"], "pairIds": ["GC1W"], "isDescendant": true },
+        { "id": "GC3", "gen": 1, "parentIds": ["GR", "GW"], "pairIds": [], "isDescendant": true },
+        { "id": "GC1W", "gen": 1, "parentIds": [], "pairIds": ["GC1"], "isDescendant": false },
+        { "id": "GC2H", "gen": 1, "parentIds": [], "pairIds": ["GC2"], "isDescendant": false },
+        { "id": "GG2", "gen": 2, "parentIds": ["GC2H", "GC2"], "pairIds": [], "isDescendant": true },
+        { "id": "GG1", "gen": 2, "parentIds": ["GC1", "GC1W"], "pairIds": [], "isDescendant": true },
+        { "id": "GPM", "gen": 2, "parentIds": [], "pairIds": [], "isDescendant": false },
+        { "id": "GGG1", "gen": 3, "parentIds": ["GG1", "GPM"], "pairIds": [], "isDescendant": true }
+      ]
+    },
+    {
+      "case": "T-K4 generationsFrom эски (redirect) root id",
+      "family": "GEN1", "root": "oldGR", "sameAs": "GR"
+    },
+    {
+      "case": "T-K4 generationsFrom йўқ root → бўш",
+      "family": "GEN1", "root": "nope", "rows": []
+    }
+  ],
+  "recipients": [
+    {
+      "case": "T-K4 «Она томон»: вафот этган/аккаунтсиз чиқади, бир аккаунт икки тугунда — такрорсиз (энг кичик даража)",
+      "family": "K1", "ego": "E", "sides": ["mother"],
+      "expect": [
+        { "uid": "uMB", "nodeId": "MB", "code": "maternal_uncle", "side": "mother", "group": "toga", "degree": 3 },
+        { "uid": "uMS", "nodeId": "MS", "code": "maternal_aunt", "side": "mother", "group": "xola", "degree": 3 },
+        { "uid": "uMBC", "nodeId": "MBC", "code": "maternal_uncle_child", "side": "mother", "group": "togavachcha", "degree": 4 }
+      ]
+    },
+    {
+      "case": "T-K4 гуруҳ филтри: «Ота томон» амаки+амма (амма вафот этган)",
+      "family": "K1", "ego": "E", "sides": ["father"], "groups": ["amaki", "amma"],
+      "expect": [
+        { "uid": "uFB", "nodeId": "FB", "code": "paternal_uncle", "side": "father", "group": "amaki", "degree": 3 }
+      ]
+    },
+    {
+      "case": "T-K4 «Яқин оила»: ўзи ва ўзининг аккаунти (эскирган дубликат тугун) чиқмайди",
+      "family": "K1", "ego": "E", "sides": ["close"],
+      "expect": [
+        { "uid": "uES", "nodeId": "ES", "code": "son", "side": "close", "group": "children", "degree": 1 },
+        { "uid": "uF", "nodeId": "F", "code": "father", "side": "close", "group": "parents", "degree": 1 },
+        { "uid": "uW", "nodeId": "W", "code": "wife", "side": "close", "group": "spouse", "degree": 1 },
+        { "uid": "uEB1", "nodeId": "EB1", "code": "elder_brother", "side": "close", "group": "brothers", "degree": 2 }
+      ]
+    },
+    {
+      "case": "T-K4 «Ота томон» ҳаммаси: placeholder (аккаунтсиз) ва вафот этган чиқади",
+      "family": "K1", "ego": "E", "sides": ["father"],
+      "expect": [
+        { "uid": "uFF", "nodeId": "FF", "code": "grandfather", "side": "father", "group": "grandparents", "degree": 2 },
+        { "uid": "uFB", "nodeId": "FB", "code": "paternal_uncle", "side": "father", "group": "amaki", "degree": 3 },
+        { "uid": "uFBS", "nodeId": "FBS", "code": "paternal_uncle_child", "side": "father", "group": "amakivachcha", "degree": 4 },
+        { "uid": "uGU", "nodeId": "GU", "code": "grandparent_sibling", "side": "father", "group": "far", "degree": 4 }
+      ]
+    },
+    {
+      "case": "T-K4 «Турмуш ўртоғи томони»",
+      "family": "K1", "ego": "E", "sides": ["spouse"],
+      "expect": [
+        { "uid": "uWB", "nodeId": "WB", "code": "spouse_elder_brother", "side": "spouse", "group": "spouse_siblings", "degree": 3 }
+      ]
+    },
+    {
+      "case": "T-K4 alsoMother қатори «Она томон»да ҳам; аккаунтли placeholder чиқмайди",
+      "family": "R1", "ego": "RA", "sides": ["mother"],
+      "expect": [
+        { "uid": "uRZ", "nodeId": "RZ", "code": "great_grandfather", "side": "father", "group": "grandparents", "degree": 4 }
+      ]
+    },
+    {
+      "case": "T-K4 «Ота томон»: placeholder бобо (аккаунт ёзилган бўлса ҳам) чиқмайди",
+      "family": "R1", "ego": "RA", "sides": ["father"],
+      "expect": [
+        { "uid": "uRZ", "nodeId": "RZ", "code": "great_grandfather", "side": "father", "group": "grandparents", "degree": 4 }
+      ]
+    }
+  ],
+  "birthdayAudience": [
+    {
+      "case": "T-K4 maxDegree 1", "family": "K1", "person": "FB", "maxDegree": 1,
+      "expect": [
+        { "uid": "uFBS", "nodeId": "FBS", "degree": 1, "code": "son" },
+        { "uid": "uFF", "nodeId": "FF", "degree": 1, "code": "father" }
+      ]
+    },
+    {
+      "case": "T-K4 maxDegree 2 (вафот этган опа-сингил ва placeholder чиқмайди)", "family": "K1", "person": "FB", "maxDegree": 2,
+      "expect": [
+        { "uid": "uFBS", "nodeId": "FBS", "degree": 1, "code": "son" },
+        { "uid": "uFF", "nodeId": "FF", "degree": 1, "code": "father" },
+        { "uid": "uF", "nodeId": "F", "degree": 2, "code": "younger_brother" }
+      ]
+    },
+    {
+      "case": "T-K4 maxDegree 3 (бир аккаунт — бир марта)", "family": "K1", "person": "FB", "maxDegree": 3,
+      "expect": [
+        { "uid": "uFBS", "nodeId": "FBS", "degree": 1, "code": "son" },
+        { "uid": "uFF", "nodeId": "FF", "degree": 1, "code": "father" },
+        { "uid": "uF", "nodeId": "F", "degree": 2, "code": "younger_brother" },
+        { "uid": "uE", "nodeId": "E", "degree": 3, "code": "nephew" },
+        { "uid": "uEB1", "nodeId": "EB1", "degree": 3, "code": "nephew" },
+        { "uid": "uGU", "nodeId": "GU", "degree": 3, "code": "paternal_uncle" }
+      ]
+    },
+    { "case": "T-K4 вафот этган одамнинг туғилган куни — ҳеч кимга", "family": "K1", "person": "MM", "maxDegree": 4, "expect": [] },
+    { "case": "T-K4 placeholder — ҳеч кимга", "family": "K1", "person": "FFM", "maxDegree": 4, "expect": [] },
+    { "case": "T-K4 йўқ одам — бўш", "family": "K1", "person": "nope", "maxDegree": 4, "expect": [] }
+  ],
+  "directRelation": [
+    { "case": "X = I.f → father", "nodes": [{ "i": "I", "f": "X" }, { "i": "X", "g": "male" }], "from": "I", "to": "X", "expect": "father" },
+    { "case": "X = I.f, жинс бўш → father (слот)", "nodes": [{ "i": "I", "f": "X" }, { "i": "X", "g": "" }], "from": "I", "to": "X", "expect": "father" },
+    { "case": "X = I.m → mother", "nodes": [{ "i": "I", "m": "X" }, { "i": "X", "g": "female" }], "from": "I", "to": "X", "expect": "mother" },
+    { "case": "I ∈ X.f → son", "nodes": [{ "i": "I", "g": "male" }, { "i": "X", "g": "male", "f": "I" }], "from": "I", "to": "X", "expect": "son" },
+    { "case": "I ∈ X.m → daughter", "nodes": [{ "i": "I", "g": "female" }, { "i": "X", "g": "female", "m": "I" }], "from": "I", "to": "X", "expect": "daughter" },
+    { "case": "фарзанд жинси номаълум → null", "nodes": [{ "i": "I" }, { "i": "X", "g": "", "f": "I" }], "from": "I", "to": "X", "expect": null },
+    { "case": "ҳозирги турмуш (икки томонлама) → spouse", "nodes": [{ "i": "I", "s": "X" }, { "i": "X", "s": "I" }], "from": "I", "to": "X", "expect": "spouse" },
+    { "case": "бир томонлама турмуш → spouse", "nodes": [{ "i": "I" }, { "i": "X", "s": "I" }], "from": "I", "to": "X", "expect": "spouse" },
+    { "case": "зид турмуш (X бошқани кўрсатади) → null", "nodes": [{ "i": "I", "s": "X" }, { "i": "X", "s": "Z" }], "from": "I", "to": "X", "expect": null },
+    { "case": "ҳозирги + тугаган бир жуфтда → spouse", "nodes": [{ "i": "I", "s": "X", "pm": [["X", "divorced", null]] }, { "i": "X", "s": "I" }], "from": "I", "to": "X", "expect": "spouse" },
+    { "case": "фақат тугаган никоҳ → null", "nodes": [{ "i": "I", "pm": [["X", "divorced", null]] }, { "i": "X", "pm": [["I", "divorced", null]] }], "from": "I", "to": "X", "expect": null },
+    { "case": "умумий ота → brother", "nodes": [{ "i": "I", "f": "P" }, { "i": "X", "g": "male", "f": "P" }], "from": "I", "to": "X", "expect": "brother" },
+    { "case": "умумий она → sister", "nodes": [{ "i": "I", "m": "Q" }, { "i": "X", "g": "female", "m": "Q" }], "from": "I", "to": "X", "expect": "sister" },
+    { "case": "ярим ака-ука (ота бир, она ҳар хил) → sister", "nodes": [{ "i": "I", "f": "P", "m": "Q1" }, { "i": "X", "g": "female", "f": "P", "m": "Q2" }], "from": "I", "to": "X", "expect": "sister" },
+    { "case": "ака-ука жинси номаълум → null", "nodes": [{ "i": "I", "f": "P" }, { "i": "X", "g": "", "f": "P" }], "from": "I", "to": "X", "expect": null },
+    { "case": "кесишган слот (I.f = X.m) — умумий эмас → null", "nodes": [{ "i": "I", "f": "P" }, { "i": "X", "g": "male", "m": "P" }], "from": "I", "to": "X", "expect": null },
+    { "case": "амаки (бонусга кирмайди) → null", "nodes": [{ "i": "I", "f": "P" }, { "i": "X", "g": "male", "f": "PP" }], "from": "I", "to": "X", "expect": null },
+    { "case": "redirect: I.f эски id → father", "nodes": [{ "i": "I", "f": "oldX" }, { "i": "X", "g": "male" }], "redirects": { "oldX": "X" }, "from": "I", "to": "X", "expect": "father" },
+    { "case": "X — I.f ва X.s = I (маълумот хатоси) → биринчи қоида father", "nodes": [{ "i": "I", "f": "X" }, { "i": "X", "g": "male", "s": "I" }], "from": "I", "to": "X", "expect": "father" },
+    { "case": "бир тугун → null", "nodes": [{ "i": "I" }], "from": "I", "to": "I", "expect": null },
+    { "case": "йўқ тугун → null", "nodes": [{ "i": "I" }], "from": "I", "to": "X", "expect": null }
+  ],
+  "compareAge": [
+    { "family": "S7A", "a": "HA", "b": "H", "expect": "older" },
+    { "family": "S7A", "a": "H", "b": "HA", "expect": "younger" },
+    { "family": "S7A", "a": "HT", "b": "H", "expect": "same" },
+    { "family": "S7A", "a": "HK", "b": "H", "expect": "older" },
+    { "family": "S7A", "a": "HZ", "b": "H", "expect": "younger" },
+    { "family": "S7B", "a": "JF", "b": "J", "expect": "older" },
+    { "family": "S7B", "a": "JF", "b": "JD", "expect": "older" },
+    { "family": "S7B", "a": "JX", "b": "J", "expect": "older" },
+    { "family": "S7B", "a": "JE", "b": "J", "expect": "younger" },
+    { "family": "S7C", "a": "KM", "b": "K", "expect": null },
+    { "family": "S7C", "a": "KG", "b": "K", "expect": null },
+    { "family": "S7C", "a": "KL", "b": "K", "expect": "older" },
+    { "family": "S7D", "a": "NN", "b": "N", "expect": null },
+    { "family": "K1", "a": "E", "b": "W", "expect": "older" },
+    { "family": "K1", "a": "EX", "b": "E", "expect": null },
+    { "family": "K1", "a": "E", "b": "nope", "expect": null }
+  ]
+}

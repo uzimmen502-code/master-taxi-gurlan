@@ -55,13 +55,19 @@ const FP_RE = /^[a-f0-9]{64}$/; // index.js isValidFingerprintHash билан б
 const DEFAULT_MAX_PARENTS = 2;
 const DEFAULT_MAX_SIBLINGS = 15;
 const DEFAULT_MAX_CHILDREN = 30; // PROPOSED: тескари (ўғил/қиз) — суиистеъмолга қарши юқори чегара
+// «AVA оилавий бонус» (эга 2026-12-24 D2, Q16 «ҳа, қолсин»): бобо-буви ≤4, набира ≤60.
+const DEFAULT_MAX_GRANDPARENTS = 4;
+const DEFAULT_MAX_GRANDCHILDREN = 60;
 /** Таклифлар/кун (PROPOSED; эга: «масалан 3/кун» турмуш ўртоғи учун). */
 const SPOUSE_INVITES_PER_DAY = 3;
 const RELATIVE_INVITES_PER_DAY = 10;
 
-const RELATIONS = Object.freeze(['spouse', 'father', 'mother', 'brother', 'sister', 'son', 'daughter', 'child', 'sibling']);
+const RELATIONS = Object.freeze(['spouse', 'father', 'mother', 'brother', 'sister', 'son', 'daughter', 'child', 'sibling',
+  'grandfather', 'grandmother', 'grandson', 'granddaughter']);
 /** Таклиф қилишда танланадиган (мижоз): турмуш ўртоғи + бир оила. */
 const INVITE_RELATIONS = Object.freeze(['spouse', 'father', 'mother', 'brother', 'sister', 'son', 'daughter']);
+/** Шажарадаги бонус муносабатлари — янги двигател («AVA оилавий бонус» ёқилган) учун: + бобо, буви, набира (D2). */
+const BONUS_RELATIONS = Object.freeze([...INVITE_RELATIONS, 'grandfather', 'grandmother', 'grandson', 'granddaughter']);
 const NAME_MAX = 60;
 
 const TEXT = Object.freeze({
@@ -109,6 +115,12 @@ const NOTICE = Object.freeze({
     uz_Latn: { title: 'Yaqinlaringizni taklif qiling — birgalikda bonus oling!', body: 'AVA’da hali yöq qarindoşingiz röyxatdan ötib tasdiqlasa — ikkingizga ham {amount} sömdan bonus. {n} kişigaça.' },
     ru: { title: 'Пригласите близких — получите бонус вместе!', body: 'Если родственник, которого ещё нет в AVA, зарегистрируется и подтвердит — обоим по {amount} сум бонуса. До {n} человек.' },
   },
+  // «AVA оилавий бонус» ёқилганда (эга 2026-12-24 D2: ким олдин рўйхатдан ўтгани аҳамиятсиз, сон чекловсиз).
+  invite_reminder_v2: {
+    uz_Cyrl: { title: 'Яқинларингизни AVA’га таклиф қилинг — биргаликда бонус олинг!', body: 'Қариндошингиз AVA’да рақамини тасдиқлаб, шажарада «Ҳа, бу менман» деса — иккингизга ҳам {amount} сўмгача бонус.' },
+    uz_Latn: { title: 'Yaqinlaringizni AVA’ga taklif qiling — birgalikda bonus oling!', body: 'Qarindoşingiz AVA’da raqamini tasdiqlab, şajarada «Ha, bu menman» desa — ikkingizga ham {amount} sömgaça bonus.' },
+    ru: { title: 'Пригласите близких в AVA — получите бонус вместе!', body: 'Если родственник подтвердит номер в AVA и нажмёт в древе «Да, это я» — обоим бонус до {amount} сум.' },
+  },
   // H: бонус хабари (сумма/кун — дастурдан).
   bonus: {
     uz_Cyrl: { title: 'Табриклаймиз!', body: 'Ҳисобингизга {amount} сўм AVA бонуси тушди — Супермаркет ва Байрам саватчасида ишлатинг, {days} кун амал қилади.' },
@@ -126,6 +138,10 @@ const RELATION_NAMES = Object.freeze({
   daughter: ['қиз', 'qiz', 'дочь'],
   child: ['фарзанд', 'farzand', 'ребёнок'],
   sibling: ['ака-ука/опа-сингил', 'aka-uka/opa-singil', 'брат/сестра'],
+  grandfather: ['бобо', 'bobo', 'дедушка'],
+  grandmother: ['буви', 'buvi', 'бабушка'],
+  grandson: ['набира (ўғил)', "nabira (öğil)", 'внук'],
+  granddaughter: ['набира (қиз)', 'nabira (qiz)', 'внучка'],
 });
 
 // ══════════════════════ ТОЗА ФУНКЦИЯЛАР ══════════════════════
@@ -210,6 +226,8 @@ function relationGroup(rel) {
   if (rel === 'father' || rel === 'mother') return 'parent';
   if (rel === 'brother' || rel === 'sister' || rel === 'sibling') return 'sibling';
   if (rel === 'son' || rel === 'daughter' || rel === 'child') return 'child';
+  if (rel === 'grandfather' || rel === 'grandmother') return 'grandparent';
+  if (rel === 'grandson' || rel === 'granddaughter') return 'grandchild';
   return null;
 }
 /**
@@ -223,12 +241,14 @@ function reverseRelation(rel, inviterGender) {
     case 'parent': return g === 'female' ? 'daughter' : g === 'male' ? 'son' : 'child';
     case 'sibling': return g === 'female' ? 'sister' : g === 'male' ? 'brother' : 'sibling';
     case 'child': return g === 'female' ? 'mother' : g === 'male' ? 'father' : null;
+    case 'grandparent': return g === 'female' ? 'granddaughter' : g === 'male' ? 'grandson' : null;
+    case 'grandchild': return g === 'female' ? 'grandmother' : g === 'male' ? 'grandfather' : null;
     default: return null;
   }
 }
 /** Ҳолат ҳисоблагичини (state) ўзгартириш: менга нисбатан у [rel] → менинг қайси ҳисоблагичим. */
 function counterOf(rel) {
-  return { parent: 'parents', sibling: 'siblings', child: 'children' }[relationGroup(rel)] || null;
+  return { parent: 'parents', sibling: 'siblings', child: 'children', grandparent: 'grandparents', grandchild: 'grandchildren' }[relationGroup(rel)] || null;
 }
 function capsOf(program) {
   const p = program || {};
@@ -236,6 +256,8 @@ function capsOf(program) {
     parents: isInt(p.maxParents, 0, 10) ? p.maxParents : DEFAULT_MAX_PARENTS,
     siblings: isInt(p.maxSiblings, 0, 50) ? p.maxSiblings : DEFAULT_MAX_SIBLINGS,
     children: DEFAULT_MAX_CHILDREN,
+    grandparents: DEFAULT_MAX_GRANDPARENTS,
+    grandchildren: DEFAULT_MAX_GRANDCHILDREN,
   };
 }
 /** state ва менга нисбатан у [rel] — чегара рухсат берадими. */
@@ -570,7 +592,10 @@ function attachFamilyLinks(exportsObj, deps) {
   async function recordTreeLink(a) {
     const fromKey = personKeyOf(a.fromKey);
     const toKey = personKeyOf(a.toKey);
-    if (!fromKey || !toKey || fromKey === toKey || !INVITE_RELATIONS.includes(a.relation) || !a.reverse || !a.treeInviteId) {
+    // «AVA оилавий бонус» ёқилган бўлса — янги двигател (бобо/буви/набира, поғона, иккала томон шарти); акс ҳолда эскидек.
+    const fbCfg = deps.familyBonus ? await deps.familyBonus.relativeConfig() : null;
+    const allowed = fbCfg ? BONUS_RELATIONS : INVITE_RELATIONS;
+    if (!fromKey || !toKey || fromKey === toKey || !allowed.includes(a.relation) || !a.reverse || !a.treeInviteId) {
       return { link: 'skip', code: 'INVALID_REQUEST', results: {} };
     }
     const kind = a.relation === 'spouse' ? 'spouse' : 'relative';
@@ -590,7 +615,15 @@ function attachFamilyLinks(exportsObj, deps) {
     });
     const out = { link: link.result, pairKey, results: {}, codes: {} };
     if (link.code) out.code = link.code;
-    if (link.result === 'accepted' || link.result === 'own') {
+    if ((link.result === 'accepted' || link.result === 'own') && fbCfg) {
+      const g = await deps.familyBonus.grantRelativePair({
+        sides: [{ key: toKey, rel: a.reverse }, { key: fromKey, rel: a.relation }], pairKey,
+      });
+      out.results = { me: g.results[toKey], other: g.results[fromKey] };
+      out.codes = { ...(g.codes[toKey] ? { me: g.codes[toKey] } : {}), ...(g.codes[fromKey] ? { other: g.codes[fromKey] } : {}) };
+      out.engine = 'family_bonus';
+      if (g.waiting) { out.waiting = true; out.waitCode = g.pairCode; }
+    } else if (link.result === 'accepted' || link.result === 'own') {
       const programId = kind === 'spouse' ? SPOUSE_PROGRAM : RELATIVE_PROGRAM;
       for (const [k, who] of [[toKey, 'me'], [fromKey, 'other']]) {
         try {
@@ -676,7 +709,17 @@ function attachFamilyLinks(exportsObj, deps) {
       } catch (e) { log({ action: 'respond', result: 'person_error', errorCode: 'PERSON_WRITE_FAILED' }); }
       const programId = x.kind === 'spouse' ? SPOUSE_PROGRAM : RELATIVE_PROGRAM;
       bonus = {};
-      for (const k of [x.fromKey, me]) {
+      const fbCfg = deps.familyBonus ? await deps.familyBonus.relativeConfig() : null;
+      if (fbCfg) {
+        // «AVA оилавий бонус» (эга 2026-12-24): иккала томонга бир қоида; кутиш (waiting) фақат шажара таклифида (SPEC §3.2).
+        try {
+          const g = await deps.familyBonus.grantRelativePair({ sides: [{ key: x.fromKey, rel: x.relation }, { key: me, rel: x.reverse }], pairKey: x.pairKey });
+          bonus.me = g.results[me] === 'waiting' ? 'skip' : g.results[me];
+          bonus.other = g.results[x.fromKey] === 'waiting' ? 'skip' : g.results[x.fromKey];
+          if (g.codes[me] === 'PHONE_NOT_VERIFIED') bonus.meCode = g.codes[me];
+        } catch (e) { bonus.me = 'error'; bonus.other = 'error'; }
+      }
+      for (const k of (fbCfg ? [] : [x.fromKey, me])) {
         // Қариндош бонуси — фақат таклиф пайтида AVA'да йўқ бўлган одам билан жуфтликда (эга 2026-11-30, «розиман»).
         try {
           const g = await grantFamilyBonus(programId, k, x.pairKey, { newUser: !x.toUid });
@@ -840,11 +883,14 @@ function attachFamilyLinks(exportsObj, deps) {
     const concurrency = Number.isInteger(opts.concurrency) && opts.concurrency > 0 ? opts.concurrency : INVITE_REMINDER_CONCURRENCY;
     const budgetMs = Number.isFinite(opts.budgetMs) ? opts.budgetMs : INVITE_REMINDER_BUDGET_MS;
     const stat = { scanned: 0, sent: 0, done: 0, skipped: 0, failed: 0, deferred: 0 };
-    const p = await program(RELATIVE_PROGRAM);
+    // «AVA оилавий бонус» ёқилган бўлса — сумма/босқич шу конфигдан (биринчи поғона), матн v2 (эга 2026-12-24).
+    const fbCfg = deps.familyBonus ? await deps.familyBonus.relativeConfig() : null;
+    const p = fbCfg || await program(RELATIVE_PROGRAM);
     if (!p || (p.stage || 'off') === 'off') return { ...stat, reason: 'PROGRAM_OFF' };
     const today = dayKeyOf(nowMs);
     const cap = Number.isInteger(p.maxBonusLinks) ? p.maxBonusLinks : DEFAULT_MAX_BONUS_LINKS;
-    const amount = Number(p.amount || 0).toLocaleString('ru-RU').replace(/\u00a0/g, ' ');
+    const rawAmount = fbCfg ? require('./family_bonus').tierAmount(1, (fbCfg.relative || {})) : p.amount;
+    const amount = Number(rawAmount || 0).toLocaleString('ru-RU').replace(/\u00a0/g, ' ');
     const snap = await db.collection(INVITE_REMINDERS).where('nextDueDay', '<=', today).orderBy('nextDueDay').limit(limit).get();
     async function one(doc) {
       const r = doc.data() || {};
@@ -869,7 +915,7 @@ function attachFamilyLinks(exportsObj, deps) {
       else if (out === 'send') {
         // FCM хатоси (NotRegistered ва ҳ.к.) `notifyUserInApp` ичида логланади; токенни тозалайдиган мавжуд
         // ёрдамчи йўқ — янги ёзиш йўли қўшилмади (эга 2026-12-14).
-        await notify(user, 'invite_reminder', { amount, n: cap },
+        await notify(user, fbCfg ? 'invite_reminder_v2' : 'invite_reminder', { amount, n: cap },
           { source: 'family_invite_reminder', dataType: 'family_link', screen: 'relatives' });
         stat.sent++;
       } else stat.skipped++;
@@ -900,7 +946,8 @@ module.exports = {
   attachFamilyLinks,
   personKeyOf, pairKeyOf, birthKeyOk, userBirthKey, birthMsOf, dayKeyOf, relationGroup, reverseRelation, counterOf,
   capsOf, capAllows, rateCheck, validateFamilyProgram, stageAllows, grantIdFor, messagesOf,
-  SPOUSE_PROGRAM, RELATIVE_PROGRAM, PROGRAMS, INVITES, LINKS, STATE, NOTICE, RELATIONS, INVITE_RELATIONS,
+  SPOUSE_PROGRAM, RELATIVE_PROGRAM, PROGRAMS, INVITES, LINKS, STATE, NOTICE, RELATIONS, INVITE_RELATIONS, BONUS_RELATIONS,
+  DEFAULT_MAX_GRANDPARENTS, DEFAULT_MAX_GRANDCHILDREN,
   INVITE_REMINDERS, INVITE_REMINDER_OFFSETS, REMINDER_DONE_DAY, addDaysKey, reminderNextDue, familyLinkedState,
   INVITE_REMINDER_CONCURRENCY, INVITE_REMINDER_TIMEOUT_SEC, INVITE_REMINDER_BUDGET_MS,
   DEFAULT_MAX_PARENTS, DEFAULT_MAX_SIBLINGS, DEFAULT_MAX_BONUS_LINKS, DEVICE_CLAIMS, SPOUSE_INVITES_PER_DAY, RELATIVE_INVITES_PER_DAY,

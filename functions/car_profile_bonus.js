@@ -9,6 +9,8 @@
 'use strict';
 
 const CAR_PROFILE_BONUS_DEFAULT = 5000;
+/** Эга 2026-12-24 (D4 «ҳа»): «AVA оилавий бонус» машина бонуси билан алмаштирилди — callable доимий ёпиқ. */
+const CAR_PROFILE_BONUS_RETIRED = true;
 
 function carProfileBonusSettings(raw) {
   const d = raw && typeof raw === 'object' ? raw : {};
@@ -17,4 +19,4 @@ function carProfileBonusSettings(raw) {
   return { enabled: d.carProfileBonusEnabled === true, amount };
 }
 
-module.exports = { carProfileBonusSettings, CAR_PROFILE_BONUS_DEFAULT };
+module.exports = { carProfileBonusSettings, CAR_PROFILE_BONUS_DEFAULT, CAR_PROFILE_BONUS_RETIRED };

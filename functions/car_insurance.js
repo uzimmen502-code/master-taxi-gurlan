@@ -1365,7 +1365,19 @@ function attachCarInsurance(exportsObj, deps) {
         t.create(creditRef, { plateKey, date, centerId, reportId: reportRef.id, enrollmentId: target ? target.id : null, result, submittedBy: actor, at: ts() });
         return { result, n, goal, pct, uid: target ? target.x.uid : null, userDocId: target ? target.x.userDocId : null };
       });
-      results.push({ plate: raw, plateKey, result: r.result });
+      // «AVA оилавий бонус» машина бонуси (эга 2026-12-24 D4, Q9/Q10): ҳисоботдаги рақам — тасдиқланган машина ва «AVA орқали
+      // биринчи хизмат». Идемпотент (грант id ava_car_<plateKey>); хато ҳисоботни бузмайди.
+      let carBonus;
+      if (typeof deps.onCarServiced === 'function') {
+        try {
+          const cb = await deps.onCarServiced({ plateKey, date, centerId, reportId: reportRef.id });
+          carBonus = cb && cb.result;
+        } catch (e) {
+          carBonus = 'error';
+          log({ action: 'insuranceSubmitServiceReport', result: 'error', errorCode: 'CAR_BONUS_FAILED', msg: String((e && e.message) || e).slice(0, 160) });
+        }
+      }
+      results.push({ plate: raw, plateKey, result: r.result, ...(carBonus ? { carBonus } : {}) });
       if (r.result === 'credited') notices.push(r);
     }
     const counts = results.reduce((m, x) => ({ ...m, [x.result]: (m[x.result] || 0) + 1 }), {});
@@ -1376,7 +1388,7 @@ function attachCarInsurance(exportsObj, deps) {
       await notify(user ? user.id : r.uid, user && user.data.appLang, 'oil', { n: r.n, goal: r.goal, pct: r.pct });
     }
     log({ action: 'insuranceSubmitServiceReport', actor: tail(actor), centerId, date, counts, durationMs: now() - started });
-    return { ok: true, reportId: reportRef.id, results: results.map((x) => ({ plate: x.plate, result: x.result })), counts };
+    return { ok: true, reportId: reportRef.id, results: results.map((x) => ({ plate: x.plate, result: x.result, ...(x.carBonus ? { carBonus: x.carBonus } : {}) })), counts };
   });
 
   /** Ҳисоботлар тарихи: { limit } → { reports }. */

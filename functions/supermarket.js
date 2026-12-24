@@ -2029,7 +2029,10 @@ function attachSupermarket(exportsObj, deps) {
         if (useIncentive) {
           const gSnap = await t.get(db.collection('incentive_grants').where('uid', '==', userRef.id).where('status', '==', 'active'));
           incentiveGrants = hol().supermarketGrants(gSnap.docs, priced.goods);
-          plan = incentivesLib.computeIncentivePlan(incentiveGrants, [{ category: hol().BONUS_BUCKET, total: priced.goods }], now());
+          // «AVA оилавий бонус» (эга 2026-12-24 D5): буюртма товарларининг ≤50% — БАРЧА грантлар бирга; энг кам буюртма — конфигдан.
+          const fb = require('./family_bonus');
+          const fbRules = await fb.readSpendRules((ref) => t.get(ref), db, userRef.id, userSnap.data());
+          plan = fb.planWithRules(incentiveGrants, [{ category: hol().BONUS_BUCKET, total: priced.goods }], now(), fbRules, priced.goods);
         }
         const incentiveApplied = plan.total;
         // «Олиб келганда тўлаш» (эга 2026-12-08): ечим ва ушлаб туриш ЙЎҚ — курьерга тўланадиган сумма = маҳсулот + етказиш

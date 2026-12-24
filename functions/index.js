@@ -290,11 +290,18 @@ const { attachHoliday } = require('./holiday');
 attachHoliday(exports, { functions, db, admin, callerPhone, canonicalUid, requireCallerRoles, notifyUserInApp, actorAlias });
 // Оила боғланиши ўзаро тасдиқ + бонус (эга 2026-11-28): inviteSpouse/respondSpouseInvite/unlinkSpouse, inviteRelative/
 // respondRelativeInvite/unlinkRelative, getMyFamilyLinks, adminUpsertFamilyBonusProgram, adminGetFamilyBonusPrograms.
+// «AVA оилавий бонус» (эга 2026-12-24 D1–D7, SPEC §14а): ягона версияли конфиг (incentive_programs/ava_family_bonus),
+// рўйхат/қариндош/машина грантлари, буюртма сарф қоидаси, admin callable'лар (таҳрир — фақат superadmin).
+const familyBonusModule = require('./family_bonus');
+const familyBonusApi = familyBonusModule.attachFamilyBonus(exports, {
+  functions, db, admin, requireCallerRole, notifyUserInApp, isPhoneVerified: phoneVerification.isPhoneVerified,
+});
 const familyLinksModule = require('./family_links');
 const { attachFamilyLinks } = familyLinksModule;
 // Қайтган API сақланади (S1 §10.4, B16): шажара claim'и бонуси ва Undo'си шу функциялар орқали (ҲОЗИРГИ шартлар).
 const familyLinksApi = attachFamilyLinks(exports, {
   functions, db, admin, callerPhone, canonicalUid, requireCallerRoles, notifyUserInApp, phoneGate,
+  familyBonus: familyBonusApi,
   // S1 §10.5: тасдиқланган FamilyLinks боғланиши шажарага жойлаштирилади (катта компонент — `queued`, миграция воситаси).
   onFamilyLinkAccepted: (a) => treeCore.placeFamilyLinkInTree(a.pairKey,
     { maxAbsorb: require('./tree_fl_place').TREE_FL_HOOK_MAX_ABSORB, runId: 'hook' }),
@@ -310,7 +317,10 @@ require('./daily_digest').attachDailyDigest(exports, { functions, db, admin, cal
 // «Автомобил суғуртаси» (эга 2026-11-28): ариза → админ нарх жадвали (версия) → ҳамён/бонус/мой чегирмаси → агент полис
 // юклайди → муддат профилга; 4/3 кун эслатма; машина рағбати (бонус ёки мой дастури, сервис маркази ҳисоботи). Фақат ЯНГИ функциялар.
 const { attachCarInsurance } = require('./car_insurance');
-attachCarInsurance(exports, { functions, db, admin, callerPhone, canonicalUid, requireCallerRoles, notifyUserInApp });
+attachCarInsurance(exports, { functions, db, admin, callerPhone, canonicalUid, requireCallerRoles, notifyUserInApp,
+  // «AVA оилавий бонус» машина бонуси фаоллашуви (Q9/Q10): сервис маркази ҳисоботидаги рақам. `familyBonusApi` — пастда
+  // `const` (TDZ): чақирув пайтида олинади.
+  onCarServiced: (a) => familyBonusApi.activateCarBonus(a) });
 // «Splash реклама» (эга 2026-11-28): adminUpsertSplashAd/adminDeleteSplashAd (admin_audit), recordSplashImpressions (кунлик йиғма);
 // пуллик: splashAdGetPurchaseInfo/Quote/Purchase/ListMyOrders, adminModerateSplashAdOrder, adminSplashAd{GetSettings,SaveConfig,PublishTariff}, splashAdsExpireDaily.
 const { attachSplashAds } = require('./splash_ads');
@@ -4111,10 +4121,13 @@ exports.placeOrderPostPaid = functions.https.onCall(async (data, context) => {
     let incentivePlan = { total: 0, perGrant: [] };
     if (orderType === 'platform' && orderBase.useIncentive === true) {
       incentiveGrants = await incentivesCore.readActiveGrantsInTx(t, db, incentiveUid);
-      incentivePlan = incentivesCore.computeIncentivePlan(
+      // «AVA оилавий бонус» (эга 2026-12-24 D5): ≤50% — буюртма бўйича, энг кам буюртма — конфигдан (машина бонуси шу ерда).
+      const fbRules = await familyBonusModule.readSpendRules((ref) => t.get(ref), db, incentiveUid,
+          (await t.get(db.collection('users').doc(incentiveUid))).data());
+      incentivePlan = familyBonusModule.planWithRules(
           incentiveGrants,
           pricedItems.map((it) => ({ category: it.incentiveCategory, total: it.total })),
-          Date.now());
+          Date.now(), fbRules, platformItemsTotal || 0);
       if (incentivePlan.total > (platformItemsTotal || 0)) {
         throw new functions.https.HttpsError('internal', 'INCENTIVE_PLAN_INVALID');
       }
@@ -6906,7 +6919,13 @@ exports.claimCarProfileBonus = functions.https.onCall(async (data, context) => {
     throw new functions.https.HttpsError('permission-denied', 'Phone required');
   }
 
-  // Эга 2026-12-06: бонус вақтинча тўхтатилган (car_profile_bonus.js). Созлама ўқилмаса ҳам — ўчиқ.
+  // Эга 2026-12-24 (D4 «ҳа»): эски профил машинаси бонуси «AVA оилавий бонус» машина бонуси билан АЛМАШТИРИЛДИ — доимий ёпиқ.
+  // `settings/oil_change.carProfileBonusEnabled` (админ клиенти аудитсиз ёза олади, SPEC §13-8) энди қайта ёқа олмайди.
+  // Код эски илова танийдиган CAR_BONUS_PAUSED (§26), асл сабаб — `reason`.
+  if (carProfileBonus.CAR_PROFILE_BONUS_RETIRED) {
+    console.log(JSON.stringify({ action: 'claimCarProfileBonus', result: 'rejected', errorCode: 'CAR_BONUS_RETIRED' }));
+    throw new functions.https.HttpsError('failed-precondition', 'car_bonus_paused', { code: 'CAR_BONUS_PAUSED', reason: 'CAR_BONUS_RETIRED' });
+  }
   let bonusCfg = carProfileBonus.carProfileBonusSettings(null);
   try {
     const settingsSnap = await db.collection('settings').doc('oil_change').get();
@@ -19747,8 +19766,67 @@ exports.onUserProfileReady = functions.runWith(fnCaps.trigger()).firestore
       }
       if (selfId) await syncSelfRelativePerson(uid, selfId, after);
     }
+    await familyBonusOnProfileWrite(uid, before, after);
     return null;
   });
+
+/**
+ * «AVA оилавий бонус» (SPEC §3): фақат ЎТИШларда — (а) профил тайёр бўлди, (б) рақам Telegram орқали тасдиқланди,
+ * (в) туғилган сана пайдо бўлди; машина рақами ўзгарди/пайдо бўлди. Грант users'га `incentiveBalance` ёзади — бу ўтиш
+ * ЭМАС, такрор чақирув/цикл йўқ (trigger loop 11-16…12-05 сабоғи). Хато профил триггерини бузмайди (фақат лог).
+ */
+async function familyBonusOnProfileWrite(uid, before, after) {
+  try {
+    const verified = (d) => phoneVerification.isPhoneVerified(d, uid);
+    const birthOk = (d) => !!incentivesCore.parseBirthDate((d || {}).birthDate);
+    const plateOf = (d) => require('./car_insurance').normalizePlate((d || {}).carPlate);
+    const becameReady = !isUserProfileReady(before);
+    const becameVerified = !verified(before) && verified(after);
+    const birthAppeared = !birthOk(before) && birthOk(after);
+    if (becameReady || becameVerified || birthAppeared) await familyBonusApi.grantRegistration(uid);
+    if (becameVerified || birthAppeared) await retryWaitingTreeBonuses(uid);
+    const plate = plateOf(after);
+    if (plate && (plate !== plateOf(before) || becameReady || becameVerified)) await familyBonusApi.claimCarPlate(uid, after);
+  } catch (e) {
+    console.error(JSON.stringify({ module: 'family_bonus', action: 'onProfileWrite', result: 'error', errorCode: 'FAMILY_BONUS_TRIGGER_FAILED',
+      userId: `***${String(uid).slice(-4)}`, msg: String((e && e.message) || e).slice(0, 200) }));
+  }
+}
+
+/**
+ * Кутаётган шажара бонуслари (SPEC §3.2, Q17): шу одам таклиф қилувчи ёки claim қилган, `bonus.state == 'waiting'`
+ * (≤50 тадан) — муддати ўтмаган бўлса `pending` → treeBonusStep; ўтган бўлса `skipped WAIT_EXPIRED`.
+ */
+async function retryWaitingTreeBonuses(uid) {
+  const key = canonicalUid(uid);
+  const col = db.collection('tree_link_invites');
+  const [a, b] = await Promise.all([
+    col.where('fromUid', '==', key).where('bonus.state', '==', 'waiting').limit(50).get(),
+    col.where('claim.uid', '==', key).where('bonus.state', '==', 'waiting').limit(50).get(),
+  ]);
+  const seen = new Set();
+  let retried = 0;
+  for (const d of [...a.docs, ...b.docs]) {
+    if (seen.has(d.id)) continue;
+    seen.add(d.id);
+    const next = await db.runTransaction(async (t) => {
+      const s = await t.get(d.ref);
+      const bonus = (s.data() || {}).bonus || {};
+      if (bonus.state !== 'waiting') return null;
+      const untilMs = bonus.until && typeof bonus.until.toMillis === 'function' ? bonus.until.toMillis() : 0;
+      const state = untilMs > Date.now() ? 'pending' : 'skipped';
+      t.set(d.ref, { bonus: { ...bonus, state, ...(state === 'skipped' ? { code: 'WAIT_EXPIRED' } : {}) } }, { merge: true });
+      return state;
+    });
+    if (next === 'pending') {
+      await treeBonusStep(d.id).catch((e) => console.error(JSON.stringify({ module: 'family_bonus', action: 'retryWaiting', result: 'error',
+        errorCode: 'TREE_BONUS_FAILED', inviteId: d.id, msg: String((e && e.message) || e).slice(0, 200) })));
+      retried += 1;
+    }
+  }
+  if (seen.size) console.log(JSON.stringify({ module: 'family_bonus', action: 'retryWaiting', result: 'ok', found: seen.size, retried }));
+  return retried;
+}
 
 /// Shaxsiy qarindosh qo'shish — bitta id (relatives → mirror tree_persons).
 exports.addRelativePerson = functions.https.onCall(async (data, context) => {
@@ -20007,6 +20085,8 @@ async function treeBonusStep(inviteId) {
   const iId = String(fu.treePersonId || '');
   const xId = String(inv.mergedInto || '');
   if (!iId || !xId || !claimer) return done({ state: 'skipped', code: 'RELATION_NOT_ELIGIBLE' });
+  // «AVA оилавий бонус» ёқилган бўлса (эга 2026-12-24 D2): бобо/буви/набира ҳам — I ва X ота-оналари ўқилади (≤4).
+  const fbCfg = await familyBonusApi.relativeConfig();
   const [iS, xS] = await db.getAll(db.collection('tree_persons').doc(iId), db.collection('tree_persons').doc(xId));
   // Аудит F4 (fixer 2026-12-24): муносабат X'нинг claim'дан ОЛДИНГИ боғланишларидан (`claim.xLinksBefore`, T2 ёзади) —
   // claimer ўз «Мен»ига олдиндан ёзган ҳаволалар (масалан, spouseId = таклиф қилувчи) бонус муносабатини ўзгартирмасин.
@@ -20017,8 +20097,20 @@ async function treeBonusStep(inviteId) {
   const red = refIds.length ? await db.getAll(...refIds.map((id) => db.collection('tree_redirects').doc(id))) : [];
   const redirectMap = {};
   for (const r of red) if (r.exists && (r.data() || {}).to) redirectMap[r.id] = r.data().to;
-  const relation = treeKinship.directRelation(nodes, iId, xId, redirectMap);
-  if (!relation || !familyLinksModule.INVITE_RELATIONS.includes(relation)) {
+  if (fbCfg) {
+    const fin = (id) => redirectMap[id] || id;
+    const pIds = [...new Set(nodes.flatMap((n) => [n.fatherId, n.motherId]).filter(Boolean).map(fin))]
+      .filter((id) => id !== iId && id !== xId).slice(0, 4);
+    const pS = pIds.length ? await db.getAll(...pIds.map((id) => db.collection('tree_persons').doc(id))) : [];
+    const parents = pS.filter((s) => s.exists).map((s) => ({ id: s.id, ...(s.data() || {}) }));
+    nodes.push(...parents);
+    const gIds = [...new Set(parents.flatMap((n) => [n.fatherId, n.motherId]).filter(Boolean))].filter((id) => !(id in redirectMap));
+    const gRed = gIds.length ? await db.getAll(...gIds.map((id) => db.collection('tree_redirects').doc(id))) : [];
+    for (const r of gRed) if (r.exists && (r.data() || {}).to) redirectMap[r.id] = r.data().to;
+  }
+  const relation = fbCfg ? treeKinship.bonusRelation(nodes, iId, xId, redirectMap) : treeKinship.directRelation(nodes, iId, xId, redirectMap);
+  const allowedRelations = fbCfg ? familyLinksModule.BONUS_RELATIONS : familyLinksModule.INVITE_RELATIONS;
+  if (!relation || !allowedRelations.includes(relation)) {
     return done({ state: 'skipped', code: 'RELATION_NOT_ELIGIBLE', relation: relation || '' });
   }
   const iNode = nodes.find((n) => n.id === iId) || {};
@@ -20040,11 +20132,20 @@ async function treeBonusStep(inviteId) {
   const toKey = familyLinksModule.personKeyOf(claimer);
   const names = fromKey && toKey ? { [fromKey]: firstNameOf(fu.name || iNode.fullName), [toKey]: firstNameOf(xNode.fullName) } : null;
   // Аудит 2 (A2-4): link транзакцияси таклиф ҳали `accepted`лигини қайта текширади (Undo пойгаси — фаол link қолмасин).
-  const r = await familyLinksApi.recordTreeLink({ fromKey, toKey, relation, reverse, treeInviteId: inviteId, newUser, names,
+  const r = await familyLinksApi.recordTreeLink({ fromKey, toKey, relation, reverse, treeInviteId: inviteId, newUser, names, fbConfig: fbCfg,
     treeInviteRef: invRef });
+  if (r.waiting) {
+    // Бир томон рақамини тасдиқламаган / туғилган санаси йўқ — retryDays (сукут 30, Q17) кутилади (onUserProfileReady).
+    const retryDays = familyBonusModule.editableOf(fbCfg, 0).relative.retryDays;
+    return done({
+      state: 'waiting', relation, link: r.link, code: r.waitCode, results: r.results || {}, engine: 'family_bonus',
+      until: admin.firestore.Timestamp.fromMillis(Date.now() + retryDays * 86400000), ...(r.pairKey ? { pairKey: r.pairKey } : {}),
+    });
+  }
   return done({
     state: r.link === 'accepted' || r.link === 'own' ? 'done' : 'skipped', relation, newUser, link: r.link,
     results: r.results || {}, ...(r.code ? { code: r.code } : {}), ...(r.pairKey ? { pairKey: r.pairKey } : {}),
+    ...(r.engine ? { engine: r.engine } : {}),
   });
 }
 

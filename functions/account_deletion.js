@@ -315,6 +315,16 @@ function createAccountDeletion(deps) {
       },
     },
     {
+      name: 'forfeit_incentives',
+      /**
+       * Рағбат грантлари (AVA бонус, оилавий бонус ва ҳ.к.) ҳам куяди (эга 2026-12-24 D5: «Ҳисоб ўчирилса ҳам куяди»).
+       * Идемпотент: ҳар грантга ledger `forfeit_acct_<grantId>` (t.create).
+       */
+      async run({ identity, uid }) {
+        return require('./family_bonus').forfeitActiveIncentiveGrants(db, admin, identity.userDocIds, uid);
+      },
+    },
+    {
       name: 'delete_device_and_links',
       async run({ identity }) {
         let devices = 0;

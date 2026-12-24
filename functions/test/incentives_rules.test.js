@@ -49,6 +49,10 @@ async function main() {
     await db.doc(`incentive_grants/women_${OTHER}`).set({ uid: OTHER, programId: 'women', amount: 100000, remaining: 100000, status: 'active' });
     await db.doc(`incentive_ledger/grant_women_${WOMAN}`).set({ type: 'grant', uid: WOMAN, amount: 100000 });
     await db.doc('incentive_budget_days/women_20261102').set({ grantedAmount: 100000 });
+    // «AVA оилавий бонус» (эга 2026-12-24): конфиг, ўзгармас нусхалар, машина рақами даъвоси — қоида ўзгармайди.
+    await db.doc('incentive_programs/ava_family_bonus').set({ kind: 'ava_family_bonus', stage: 'public', version: 1 });
+    await db.doc('incentive_program_versions/ava_family_bonus_v1').set({ version: 1, kind: 'config' });
+    await db.doc('car_bonus_plates/90A123BC').set({ personKey: WOMAN, uid: WOMAN, status: 'claimed' });
   });
 
   await check('G1 egasi o\'z grantini get va list (where uid == o\'zi) qiladi; jurnal ham', async () => {
@@ -86,6 +90,21 @@ async function main() {
       await assertFails(as(who).doc(`incentive_ledger/x_${WOMAN}`).set({ uid: WOMAN, amount: 1 }));
       await assertFails(as(who).doc(`incentive_grants/women_${WOMAN}`).delete());
     }
+  });
+
+  await check('F1 оилавий бонус: конфиг — фақат админ ўқийди; версиялар ва машина рақами даъвоси — ҳаммага ёпиқ (ёзув ҳам)', async () => {
+    await assertSucceeds(as(ADMIN).doc('incentive_programs/ava_family_bonus').get());
+    await assertFails(as(WOMAN).doc('incentive_programs/ava_family_bonus').get());
+    for (const who of [WOMAN, ADMIN]) {
+      await assertFails(as(who).doc('incentive_program_versions/ava_family_bonus_v1').get());
+      await assertFails(as(who).collection('incentive_program_versions').get());
+      await assertFails(as(who).doc('incentive_program_versions/ava_family_bonus_v2').set({ version: 2 }));
+      await assertFails(as(who).doc('car_bonus_plates/90A123BC').get());
+      await assertFails(as(who).collection('car_bonus_plates').where('uid', '==', WOMAN).get());
+      await assertFails(as(who).doc('car_bonus_plates/01B777CC').set({ personKey: who, uid: who }));
+      await assertFails(as(who).doc('incentive_programs/ava_family_bonus').update({ grantsPaused: true }));
+    }
+    await assertFails(noAuth().doc('incentive_programs/ava_family_bonus').get());
   });
 
   await check('U1 users: incentiveBalance/incentiveUpdatedAt ni egasi o\'zgartira olmaydi; boshqa maydon — mumkin', async () => {

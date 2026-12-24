@@ -341,9 +341,11 @@ async function main() {
   // CAR_BONUS_PAUSED). Bu yerda telefon darvozasi sinaladi — bonus ataylab yoqiladi (rel/1207-srv birlashtirish).
   await db.doc('settings/oil_change').set({ carProfileBonusEnabled: true }, { merge: true });
 
-  await check('C16 darvoza OFF (hujjat yo\'q): tasdiqlanmagan foydalanuvchi — avvalgidek (car bonus beriladi, yechish arizasi)', async () => {
-    const r = await fns.claimCarProfileBonus.run({}, ctxOf(NV));
-    assert.strictEqual(r.ok, true);
+  // «AVA оилавий бонус» (эга 2026-12-24 D4): эски машина-профил бонуси ДОИМИЙ ёпиқ (CAR_PROFILE_BONUS_RETIRED) — созлама ёқса ҳам,
+  // телефон дарвозасидан ОЛДИН. Дарвоза бу ерда пул ечиш орқали синалади.
+  const retired = (e) => { expectCode('failed-precondition', 'CAR_BONUS_PAUSED')(e); assert.strictEqual(e.details.reason, 'CAR_BONUS_RETIRED'); return true; };
+  await check('C16 darvoza OFF (hujjat yo\'q): tasdiqlanmagan foydalanuvchi — yechish arizasi avvalgidek; car bonus — RETIRED', async () => {
+    await assert.rejects(fns.claimCarProfileBonus.run({}, ctxOf(NV)), retired);
     const w = await withdraw(NV);
     assert.strictEqual(w.ok, true);
     await db.collection('wallet_withdraw_requests').doc(w.requestId).delete();
@@ -351,16 +353,11 @@ async function main() {
 
   await db.doc('settings/phone_verification').set({ gateStage: 'public' });
   await check('C17 darvoza PUBLIC: tasdiqlanmagan — PHONE_NOT_VERIFIED (3 til, action), pul yechish matni «Pul…»', async () => {
-    await db.doc(`users/${NV}/car_profile_bonus_claims/v1`).delete();
-    await db.doc(`wallet_idempotency/car_profile_bonus_${NV}_v1`).delete();
-    await assert.rejects(fns.claimCarProfileBonus.run({}, ctxOf(NV)), (e) => {
+    await assert.rejects(fns.claimCarProfileBonus.run({}, ctxOf(NV)), retired);
+    await assert.rejects(withdraw(NV), (e) => {
       expectCode('failed-precondition', 'PHONE_NOT_VERIFIED')(e);
       assert.ok(e.details.messages.uz_Cyrl && e.details.messages.uz_Latn && e.details.messages.ru);
       assert.strictEqual(e.details.action, 'telegram_phone_verify');
-      return true;
-    });
-    await assert.rejects(withdraw(NV), (e) => {
-      expectCode('failed-precondition', 'PHONE_NOT_VERIFIED')(e);
       assert.ok(e.message.startsWith('Pul'), e.message);
       return true;
     });
@@ -368,9 +365,8 @@ async function main() {
     assert.deepStrictEqual([st.verified, st.gateActive], [false, true]);
   });
 
-  await check('C18 darvoza PUBLIC: tasdiqlangan — o\'tadi (car bonus, yechish)', async () => {
-    const r = await fns.claimCarProfileBonus.run({}, ctxOf(U));
-    assert.strictEqual(r.ok, true);
+  await check('C18 darvoza PUBLIC: tasdiqlangan — yechish o\'tadi; car bonus — RETIRED', async () => {
+    await assert.rejects(fns.claimCarProfileBonus.run({}, ctxOf(U)), retired);
     const w = await withdraw(U);
     assert.strictEqual(w.ok, true);
   });
@@ -387,10 +383,9 @@ async function main() {
 
   await check('C20 darvoza INTERNAL: faqat testerIds\'ga qo\'llanadi', async () => {
     await db.doc('settings/phone_verification').set({ gateStage: 'internal', testerIds: ['998939999999'] });
-    await db.doc(`users/${NV}/car_profile_bonus_claims/v1`).delete();
-    await db.doc(`wallet_idempotency/car_profile_bonus_${NV}_v1`).delete();
-    const r = await fns.claimCarProfileBonus.run({}, ctxOf(NV));
-    assert.strictEqual(r.ok, true, 'tester emas — darvoza qo\'llanmaydi');
+    const w = await withdraw(NV);
+    assert.strictEqual(w.ok, true, 'tester emas — darvoza qo\'llanmaydi');
+    await db.collection('wallet_withdraw_requests').doc(w.requestId).delete();
   });
   await db.doc('settings/phone_verification').delete();
   await db.doc('settings/oil_change').delete();

@@ -1038,6 +1038,12 @@ function exSpouseSideIds(G, egoId) {
 }
 
 function directRelation(small, fromId, toId, redirectMap) {
+  const r = resolvePair(small, fromId, toId, redirectMap);
+  return r ? directOf(r) : null;
+}
+
+/** directRelation/bonusRelation учун умумий ечим: { nodes, I, X, isPair } ёки null. */
+function resolvePair(small, fromId, toId, redirectMap) {
   let nodes;
   let isPair;
   let I;
@@ -1068,14 +1074,37 @@ function directRelation(small, fromId, toId, redirectMap) {
     isPair = (a, b) => (a.s === b.id && (!b.s || b.s === a.id)) || (b.s === a.id && (!a.s || a.s === b.id));
   }
   if (!I || !X || I === X) return null;
+  if (!nodes.get(I) || !nodes.get(X)) return null;
+  return { nodes, I, X, isPair };
+}
+
+function directOf({ nodes, I, X, isPair }) {
   const i = nodes.get(I);
   const x = nodes.get(X);
-  if (!i || !x) return null;
   if (i.f === X) return 'father';
   if (i.m === X) return 'mother';
   if (x.f === I || x.m === I) return gcode(x.gender, 'son', 'daughter', null);
   if (isPair(i, x)) return 'spouse';
   if ((i.f && i.f === x.f) || (i.m && i.m === x.m)) return gcode(x.gender, 'brother', 'sister', null);
+  return null;
+}
+
+/**
+ * «AVA оилавий бонус» муносабати (эга 2026-12-24 D2: бобо, буви, набира қўшилади): аввал [directRelation]; бўлмаса —
+ * X = I ота-онасининг отаси/онаси → grandfather/grandmother; I = X ота-онасининг отаси/онаси → grandson/granddaughter
+ * (X жинси бўйича; номаълум — null, пулга оид — тахмин йўқ). [small]да I.f, I.m, X.f, X.m тугунлари бўлиши керак.
+ */
+function bonusRelation(small, fromId, toId, redirectMap) {
+  const r = resolvePair(small, fromId, toId, redirectMap);
+  if (!r) return null;
+  const d = directOf(r);
+  if (d) return d;
+  const { nodes, I, X } = r;
+  const i = nodes.get(I);
+  const x = nodes.get(X);
+  const grandOf = (n) => [n.f, n.m].filter(Boolean).map((id) => nodes.get(id)).filter(Boolean).flatMap((p) => [p.f, p.m]).filter(Boolean);
+  if (grandOf(i).includes(X)) return gcode(x.gender, 'grandfather', 'grandmother', null);
+  if (grandOf(x).includes(I)) return gcode(x.gender, 'grandson', 'granddaughter', null);
   return null;
 }
 
@@ -1095,5 +1124,6 @@ module.exports = {
   birthdayAudience,
   exSpouseSideIds,
   directRelation,
+  bonusRelation,
   compareAge,
 };

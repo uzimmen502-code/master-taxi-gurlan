@@ -54,7 +54,9 @@ const TASHKENT_OFFSET_MS = 5 * 3600 * 1000;
  * Умумий adminUpsertIncentiveProgram / adminSetIncentiveStage уларга ТЕГМАЙДИ: ҳужжатда `kind` бўлса ёки
  * ID шу рўйхатда бўлса — PROGRAM_SPECIAL.
  */
-const SPECIAL_PROGRAM_IDS = Object.freeze(['relatives_birthdays', 'spouse_link', 'relative_link', 'car_insurance_bonus']);
+const SPECIAL_PROGRAM_IDS = Object.freeze(['relatives_birthdays', 'spouse_link', 'relative_link', 'car_insurance_bonus', 'ava_family_bonus']);
+/** «AVA оилавий бонус» конфиги (family_bonus.js) — таклиф/claim қилинмайди (сервер ўзи беради). */
+const FAMILY_BONUS_ID = 'ava_family_bonus';
 
 // ── «AVA бонус» — вилоят бюджети (эга 2026-11-30: аёллар, машина эгалари, қариндош ва турмуш ўртоғи бонуслари битта
 // «AVA бонус» дастурида; «битта вилоят учун 200 млрд сўм» — шу бонусларнинг ҲАММАСИ учун битта умумий бюджет).
@@ -323,8 +325,11 @@ function normCategory(c) {
 /**
  * Соф функция. grants: [{id, programId, remaining, buckets:{k:int}, maxOrderSharePct, expiresAtMs}],
  * lines: [{category, total}] → { total, perGrant:[{grantId, programId, amount, byBucket}], itemsTotal }.
+ * opts.orderCapAmount (бутун ≥ 0) — БУЮРТМА бўйича барча грантлар жами чегараси («AVA оилавий бонус», эга 2026-12-24 D5:
+ * «битта буюртма товарларининг кўпи билан 50%»; аввал ҳар грант алоҳида — 2 грант 100% гача қоплар эди). Берилмаса — эскидек.
  */
-function computeIncentivePlan(grants, lines, nowMs) {
+function computeIncentivePlan(grants, lines, nowMs, opts = {}) {
+  const cap = opts && Number.isSafeInteger(opts.orderCapAmount) ? Math.max(0, opts.orderCapAmount) : null;
   const lineAvail = {};
   const lineBase = {};
   let itemsTotal = 0;
@@ -353,6 +358,7 @@ function computeIncentivePlan(grants, lines, nowMs) {
       : [...new Set(keys.flatMap(targetsOf))].filter((c) => lineBase[c] > 0);
     const base = cats.reduce((s, c) => s + (lineBase[c] || 0), 0);
     let capLeft = Math.min(Math.floor(base * pct / 100), g.remaining);
+    if (cap != null) capLeft = Math.min(capLeft, cap - total);
     if (capLeft <= 0) continue;
     const byBucket = {};
     let used = 0;
@@ -549,6 +555,7 @@ function attachIncentives(exportsObj, deps) {
     const offers = [];
     for (const [i, d] of progSnap.docs.entries()) {
       const p = d.data();
+      if (d.id === FAMILY_BONUS_ID) continue;
       const grantSnap = grantSnaps[i];
       if (grantSnap.exists) {
         const g = grantSnap.data();
@@ -568,6 +575,7 @@ function attachIncentives(exportsObj, deps) {
     const uid = requireUser(context);
     const programId = String((data && data.programId) || '').trim();
     if (!ID_RE.test(programId)) throw fail('invalid-argument', 'PROGRAM_INVALID');
+    if (programId === FAMILY_BONUS_ID) throw fail('failed-precondition', 'PROGRAM_SPECIAL');
     const registeredMs = await registeredMsOf(context);
     const grantId = grantIdOf(programId, uid);
     const progRef = db.collection(PROGRAMS).doc(programId);
@@ -783,7 +791,8 @@ function attachIncentives(exportsObj, deps) {
     const actor = await requireAdmin(context);
     const grantId = String((data && data.grantId) || '').trim();
     const reason = String((data && data.reason) || '').trim().slice(0, 300);
-    if (!/^[A-Za-z0-9_-]{2,60}_\d{9,15}$/.test(grantId)) throw fail('invalid-argument', 'GRANT_NOT_FOUND');
+    // + «AVA оилавий бонус» машина гранти: ava_car_<давлат рақами> (рақам — A-Z0-9, 5–12).
+    if (!/^[A-Za-z0-9_-]{2,60}_\d{9,15}$/.test(grantId) && !/^ava_car_[A-Z0-9]{5,12}$/.test(grantId)) throw fail('invalid-argument', 'GRANT_NOT_FOUND');
     if (reason.length < 3) throw fail('invalid-argument', 'VALIDATION_reason');
     const grantRef = db.collection(GRANTS).doc(grantId);
     const out = await db.runTransaction(async (t) => {
@@ -862,9 +871,14 @@ function attachIncentives(exportsObj, deps) {
     const reprice = deps.repricePlatformOrderFromCatalog;
     if (typeof reprice !== 'function') throw fail('failed-precondition', 'PREVIEW_UNAVAILABLE');
     const priced = await reprice(data && data.items, data && data.pricingVersion);
-    const snap = await db.collection(GRANTS).where('uid', '==', uid).where('status', '==', 'active').get();
-    const plan = computeIncentivePlan(snap.docs.map(grantFromDoc),
-      priced.items.map((it) => ({ category: it.incentiveCategory, total: it.total })), Date.now());
+    const [snap, userSnap] = await Promise.all([
+      db.collection(GRANTS).where('uid', '==', uid).where('status', '==', 'active').get(), db.collection('users').doc(uid).get()]);
+    // Буюртмадаги ҳисоб билан бир йўл («AVA оилавий бонус» сарф қоидаси — family_bonus.planWithRules).
+    const fb = require('./family_bonus');
+    const rules = await fb.readSpendRules((ref) => ref.get(), db, uid, userSnap.exists ? userSnap.data() : null);
+    const lines = priced.items.map((it) => ({ category: it.incentiveCategory, total: it.total }));
+    const goods = lines.reduce((s, l) => s + Math.max(0, Math.trunc(Number(l.total) || 0)), 0);
+    const plan = fb.planWithRules(snap.docs.map(grantFromDoc), lines, Date.now(), rules, goods);
     return {
       ok: true, incentiveTotal: plan.total, itemsTotal: plan.itemsTotal,
       perGrant: plan.perGrant.map((p) => ({ programId: p.programId, amount: p.amount, byBucket: p.byBucket })),

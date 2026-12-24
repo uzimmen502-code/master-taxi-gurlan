@@ -9,8 +9,9 @@
  *   H1  бегона тугун id / redirect id орқали `relatives/{мен}/people/{id}` → триггер бегона тугунга ЁЗМАЙДИ;
  *       оила аъзоси (эгаси эмас) таҳрири ишлайди, лекин эгалик ўтмайди; янги тугун — эгаси ёзувчи
  *   H1b ensureMyTree backfill'и бегона тугуннинг бўш майдонларини тўлдирмайди
- *   H2  бегона `users.treePersonId` + ensureMyTree / onUserProfileReady / улаш таклифини қабул қилиш → тугун ўзгармайди;
- *       янги фойдаланувчи — «Мен» яратилади; merge/undo'дан кейин `treePersonId` ўтиши ишлайди
+ *   H2  бегона `users.treePersonId` + ensureMyTree / onUserProfileReady / addRelativePerson / saveTreeNode / улаш
+ *       таклифини қабул қилиш → тугун ўзгармайди; янги фойдаланувчи — «Мен» яратилади; merge/undo'дан кейин
+ *       `treePersonId` ўтиши ишлайди
  *   L   AVA ҳисобига уланган (claimedBy) тугун: исм/сана (+ расм/жинс, PROPOSED) фақат ўзи; боғланишлар — оила
  *       (триггер, saveTreeNode, undo edit, merge)
  *   P   улаш таклифини қабул қилиш — телефон тасдиғи МАЖБУРИЙ (gateStage'дан қатъи назар); рад этиш — тасдиқсиз
@@ -210,6 +211,20 @@ async function main() {
     await db.doc(`users/${X}`).set(after);
     await run(() => fns.onUserProfileReady.run({ before: snapOf(before, X), after: snapOf(after, X) }, { params: { uid: X } }));
     UNTOUCHED_NVF(await get('tree_persons/nVf'));
+    assert.ok(logHas('TREE_SELF_FOREIGN'));
+  });
+
+  // ensureTreeForUid ҳам «Мен»ни синхронлайди — addRelativePerson / saveTreeNode ҳам шу йўл (deploy рўйхатида бўлиши шарт).
+  await check('H2f begona treePersonId + addRelativePerson / saveTreeNode (ensureTreeForUid): begona tugun o\'zgarmaydi', async () => {
+    await seed();
+    await db.doc(`users/${X}`).set({ treePersonId: 'selfV' }, { merge: true });
+    const r1 = await call('addRelativePerson', { fullName: 'Yangi qarindosh' }, X);
+    assert.strictEqual(r1.ok, true);
+    UNTOUCHED_SELFV(await get('tree_persons/selfV'));
+    const r2 = await call('saveTreeNode', { fullName: 'Yana biri', gender: 'male' }, X);
+    assert.strictEqual(r2.ok, true);
+    UNTOUCHED_SELFV(await get('tree_persons/selfV'));
+    assert.strictEqual(await get(`relatives/${X}/people/selfV`), undefined);
     assert.ok(logHas('TREE_SELF_FOREIGN'));
   });
 

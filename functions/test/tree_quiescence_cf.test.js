@@ -23,9 +23,12 @@
  *   R2  getTreeInvite (token) ≤ 6 ўқиш, ёзув йўқ
  *   R3  sendTreeLinkInvite (AVA, кеш нусха қурилган — илова шажара экранидан юборади) ≤ 30 ўқиш; оила катталиги (5 → 65 тугун)
  *       ўқишни оширмайди (relationCode кеш нусхадан)
- *   R4  claim (янги фойдаланувчи: шажара яратиш + бонус билан) ≤ 70 ўқиш — ўлчанган қиймат қулфланди (§19 «~40-60» — INFERRED
+ *   R4  claim (янги фойдаланувчи: шажара яратиш + бонус билан) ≤ 71 ўқиш — ўлчанган қиймат қулфланди (§19 «~40-60» — INFERRED
  *       баҳо; фарқ: ensureTreeForUid + бонус, очиқ масала); таклиф қилувчи оиласи 5 → 65 тугун бўлса ҳам ўқиш ва ўқилган
- *       `tree_persons` сони ўзгармайди (фақат кичик томон)
+ *       `tree_persons` сони ўзгармайди (фақат кичик томон).
+ *       Аудит тузатишлари (fixer 2026-12-24): 70 → 71 — T1'да иккала компонент ижараси (+2, F1), T2'да users «Мен» текшируви
+ *       (+1, F1), таклиф қилувчи CRM нусхасининг Undo учун олдинги ҳолати (+1, F5); олиб ташланди: cB аъзолари сўрови,
+ *       T1'дан кейин таклифни қайта ўқиш, restamp бошидаги қулф транзакцияси (−3)
  */
 'use strict';
 const assert = require('assert');
@@ -410,10 +413,10 @@ async function main() {
     assert.deepStrictEqual([r.status, r.personId], ['accepted', 'nU']);
     return m;
   };
-  await check('R4 claim (yangi foydalanuvchi, bonus bilan) <= 70 o\'qish; taklif qiluvchi oilasi 5 -> 65 tugun - o\'qish o\'zgarmaydi', async () => {
+  await check('R4 claim (yangi foydalanuvchi, bonus bilan) <= 71 o\'qish; taklif qiluvchi oilasi 5 -> 65 tugun - o\'qish o\'zgarmaydi', async () => {
     const small = await claimCost(0);
     const big = await claimCost(60);
-    assert.ok(small.reads <= 70, `reads ${small.reads} ${JSON.stringify(small.by)} big ${big.reads} ${JSON.stringify(big.by)}`);
+    assert.ok(small.reads <= 71, `reads ${small.reads} ${JSON.stringify(small.by)} big ${big.reads} ${JSON.stringify(big.by)}`);
     assert.deepStrictEqual([big.reads, big.nodeDocs], [small.reads, small.nodeDocs], `small ${JSON.stringify(small)}, big ${JSON.stringify(big)}`);
     console.log(`  R4 claim: reads=${small.reads} nodeDocs=${small.nodeDocs} writes=${small.writes}`);
   });

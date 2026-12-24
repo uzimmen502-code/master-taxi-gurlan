@@ -15,7 +15,14 @@
  *   M5  қайта юриш — 0 ўзгариш; --resume охирги жуфтдан давом этади
  *   M6  --rollback-run тиклайди (компонентлар, E «Мен»и, dE ёзуви); қайта --apply яна жойлаштиради
  *   M7  respond() hook: иккала рақам тасдиқланган — шажарага ёзилади; тасдиқланмаган — waiting_phone; respond жавоби ўзгармайди
- *   M8  --restore (охирги чора) backup'дан тиклайди; production'да --apply --confirm-production'сиз рад
+ *   M8  --restore (охирги чора): claim accepted бўлса рад (F7) — аввал --rollback-run, кейин тиклайди; production'да
+ *       --apply --confirm-production'сиз рад
+ *   Аудит тузатишлари (fixer 2026-12-24; асос 1f8ffcf2'да қизил):
+ *   M9  F6 узилиш: claim осилса ensureMyTree давом эттиради (бонус йўқ); claim'дан кейин узилса treePlacement in_progress
+ *       + historyId, қайта юриш қолган қадамларни бажаради, --rollback-run ҳаммасини қайтаради
+ *   M10 F8 mergeSlot rollback аввалдан бор keep ёзувини ўчирмайди, ютилган ёзувни тўлиқ тиклайди
+ *   M11 F10 LINK_ONLY: claim муваффақиятсиз — яратилган тугун ўчади, қайта юриш ортиқча нусха қилмайди
+ *   M12 F3 hook чегараси тарихни ҳам ҳисоблайди — COMPONENT_LARGE → queued
  */
 'use strict';
 const assert = require('assert');

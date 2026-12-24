@@ -61,6 +61,7 @@ function inviteDocIdForToken(token) {
 function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
   const FV = admin.firestore.FieldValue;
   const TS = admin.firestore.Timestamp;
+  const Filter = admin.firestore.Filter;
   const ts = () => FV.serverTimestamp();
   const tp = (id) => db.collection('tree_persons').doc(id);
   const relRef = (u, id) => db.collection('relatives').doc(u).collection('people').doc(id);
@@ -247,7 +248,9 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
         }
         throw treeError(t1.err, extra, { action, uid, nodeId: xId });
       }
-      plan = (((await invRef.get()).data() || {}).claim) || null;
+      // T1 ёзган claim'нинг ўзи (қайта ўқилмайди).
+      plan = { ...draft, step: CLAIM_STEP.RESTAMP, moved: [], users: [], hist: [], histLocked: [], refs: [], personalRefs: [],
+        redirects: [], t1At: Date.now() };
     }
     if (!plan) throw treeError('TREE_STALE', {}, { action, uid, nodeId: invRef.id });
     // FamilyLinks жуфтлиги (миграция / hook) — бонус ҲЕЧ ҚАЧОН (ensureMyTree ёки janitor давом эттирса ҳам; аудит F6).
@@ -331,7 +334,17 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
   /// 2-қадам: `absorbed → target` (тугунлар, users, тарих) бўлаклаб; ҳар бўлак id'лари таклифга (Undo учун) шу batch'да.
   async function restampStep(invRef, plan) {
     if (plan.absorbed === plan.target) return;
-    await touchLock(invRef, plan, { started: true });
+    if (plan.t1At && Date.now() - plan.t1At < TREE_CLAIM_LOCK_MS / 2) {
+      // Шу чақирувда T1 ҳозиргина ёзган қулф ва ижаралар (муддати TREE_CLAIM_LOCK_MS) — ҳали шуники: ўқишсиз «бошланди»
+      // белгиси (ўқиш бюджети, R4). Муддатнинг ярми ўтган бўлса — тўлиқ текширув (touchLock).
+      const until = TS.fromMillis(Date.now() + TREE_CLAIM_LOCK_MS);
+      const b = db.batch();
+      b.set(tp(plan.survivorId), { claimLock: { inviteId: invRef.id, uid: plan.uid, until, started: true } }, { merge: true });
+      for (const cid of leaseIds(plan)) b.set(leaseRef(cid), { inviteId: invRef.id, uid: plan.uid, until, started: true, updatedAt: ts() });
+      await b.commit();
+    } else {
+      await touchLock(invRef, plan, { started: true });
+    }
     const loop = async (q, each, field) => {
       for (;;) {
         const s = await q.limit(TREE_RESTAMP_CHUNK).get();
@@ -372,22 +385,22 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
 
   /// S → X шахсий рўйхатларда (collectionGroup; ≤ [TREE_PERSONAL_REF_LIMIT] ҳар майдон). Қайтаради: [{ ownerUid, personId, fields }].
   async function rewritePersonalRefs(S, X, cid) {
-    const qs = await Promise.all(TREE_LINK_FIELDS.map((f) => db.collectionGroup('people').where(f, '==', S)
-      .limit(TREE_PERSONAL_REF_LIMIT).get()));
+    // Битта OR сўрови (ҳар майдонга collectionGroup single-field индекси — firestore.indexes.json fieldOverrides).
+    const q = await db.collectionGroup('people')
+      .where(Filter.or(...TREE_LINK_FIELDS.map((f) => Filter.where(f, '==', S))))
+      .limit(TREE_PERSONAL_REF_LIMIT).get();
+    if (q.size >= TREE_PERSONAL_REF_LIMIT) {
+      console.warn(JSON.stringify({ module: 'tree', action: 'claim.refs', result: 'truncated', errorCode: 'TREE_PERSONAL_REFS_LIMIT',
+        nodeId: treeLogId(S) }));
+    }
     const byPath = new Map();
-    qs.forEach((q, i) => {
-      if (q.size >= TREE_PERSONAL_REF_LIMIT) {
-        console.warn(JSON.stringify({ module: 'tree', action: 'claim.refs', result: 'truncated', errorCode: 'TREE_PERSONAL_REFS_LIMIT',
-          nodeId: treeLogId(S), field: TREE_LINK_FIELDS[i] }));
-      }
-      for (const d of q.docs) {
-        const owner = d.ref.parent.parent;
-        if (!owner || !d.ref.parent.parent.parent || d.ref.parent.parent.parent.id !== 'relatives') continue;
-        const e = byPath.get(d.ref.path) || { ref: d.ref, ownerUid: owner.id, personId: d.id, fields: [] };
-        e.fields.push(TREE_LINK_FIELDS[i]);
-        byPath.set(d.ref.path, e);
-      }
-    });
+    for (const d of q.docs) {
+      const owner = d.ref.parent.parent;
+      if (!owner || !owner.parent || owner.parent.id !== 'relatives') continue;
+      const v = d.data() || {};
+      const fields = TREE_LINK_FIELDS.filter((f) => v[f] === S);
+      if (fields.length) byPath.set(d.ref.path, { ref: d.ref, ownerUid: owner.id, personId: d.id, fields });
+    }
     if (!byPath.size) return [];
     const owners = [...new Set([...byPath.values()].map((e) => e.ownerUid))];
     const us = await db.getAll(...owners.map(usersRef));
@@ -473,7 +486,7 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
     const uid = plan.uid;
     const cids = leaseIds(plan);
     return db.runTransaction(async (t) => {
-      const [is, xs, ss, rs, us, ...ls] = await t.getAll(invRef, tp(X), tp(S), redirRef(S), usersRef(uid), ...cids.map(leaseRef));
+      const [is, xs, ss, rs, us] = await t.getAll(invRef, tp(X), tp(S), redirRef(S), usersRef(uid));
       const inv = is.exists ? (is.data() || {}) : {};
       const c = inv.claim || {};
       if (inv.status !== 'claiming' || c.uid !== uid) throw treeError('TREE_INVITE_TAKEN', {}, { action: 'claim.t2', uid, nodeId: invRef.id });
@@ -535,7 +548,9 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
       if (!rs.exists) t.set(redirRef(S), { to: X, createdAt: ts() });
       else if ((rs.data() || {}).to !== X) t.set(redirRef(S), { to: X }, { merge: true });
       t.set(usersRef(uid), { treePersonId: X, treeComponentId: plan.target }, { merge: true });
-      cids.forEach((cid, i) => { if (ls[i].exists && (ls[i].data() || {}).inviteId === invRef.id) t.delete(leaseRef(cid)); });
+      // Ижаралар restamp'да `started` бўлган (cX ≠ cB — қайта белгилаш ҳар доим бор): бошқа claim уларни ололмайди —
+      // ўқишсиз ўчирилади.
+      for (const cid of cids) t.delete(leaseRef(cid));
       const changes = [
         { nodeId: X, field: 'claimed', before: false, after: true },
         { nodeId: S, field: 'exists', before: true, after: false },

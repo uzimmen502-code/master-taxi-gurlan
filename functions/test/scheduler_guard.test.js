@@ -334,6 +334,7 @@ const EXPECTED_GUARDED = {
   relayCashReconcile: 'every 15 minutes',
   smFarmerPrepWatch: 'every 15 minutes',
   smWeeklyReminder: 'every 15 minutes',
+  treeClaimJanitor: 'every 15 minutes', // S1 аудит F2 — осилиб қолган claim'лар (fixer 2026-12-24)
   holidayReminders: '*/15 9-20 * * *',
 };
 

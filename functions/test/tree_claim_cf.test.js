@@ -27,6 +27,14 @@
  *   C14 claimLock: бошқа таклиф бошлаган claim — TREE_CLAIM_IN_PROGRESS; бошқа одам олган тугун — TREE_ALREADY_CLAIMED
  *   C15 §22а-1а: merge орқали ҳисоб кўчиши — тасдиқланмаган рақам рад
  *   C16 бегона inviteId билан getTreeInvite — TREE_INVITE_NOT_FOUND
+ *   C17 placeholder / вафот этган / бегона оила тугунига таклиф — рад
+ *   Аудит тузатишлари (fixer 2026-12-24; асос 1f8ffcf2'да қизил):
+ *   C18 F1 бир одам икки таклифни параллел очади — биттаси TREE_CLAIM_IN_PROGRESS (компонент ижараси), оила бўлинмайди
+ *   C19 F1 икки claimer бир оилани икки томонга — биттаси рад; T2'да «Мен» ўзгарган — TREE_CLAIM_SELF_CHANGED
+ *   C20 F2 қайта белгилаш аввал users; осилган claim'ни treeClaimJanitor якунлайди; --verify stuckClaims
+ *   C21 F3 катта оилада аъзоларнинг шахсий рўйхатлари тўлиқ ўқилмайди (collectionGroup), ҳаволалар барибир X'га
+ *   C22 F4 claimer «Мен»идаги бегона оила ҳаволаси X'га ўтмайди ва бонус муносабатини ўзгартирмайди
+ *   C23 F5 Undo claim X исми/суратини ва таклиф қилувчининг CRM исмини қайтаради
  */
 'use strict';
 const assert = require('assert');
@@ -613,7 +621,13 @@ async function main() {
     const proto = admin.firestore.WriteBatch.prototype;
     const orig = proto.commit;
     let n = 0;
-    proto.commit = function commit(...a) { n += 1; if (n === 2) return Promise.reject(new Error('crash')); return orig.apply(this, a); };
+    // Қайта белгилаш batch'лари санаймиз (claiming; ижара йўқ ёки `started` — «бошланди» белгисининг batch'и санамайди).
+    proto.commit = async function commit(...a) {
+      const st = ((await db.doc(`tree_link_invites/${s.inviteId}`).get()).data() || {}).status;
+      const ls = (await db.doc('tree_claim_leases/cmp_V').get()).data();
+      if (st === 'claiming' && (!ls || ls.started === true)) { n += 1; if (n === 2) throw new Error('crash'); }
+      return orig.apply(this, a);
+    };
     let crashed = false;
     try { await run(() => fns.respondTreeLinkInvite.run({ inviteId: s.inviteId, accept: true, phoneVerifyAware: true }, ctxOf(N))); } catch (e) { crashed = true; }
     proto.commit = orig;

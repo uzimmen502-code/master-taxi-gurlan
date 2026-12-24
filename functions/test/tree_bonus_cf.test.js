@@ -18,6 +18,9 @@
  *   B9  умрбод 10 (LIFETIME_CAP), қурилма банд (DEVICE_TAKEN), дастур OFF (PROGRAM_OFF), босқичдан ташқари (NOT_IN_STAGE)
  *   B10 чегара тўлган (CAP_REACHED) → claim бор, бонус ва link йўқ; FamilyLinks'да аввал боғланган → duplicate, бонус йўқ
  *   B11 Undo → link `unlinked`, ҳисоблагичлар камаяди; қайта claim → иккинчи грант йўқ
+ *   Аудит 2 тузатишлари (fix2 2026-12-24; асос fc1f43b7'да қизил):
+ *   B12 A2-3 бонус қадами `accepted`дан кейин йиқилди — treeClaimJanitor (5 дақ.дан кейин) қайта юритади, бир грант
+ *   B13 A2-4 Undo бонус қадами билан пойга — link фаол қолмайди (Undo link'дан олдин ва `bonus.pairKey`дан олдин)
  */
 'use strict';
 const assert = require('assert');
@@ -283,6 +286,62 @@ async function main() {
     assert.deepStrictEqual(await grants('relative_link'), [`relative_link_${N}_${pk}`, `relative_link_${V}_${pk}`].sort());
     assert.strictEqual((await get(`users/${N}`)).incentiveBalance, 10000);
     assert.ok(r.inviteId !== r2.inviteId);
+  });
+
+  /// treeBonusStep'нинг эслатма ўқишида [fn] (узилиш ёки шу оралиқда Undo) — бонус қадами `accepted`дан кейин.
+  async function withReminderHook(fn, body) {
+    const proto = admin.firestore.DocumentReference.prototype;
+    const orig = proto.get;
+    let fired = false;
+    proto.get = async function get2(...a) {
+      if (!fired && this.path.startsWith('family_invite_reminders/')) { fired = true; await fn(); }
+      return orig.apply(this, a);
+    };
+    try { return await body(); } finally { proto.get = orig; }
+  }
+
+  await check('B12 (A2-3) bonus qadami accepted\'dan keyin yiqildi -> treeClaimJanitor qayta yuritadi (yangisiga tegmaydi), bitta grant', async () => {
+    await seed();
+    const s = await send(V, { nodeId: 'nN', channel: 'telegram' });
+    const at = (await get(`tree_link_invites/${s.inviteId}`)).createdAt.toMillis();
+    await reminder(N, TS.fromMillis(at + 60000));
+    const r = await withReminderHook(() => { throw new Error('bonus crash'); }, () => respond(N, { token: tokenOf(s.url) }));
+    assert.strictEqual(r.status, 'accepted');
+    assert.strictEqual((await get(`tree_link_invites/${s.inviteId}`)).bonus.state, 'pending');
+    await run(() => fns.treeClaimJanitor.run({}));
+    assert.strictEqual((await get(`tree_link_invites/${s.inviteId}`)).bonus.state, 'pending', 'yangi (respondedAt < 5 daq) - tegilmadi');
+    await db.doc(`tree_link_invites/${s.inviteId}`).set({ respondedAt: TS.fromMillis(Date.now() - 10 * 60000) }, { merge: true });
+    await run(() => fns.treeClaimJanitor.run({}));
+    await run(() => fns.treeClaimJanitor.run({}));
+    const inv = await get(`tree_link_invites/${s.inviteId}`);
+    assert.deepStrictEqual([inv.bonus.state, inv.bonus.relation], ['done', 'brother'], JSON.stringify(inv.bonus));
+    const pk = pairOf(V, N);
+    assert.deepStrictEqual(await grants('relative_link'), [`relative_link_${N}_${pk}`, `relative_link_${V}_${pk}`].sort());
+    assert.strictEqual((await get(`users/${N}`)).incentiveBalance, 10000);
+  });
+
+  await check('B13 (A2-4) Undo bonus qadami bilan poyga: link faol qolmaydi (ikkala tartibda ham)', async () => {
+    // (а) Undo бонус қадами статусни текширгандан КЕЙИН, link ёзишдан ОЛДИН.
+    await seed();
+    const s = await send(V, { nodeId: 'nN', channel: 'telegram' });
+    const at = (await get(`tree_link_invites/${s.inviteId}`)).createdAt.toMillis();
+    await reminder(N, TS.fromMillis(at + 60000));
+    const pk = pairOf(V, N);
+    await withReminderHook(async () => {
+      const [h] = (await db.collection('tree_history').where('type', '==', 'claim').get()).docs;
+      await fns.undoTreeOperation.run({ historyId: h.id }, ctxOf(V));
+    }, () => respond(N, { token: tokenOf(s.url) }));
+    assert.strictEqual((await get(`tree_link_invites/${s.inviteId}`)).status, 'undone');
+    const l1 = await get(`family_links/${pk}`);
+    assert.ok(!l1 || l1.status !== 'active', `link faol qoldi: ${JSON.stringify(l1)}`);
+    assert.strictEqual(((await get(`family_link_state/${N}`)) || {}).siblings || 0, 0);
+    // (б) link ёзилган, лекин `bonus.pairKey` ҳали ёзилмаган — Undo pairKey'ни fromUid/claimer'дан ҳисоблайди.
+    await seed();
+    const r = await tgClaim('nN', N);
+    await db.doc(`tree_link_invites/${r.inviteId}`).set({ bonus: { pairKey: FV.delete() } }, { merge: true });
+    const [h] = (await db.collection('tree_history').where('type', '==', 'claim').get()).docs;
+    await call('undoTreeOperation', { historyId: h.id }, V);
+    assert.strictEqual((await get(`family_links/${pk}`)).status, 'unlinked');
   });
 
   const passed = results.filter(Boolean).length;

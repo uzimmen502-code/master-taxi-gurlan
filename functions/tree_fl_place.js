@@ -265,6 +265,11 @@ function makeFamilyLinkPlacer({ db, admin, core, phoneGate }) {
       const keep = snaps[0].exists ? (snaps[0].data() || {}) : null;
       const merge = snaps[1].exists ? (snaps[1].data() || {}) : null;
       if (!keep || !merge) return '';
+      // Аудит 2 (fix2 2026-12-24): бошқа «Ҳа, бу менман» claim'идаги тугун (тирик қулф) бирлаштирилмайди — қадам
+      // бажарилмаган ҳолда қолади (кейинги юриш давом эттиради).
+      if (core.treeClaimLockLive(keep) || core.treeClaimLockLive(merge)) {
+        throw core.treeError('TREE_CLAIM_IN_PROGRESS', {}, { action: 'flPlace.merge', uid, nodeId: mergeId });
+      }
       const undoNodes = [{ id: mergeId, mode: 'delete', before: core.stripServerFields(merge) }];
       const changes = [{ nodeId: mergeId, field: 'exists', before: true, after: false }];
       const kp = {};

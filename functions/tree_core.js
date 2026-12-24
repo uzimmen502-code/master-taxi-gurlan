@@ -208,6 +208,16 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady, 
     return !!node && !!node.claimedBy && node.claimedBy !== uid;
   }
 
+  /// Тугунда тирик claim қулфи борми (аудит 2, fix2 2026-12-24): `claimLock` бошланган (`started` — муддати ўтса ҳам, claim
+  /// тугагунча ёки бекор бўлгунча) ёки муддати ўтмаган. Бундай тугун ўчирилмайди/бирлаштирилмайди/вафот этган деб
+  /// белгиланмайди (TREE_CLAIM_IN_PROGRESS) — акс ҳолда claim'нинг T2'си ҳеч қачон ўтмас, иккала оила блокланарди.
+  function treeClaimLockLive(node, now = Date.now()) {
+    const l = node && node.claimLock;
+    if (!l || !l.inviteId) return false;
+    const until = l.until && typeof l.until.toMillis === 'function' ? l.until.toMillis() : 0;
+    return l.started === true || until > now;
+  }
+
   /// [next] қулфланган майдонлардан қайсиларини ҲАҚИҚАТАН ўзгартиради (фақат [next]'да бор калитлар). Эски илова
   /// (TreeNodeEditScreen) ўзгартирмаса ҳам исмни «Фамилия Исм» тартибида қайта йиғади, санани қурилма вақт минтақасида
   /// қайта ўқийди (фарқ < 1 кун), `photoPath`'ни бўш юборади — булар ўзгариш эмас; исм қисмлари `fullName`'дан.
@@ -1179,6 +1189,8 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady, 
           return;
         }
         if (!treeNodeEditable(cur, uid, myComp)) throw treeForeignNodeError('undoTreeOperation', uid, e.id);
+        // Аудит 2 (fix2): claim'даги тугун (тирик қулф) ўчирилмайди ва боғланишлари қайта ёзилмайди.
+        if (treeClaimLockLive(cur)) throw treeError('TREE_CLAIM_IN_PROGRESS', {}, { action: 'undoTreeOperation', uid, nodeId: e.id });
         for (const [k, v] of Object.entries(e.after || {})) if (!sameVal(cur[k], v)) conflicts.add(k);
         // Яратилган тугун: кейин ҚЎШИЛГАН майдонлар ҳам (масалан, туғилган йили ёзилди) — ўзгариш.
         if (e.mode === 'create') {
@@ -1305,7 +1317,11 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady, 
       }
       const pending = await t.get(db.collection('tree_link_invites').where('fromNodeId', '==', pid)
         .where('status', '==', 'pending').limit(50));
-      const mode = claimed || shared ? 'unowned' : 'deleted';
+      // Аудит 2 (fix2 2026-12-24): тугун ҳозир «Ҳа, бу менман» claim'ида (тирик `claimLock`) — ЎЧИРИЛМАЙДИ (claim'нинг T2'си
+      // ҳеч қачон ўтмасди), фақат эгалик олинади (claim тугагач ҳисобга уланган тугун каби). Триггер рад эта олмайди: шахсий
+      // ёзув аллақачон ўчган; deleteRelativePerson эса ёзувни ўчиришдан ОЛДИН рад этади (TREE_CLAIM_IN_PROGRESS).
+      const claimLive = treeClaimLockLive(node);
+      const mode = claimed || shared || claimLive ? 'unowned' : 'deleted';
       if (mode === 'deleted') t.delete(ref);
       else t.set(ref, { ownerUid: admin.firestore.FieldValue.delete(), updatedAt: ts() }, { merge: true });
       for (const inv of pending.docs) {
@@ -1320,10 +1336,11 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady, 
           ? [{ nodeId: pid, field: 'exists', before: true, after: false }]
           : [{ nodeId: pid, field: 'owned', before: true, after: false }],
         undoable: false,
-        data: { nodeId: pid, mode, shared, nodeBefore: stripServerFields(node), personalBefore: personal ? p : null },
+        data: { nodeId: pid, mode, shared, ...(claimLive ? { claimInProgress: true } : {}), nodeBefore: stripServerFields(node),
+          personalBefore: personal ? p : null },
       });
       console.log(JSON.stringify({
-        module: 'tree', action, result: mode, user: uid.slice(-4), nodeId: treeLogId(pid), shared, cancelled: pending.size,
+        module: 'tree', action, result: mode, user: uid.slice(-4), nodeId: treeLogId(pid), shared, claimLive, cancelled: pending.size,
       }));
       return mode;
     });
@@ -1333,7 +1350,7 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady, 
     parseBirthDateValue, profileAddressLine, profileSelfFields, profileSelfFieldsChanged,
     syncSelfRelativePerson, treeComponentIdFor, treeNodeFromRelative, TREE_CLAIMED_LOCKED_FIELDS,
     TREE_CLAIMED_LOCKED_MESSAGES, TREE_DAY_MS, treeNodeIsForeign, treeSelfNodeIsMine,
-    treeClaimedByOther, treeClaimedLockChanges, omitTreeClaimedLocked, treeLogId,
+    treeClaimedByOther, treeClaimLockLive, treeClaimedLockChanges, omitTreeClaimedLocked, treeLogId,
     treeClaimedLockedError, treeNodeEditable, treeUsersInComp, TREE_FOREIGN_NODE_MESSAGES,
     treeForeignNodeError, stripServerFields, writeTreeHistory, TREE_BACKFILL_VERSION,
     TREE_GET_ALL_CHUNK, getDocsByPath, backfillTreePersons, resolveTreeRedirect,

@@ -271,6 +271,10 @@ function attachTreeFamily(exportsObj, deps) {
           undo.nodes.push({ id, mode: 'create', after: { ...e.cur } });
           out.created.push(id);
         } else if (e.mode === 'delete') {
+          // Аудит 2 (fix2 2026-12-24): «Ҳа, бу менман» claim'идаги тугун (тирик қулф) ўчирилмайди (claim T2'си ўтмасди).
+          if (treeCore.treeClaimLockLive(e.cur)) {
+            throw treeError('TREE_CLAIM_IN_PROGRESS', {}, { action: 'tree.op', uid: ctx.uid, nodeId: id });
+          }
           t.delete(tp(id));
           changes.push({ nodeId: id, field: 'exists', before: true, after: false });
           undo.nodes.push({ id, mode: 'delete', before: treeCore.stripServerFields(e.cur) });
@@ -857,6 +861,10 @@ function attachTreeFamily(exportsObj, deps) {
     let notify = null;
     const res = await runOp(ctx, opId, 'setTreePersonDeceased', async (ws, t) => {
       const n = await member(ws, ctx, nodeId, 'setTreePersonDeceased');
+      // Аудит 2 (A2-6): claim'даги тугунни вафот этган деб белгилаб бўлмайди (claim тугагач; T2 ҳам вафотни қайта текширади).
+      if (dead && n.isDeceased !== true && treeCore.treeClaimLockLive(n)) {
+        throw treeError('TREE_CLAIM_IN_PROGRESS', {}, { action: 'setTreePersonDeceased', uid, nodeId });
+      }
       const pending = dead
         ? await t.get(db.collection('tree_link_invites').where('fromNodeId', '==', nodeId).where('status', '==', 'pending').limit(50))
         : null;

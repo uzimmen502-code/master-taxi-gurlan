@@ -20036,7 +20036,9 @@ async function treeBonusStep(inviteId) {
   const fromKey = familyLinksModule.personKeyOf(inv.fromUid);
   const toKey = familyLinksModule.personKeyOf(claimer);
   const names = fromKey && toKey ? { [fromKey]: firstNameOf(fu.name || iNode.fullName), [toKey]: firstNameOf(xNode.fullName) } : null;
-  const r = await familyLinksApi.recordTreeLink({ fromKey, toKey, relation, reverse, treeInviteId: inviteId, newUser, names });
+  // Аудит 2 (A2-4): link транзакцияси таклиф ҳали `accepted`лигини қайта текширади (Undo пойгаси — фаол link қолмасин).
+  const r = await familyLinksApi.recordTreeLink({ fromKey, toKey, relation, reverse, treeInviteId: inviteId, newUser, names,
+    treeInviteRef: invRef });
   return done({
     state: r.link === 'accepted' || r.link === 'own' ? 'done' : 'skipped', relation, newUser, link: r.link,
     results: r.results || {}, ...(r.code ? { code: r.code } : {}), ...(r.pairKey ? { pairKey: r.pairKey } : {}),
@@ -20112,6 +20114,9 @@ exports.respondTreeLinkInvite =
  * ўзига боғлиқ эди. Ҳар 15 дақиқада `TREE_CLAIM_STALE_MS`дан эски claim'лар ЭГАСИ номидан давом эттирилади (қадамлар
  * идемпотент); FamilyLinks жуфтлигида бонус йўқ — жойлаштиришнинг қолган қадамлари; бошқасида — бонус қадами ва хабар.
  * Харажат: тикда 1 сўров (`status == 'claiming'`, одатда 0 натижа).
+ * Аудит 2 (fix2 2026-12-24): сўров doc id тартибида саҳифаланади (янги claim'лар эскисини яширмайди); тугай олмайдиган
+ * claim бекор қилинади (claimCore → abortClaim); `accepted` + `bonus.state == 'pending'` (5 дақ.дан эски) — бонус қадами
+ * қайта (+1 сўров, одатда 0 натижа).
  */
 exports.treeClaimJanitor = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 15 minutes')
   .onRun(async () => {
@@ -20136,8 +20141,26 @@ exports.treeClaimJanitor = fnCaps.schedule(functions.runWith(fnCaps.scheduler())
           inviteId: r.inviteId, msg: String((e && e.message) || e).slice(0, 200) }));
       }
     }
+    // Аудит 2 (A2-3): `accepted`дан кейин йиқилган бонус қадами (callable/ensureMyTree/janitor `.catch`) — бу ерда қайта
+    // (5 дақиқадан эски; treeBonusStep идемпотент: ҳолат `pending` бўлмаса — сақланган натижа, грант t.create).
+    let bonusRetried = 0;
+    // Сўров хатоси (масалан, индекс) claim давомини бузмасин — фақат лог.
+    const bonusRows = await treeCore.pendingBonuses().catch((e) => {
+      console.error(JSON.stringify({ module: 'tree', action: 'treeClaimJanitor.bonus', result: 'error', errorCode: 'TREE_BONUS_QUERY_FAILED',
+        msg: String((e && e.message) || e).slice(0, 200) }));
+      return [];
+    });
+    for (const d of bonusRows) {
+      try {
+        await treeBonusStep(d.id);
+        bonusRetried += 1;
+      } catch (e) {
+        console.error(JSON.stringify({ module: 'tree', action: 'treeClaimJanitor.bonus', result: 'error', errorCode: 'TREE_BONUS_FAILED',
+          inviteId: d.id, msg: String((e && e.message) || e).slice(0, 200) }));
+      }
+    }
     console.log(JSON.stringify({ module: 'tree', action: 'treeClaimJanitor', result: 'ok', resumed: rows.length,
-      accepted: rows.filter((r) => r.status === 'accepted').length }));
+      accepted: rows.filter((r) => r.status === 'accepted').length, bonusRetried }));
     return null;
   });
 
@@ -20174,6 +20197,12 @@ exports.mergeTreePersons = functions.https.onCall(async (data, context) => {
   if (treeClaimedByOther(merge, uid)) {
     throw treeClaimedLockedError('mergeTreePersons', uid, mergeId, ['merge']);
   }
+  // Аудит 2 (fix2 2026-12-24, A2-1): «Ҳа, бу менман» claim'идаги тугун (тирик `claimLock`) ёки claim кўчираётган оила
+  // (компонент ижараси — claimer ўз «Мен»ини бошқа тугунга қўшса T2 ҳеч қачон ўтмасди) — бирлаштирилмайди. Пойга: ўқиш
+  // ва ёзиш орасида claim бошланса — пастдаги `lastUpdateTime` шарти batch'ни йиқитади (claim T1 X'га қулф ёзади).
+  if (treeCore.treeClaimLockLive(keep) || treeCore.treeClaimLockLive(merge) || await treeCore.claimLeaseBusy(myComp)) {
+    throw treeCore.treeError('TREE_CLAIM_IN_PROGRESS', {}, { action: 'mergeTreePersons', uid, nodeId: mergeId });
+  }
   // S1 §22а-1а (D-S3 = claim; эга 2026-12-24 «розиман»): бирлаштириш орқали ҳисоб БОШҚА тугунга кўчса (чақирувчининг
   // «Мен»и бировнинг ёзувига қўшилади — у энди уники бўлади) — чақирувчи рақамини Telegram орқали тасдиқлаган бўлиши шарт.
   if (merge.claimedBy === uid && !keep.claimedBy) {
@@ -20197,15 +20226,28 @@ exports.mergeTreePersons = functions.https.onCall(async (data, context) => {
 
   let batch = db.batch();
   let ops = 0;
+  let firstCommit = true;
   const flush = async () => {
     if (ops > 0) {
-      await batch.commit();
+      try {
+        await batch.commit();
+      } catch (e) {
+        // FAILED_PRECONDITION (9) биринчи batch'да: keep/merge ўқилгандан кейин ўзгарган (масалан, claim бошланди) —
+        // ҳеч нарса ёзилмаган, фойдаланувчи қайта уринади.
+        if (firstCommit && e && e.code === 9) {
+          throw treeCore.treeError('TREE_STALE', {}, { action: 'mergeTreePersons', uid, nodeId: mergeId });
+        }
+        throw e;
+      }
+      firstCommit = false;
       batch = db.batch();
       ops = 0;
     }
   };
 
-  batch.set(db.collection('tree_persons').doc(keepId), {
+  // Аудит 2: keep/merge ўқилгандан бери ўзгармаган бўлсин (`lastUpdateTime` — орада claim қулфи ёки бошқа ёзув тушса,
+  // БИРИНЧИ batch бутунлай йиқилади: keep, redirect, users, merge ўчириши шу batch'да; ҳаволалар кейинги batch'ларда).
+  batch.update(db.collection('tree_persons').doc(keepId), {
     fatherId: pick(keep.fatherId, merge.fatherId),
     motherId: pick(keep.motherId, merge.motherId),
     spouseId: pick(keep.spouseId, merge.spouseId),
@@ -20215,13 +20257,23 @@ exports.mergeTreePersons = functions.https.onCall(async (data, context) => {
     }),
     claimedBy: keep.claimedBy || merge.claimedBy || null,
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-  }, { merge: true });
+  }, { lastUpdateTime: keepSnap.updateTime });
   ops++;
 
   batch.set(db.collection('tree_redirects').doc(mergeId), {
     to: keepId,
     createdAt: admin.firestore.FieldValue.serverTimestamp(),
   });
+  ops++;
+
+  // mergeId hisobga ulangan bo'lsa — o'sha foydalanuvchi treePersonId'sini ko'chir.
+  if (merge.claimedBy) {
+    batch.set(db.collection('users').doc(merge.claimedBy),
+      { treePersonId: keepId }, { merge: true });
+    ops++;
+  }
+
+  batch.delete(db.collection('tree_persons').doc(mergeId), { lastUpdateTime: mergeSnap.updateTime });
   ops++;
 
   const comp = await db.collection('tree_persons')
@@ -20243,15 +20295,6 @@ exports.mergeTreePersons = functions.https.onCall(async (data, context) => {
     }
   }
 
-  // mergeId hisobga ulangan bo'lsa — o'sha foydalanuvchi treePersonId'sini ko'chir.
-  if (merge.claimedBy) {
-    batch.set(db.collection('users').doc(merge.claimedBy),
-      { treePersonId: keepId }, { merge: true });
-    ops++;
-  }
-
-  batch.delete(db.collection('tree_persons').doc(mergeId));
-  ops++;
   await flush();
 
   const relativeRefChanges =
@@ -20310,6 +20353,11 @@ exports.undoTreeOperation = functions.https.onCall(async (data, context) => {
   if (myComp !== h.componentId) {
     throw new functions.https.HttpsError('permission-denied', 'komponent emas');
   }
+  // Аудит 2 (fix2 2026-12-24, A2-1): оилани ҳозир «Ҳа, бу менман» claim'и кўчирмоқда (компонент ижараси) — Undo тугунларни
+  // ўчириши/бошқа оилага кўчириши мумкин (claim'нинг T2'си ҳеч қачон ўтмасди) — claim тугагач.
+  if (await treeCore.claimLeaseBusy(myComp)) {
+    throw treeCore.treeError('TREE_CLAIM_IN_PROGRESS', {}, { action: 'undoTreeOperation', uid, nodeId: historyId });
+  }
   // S1 §11 (эга 2026-12-24 «розиман», «ҳа, албатта бошла»): v2 ёзуви (янги callable'лар) — умумий ишловчи (майдон
   // текшируви: кейин ўзгарган бўлса TREE_UNDO_CONFLICT). Legacy ёзувлар — пастдаги мавжуд тармоқлар.
   // S1 §10.3, §11: «Ҳа, бу менман» claim'и — махсус қайтариш (компонентлар ажралади, S тикланади, «Мен» X → S);
@@ -20318,7 +20366,11 @@ exports.undoTreeOperation = functions.https.onCall(async (data, context) => {
     const r = await treeCore.undoClaim({ uid, hRef });
     if (r.inviteId && !r.alreadyUndone) {
       const inv = (await db.collection('tree_link_invites').doc(r.inviteId).get()).data() || {};
-      const pairKey = (inv.bonus && inv.bonus.pairKey) || '';
+      // Аудит 2 (A2-4): бонус қадами link'ни ёзиб, `bonus.pairKey`ни ҳали ёзмаган бўлиши мумкин — жуфтлик калити таклиф
+      // қилувчи ва claimer'дан ҳисобланади (unlinkTreeLink фақат шу таклиф берган `source:'tree'` link'ни ёпади).
+      const fk = familyLinksModule.personKeyOf(r.fromUid);
+      const ck = familyLinksModule.personKeyOf(r.claimUid);
+      const pairKey = (inv.bonus && inv.bonus.pairKey) || (fk && ck && fk !== ck ? familyLinksModule.pairKeyOf(fk, ck) : '');
       if (pairKey) await familyLinksApi.unlinkTreeLink({ pairKey, treeInviteId: r.inviteId });
     }
     return { ok: true, ...(r.alreadyUndone ? { alreadyUndone: true } : {}) };
@@ -20615,6 +20667,13 @@ exports.deleteRelativePerson = functions.https.onCall(async (data, context) => {
   if (row.isSelf === true) {
     throw new functions.https.HttpsError(
       'failed-precondition', 'men yozuvini ochirish mumkin emas');
+  }
+  // Аудит 2 (fix2 2026-12-24, A2-1): тугун ҳозир «Ҳа, бу менман» claim'ида — ҲЕЧ НАРСА ўчирилмайди (альбом ҳам), claim
+  // тугагач қайта уриниш (эски илова хато матнини кўрсатади). Пойга (ўқишдан кейин claim бошланса) — releaseOwnedNode
+  // тугунни ўчирмайди, фақат эгаликни олади.
+  const treeNode = await db.collection('tree_persons').doc(personId).get();
+  if (treeNode.exists && treeCore.treeClaimLockLive(treeNode.data() || {})) {
+    throw treeCore.treeError('TREE_CLAIM_IN_PROGRESS', {}, { action: 'deleteRelativePerson', uid, nodeId: personId });
   }
 
   const photosSnap = await ref.collection('photos').get();

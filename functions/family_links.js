@@ -577,9 +577,17 @@ function attachFamilyLinks(exportsObj, deps) {
     const pairKey = pairKeyOf(fromKey, toKey);
     const caps = capsOf(await program(RELATIVE_PROGRAM));
     const names = a.names && typeof a.names === 'object' ? a.names : null;
-    const link = await db.runTransaction((t) => linkPairInTx(t, {
-      fromKey, toKey, kind, relation: a.relation, reverse: a.reverse, pairKey, treeInviteId: a.treeInviteId, names,
-    }, 'tree', caps));
+    // Аудит 2 (fix2 2026-12-24, A2-4): [a.treeInviteRef] берилса — шажара таклифи ШУ транзакцияда ҳали `accepted` бўлсин
+    // (claim Undo бонус қадами билан пойгада: Undo аввал ўтса link ЁЗИЛМАЙДИ, кейин ўтса — у link'ни ёпади).
+    const link = await db.runTransaction(async (t) => {
+      if (a.treeInviteRef) {
+        const is = await t.get(a.treeInviteRef);
+        if (!is.exists || (is.data() || {}).status !== 'accepted') return { result: 'skip', code: 'INVITE_NOT_ACCEPTED' };
+      }
+      return linkPairInTx(t, {
+        fromKey, toKey, kind, relation: a.relation, reverse: a.reverse, pairKey, treeInviteId: a.treeInviteId, names,
+      }, 'tree', caps);
+    });
     const out = { link: link.result, pairKey, results: {}, codes: {} };
     if (link.code) out.code = link.code;
     if (link.result === 'accepted' || link.result === 'own') {

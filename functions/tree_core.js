@@ -1072,6 +1072,9 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady, 
       'Пригласивший родственник ещё не подтвердил номер. Попросите его подтвердить номер в AVA.'],
     TREE_UNDO_CONFLICT: ['failed-precondition', 'Қайтариб бўлмайди: кейин бу маълумот яна ўзгартирилган.',
       'Qaytarib bölmaydi: keyin bu ma\'lumot yana özgartirilgan.', 'Нельзя отменить: данные после этого менялись.'],
+    // S2 «Хабар ёзиш» (эга 12-24): фақат AVA'га уланган, тирик қариндошга (ўзига эмас).
+    TREE_CHAT_UNAVAILABLE: ['failed-precondition', 'Бу қариндош AVA’да йўқ — хабар ёзиб бўлмайди.',
+      'Bu qarindoş AVA’da yöq — xabar yozib bölmaydi.', 'Этого родственника нет в AVA — написать нельзя.'],
     TREE_STALE: ['aborted', 'Маълумот янгиланган. Саҳифани янгилаб, қайта уриниб кўринг.',
       'Ma\'lumot yangilangan. Sahifani yangilab, qayta urinib köring.', 'Данные обновились. Обновите и повторите.'],
   });

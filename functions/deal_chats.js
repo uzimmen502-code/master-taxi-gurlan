@@ -147,6 +147,18 @@ function previewOf(text) {
   return String(text || '').replace(/\s+/g, ' ').trim().slice(0, LIMITS.previewMax);
 }
 
+/**
+ * Push сарлавҳаси: оила чати (`source: family`, tree_family.js `openFamilyChat`) — юборувчининг исми (`names[uid]`);
+ * бошқа чатлар — маҳсулот номи (аввалгидек).
+ */
+function familyChatPushTitle(chat, senderUid) {
+  const c = chat || {};
+  if (c.source === 'family' && c.names && typeof c.names[senderUid] === 'string' && c.names[senderUid]) {
+    return c.names[senderUid];
+  }
+  return c.productTitle || '';
+}
+
 /** Дақиқалик чегара: `{allowed, next}` — соф функция (тест учун). */
 function rateGate(usage, nowMs, perMinute = LIMITS.perMinute) {
   const key = Math.floor(nowMs / 60000);
@@ -305,7 +317,7 @@ function attachDealChats(exportsObj, deps) {
         [`unread.${uid}`]: 0,
         ...(other ? { [`unread.${other}`]: FieldValue.increment(1) } : {}),
       });
-      return { duplicate: false, other, productTitle: chat.productTitle || '' };
+      return { duplicate: false, other, productTitle: familyChatPushTitle(chat, uid) };
     });
 
     let push = 'skipped';
@@ -338,5 +350,5 @@ function attachDealChats(exportsObj, deps) {
 }
 
 module.exports = {
-  attachDealChats, dealChatId, normalizeText, previewOf, rateGate, priceOf, LIMITS, SOURCES,
+  attachDealChats, dealChatId, normalizeText, previewOf, rateGate, priceOf, LIMITS, SOURCES, familyChatPushTitle,
 };

@@ -954,6 +954,59 @@ function attachTreeFamily(exportsObj, deps) {
    * nodeFirstName, relationCode, expiresAtMs, channel, boundToOtherPhone, alreadyInFamily}`. Фақат биринчи исмлар —
    * телефон, сана, сурат ЙЎҚ. Бегона `inviteId` ва йўқ токен — бир хил `TREE_INVITE_NOT_FOUND` (борлиги билинмасин).
    */
+  /**
+   * «Хабар ёзиш» (S2, эга 2026-12-24): `{nodeId}` → `{ok, chatId, created}` — мавжуд «Буюртма ёзиш» чат тизими
+   * (`deal_chats`, source `family`; хабар — sendDealMessage, ўқилди — markDealChatRead, рўйхат — «Хабарлар»).
+   * Шарт: чақирувчи ва тугун БИР оила компонентида, тугун AVA'га уланган (claimedBy), тирик, placeholder эмас, ўзи эмас.
+   * Жавобда рақам ЙЎҚ (§40); чат ҳужжатида аъзолар рақами бор — бошқа AVA чатлари билан бир хил (members, rules —
+   * фақат аъзолар ўқийди), экранда кўрсатилмайди. ID симметрик: `fm-{кичик рақам}_{катта рақам}` (икки томондан битта чат).
+   * 3–4 ўқиш (users, redirect, тугун, чат).
+   */
+  exportsObj.openFamilyChat = functions.runWith({ memory: '256MB', timeoutSeconds: 30 }).https.onCall(async (data, context) => {
+    const started = Date.now();
+    const uid = datingCallerUid(context);
+    const d = data || {};
+    const nodeIn = readId(d.nodeId, 'nodeId');
+    if (!nodeIn) throw badRequest('nodeId');
+    const ctx = await callerOf(uid);
+    const [nodeId] = await treeCore.resolveTreeRedirects([nodeIn]);
+    const snap = await tp(nodeId).get();
+    if (!snap.exists) throw treeError('TREE_NODE_NOT_FOUND', {}, { action: 'openFamilyChat', uid, nodeId });
+    const n = snap.data() || {};
+    if (String(n.componentId || '') !== ctx.cid) throw treeError('TREE_NOT_MEMBER', {}, { action: 'openFamilyChat', uid, nodeId });
+    const other = n.claimedBy ? canonicalUid(String(n.claimedBy)) : '';
+    if (!other || other === uid || nodeId === ctx.selfId || n.isDeceased === true || n.isPlaceholder === true) {
+      throw treeError('TREE_CHAT_UNAVAILABLE', {}, { action: 'openFamilyChat', uid, nodeId });
+    }
+    const [lo, hi] = uid < other ? [uid, other] : [other, uid];
+    const chatRef = db.collection('deal_chats').doc(`fm-${lo}_${hi}`);
+    const first = (v) => String(v || '').trim().split(/\s+/)[0].slice(0, 60);
+    const created = await db.runTransaction(async (t) => {
+      const c = await t.get(chatRef);
+      if (c.exists) return false;
+      t.create(chatRef, {
+        members: [uid, other],
+        buyerId: uid,
+        sellerId: other,
+        productId: '',
+        source: 'family',
+        market: 'family',
+        productTitle: '',
+        productPhoto: '',
+        names: { [uid]: ctx.firstName || '', [other]: first(n.fullName) },
+        nodeIds: { [uid]: ctx.selfId, [other]: nodeId },
+        lastMessage: '',
+        lastFrom: '',
+        unread: { [uid]: 0, [other]: 0 },
+        createdAt: FV.serverTimestamp(),
+        updatedAt: FV.serverTimestamp(),
+      });
+      return true;
+    });
+    log({ action: 'openFamilyChat', result: created ? 'created' : 'existing', user: uid.slice(-4), duration: Date.now() - started });
+    return { ok: true, chatId: chatRef.id, created };
+  });
+
   exportsObj.getTreeInvite = functions.https.onCall(async (data, context) => {
     const uid = datingCallerUid(context);
     const s = await inviteFor(uid, data || {});

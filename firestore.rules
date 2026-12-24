@@ -2680,6 +2680,9 @@ service cloud.firestore {
           // `daily_digest` («Бугун AVA'да», эга 2026-12-17) — internalPhones (телефонлар): мижоз ўқимайди (ҳолат
           // `getMyDigest` жавобида), админ ўқийди; ёзиш — фақат консол/Admin SDK. Тест: daily_digest_rules.test.js
           && (docId != 'daily_digest' || isAdmin())
+          // `family_network` (S5 оилавий тармоқ, эга 2026-12-24): `internalPhones` (телефонлар) — мижоз ўқимайди (ҳолат
+          // `getFamilySettings.features`да), админ ўқийди; ёзиш — фақат CF `adminSetFamilyNetworkSettings`. Тест: family_messages_rules.test.js
+          && (docId != 'family_network' || isAdmin())
           // `sm_commission` (ҳамкор ставкалари — калитлар ҳамкор телефонлари) ва `sm_partner_flow` (эга 2026-12-03 аудит):
           // илова ўқимайди, админ ҳам CF орқали (adminGetSmCommission / adminListSmPartners). Тест: sm_flow_rules.test.js
           && docId != 'sm_commission'
@@ -2730,6 +2733,8 @@ service cloud.firestore {
           && docId != 'birthday_prompt'
           // «Бугун AVA'да» босқичи ва тестерлари (эга 2026-12-17) — клиентдан ҲЕЧ КИМ (audit'сиз ўзгармасин, 41-банд).
           && docId != 'daily_digest'
+          // S5 оилавий тармоқ босқичлари/тестерлари (эга 2026-12-24) — фақат CF `adminSetFamilyNetworkSettings` (версия + admin_audit).
+          && docId != 'family_network'
           // Туғилган кун бонуси суммаси (пул, эга 2026-12-07) — фақат CF `adminSetBirthdayBonusAmount`
           // (версия + admin_audit). Эски `settings/app.birthdayBonusAmount` ҳам клиентдан ёзилмайди (пастда).
           && docId != 'birthday_bonus'
@@ -3794,6 +3799,64 @@ service cloud.firestore {
     }
 
     match /tree_undo_private/{historyId} {
+      allow read, write: if false;
+    }
+
+    // ══════════════════════════════════════
+    // S5 «AVA оилавий тармоғи» (эга 2026-12-24 §17а/§17б): оилавий хабарлар, альбомлар, робот. Ёзиш ФАҚАТ сервер
+    // (family_messages.js / family_robot.js, Admin SDK). Кўриш — фақат фаол олувчи ёзуви эгаси (муаллиф ҳам ёзувга эга):
+    // `family_message_recipients/{messageId}_{телефон}` `active == true`. Олиб ташланган олувчи (`active:false`) — дарҳол
+    // рад. Мижоз ёзадиган ЯГОНА майдон — ўз ёзувидаги `readAt` (== request.time). Тест: family_messages_rules.test.js
+    // ══════════════════════════════════════
+    function famActive(messageId) {
+      let r = /databases/$(database)/documents/family_message_recipients/$(messageId + '_' + userDocIdFromPhoneToken());
+      return userDocIdFromPhoneToken() != '' && exists(r) && get(r).data.active == true;
+    }
+
+    match /family_messages/{messageId} {
+      allow get: if isAuth() && famActive(messageId);
+      allow list, write: if false;
+      match /history/{h} {
+        allow read: if isAuth() && famActive(messageId);
+        allow write: if false;
+      }
+      match /photos/{p} {
+        allow read: if isAuth() && famActive(messageId);
+        allow write: if false;
+      }
+      match /server/{d} {
+        allow read, write: if false;
+      }
+    }
+
+    match /family_message_recipients/{rid} {
+      allow get, list: if isAuth() && userDocIdFromPhoneToken() != ''
+          && resource.data.uid == userDocIdFromPhoneToken();
+      allow update: if isAuth() && userDocIdFromPhoneToken() != ''
+          && resource.data.uid == userDocIdFromPhoneToken()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt'])
+          && request.resource.data.readAt == request.time;
+      allow create, delete: if false;
+    }
+
+    // Хизмат коллекциялари — мижозга тўлиқ ёпиқ (тарқатиш иши, кунлик хулоса навбати, созлама, робот кун ҳужжатлари ва
+    // маркерлари). Ҳолат мижозга callable'лар орқали (getFamilySettings, getMyDigest.family).
+    match /family_notify_jobs/{id} {
+      allow read, write: if false;
+    }
+    match /family_confirm_digest/{id} {
+      allow read, write: if false;
+    }
+    match /family_settings/{uid} {
+      allow read, write: if false;
+    }
+    match /family_robot_daily/{id} {
+      allow read, write: if false;
+    }
+    match /family_robot_runs/{id} {
+      allow read, write: if false;
+    }
+    match /family_robot_marks/{id} {
       allow read, write: if false;
     }
 

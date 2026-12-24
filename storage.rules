@@ -234,6 +234,32 @@ service firebase.storage {
       allow delete: if request.auth != null && (isCircleAlbumMember() || isCatalogAdmin());
     }
 
+    // S5 «AVA оилавий тармоғи» альбомлари (эга 2026-12-24 §17а-6, §23 «битта нусха, рухсатли кириш»): ўқиш — ФАҚАТ
+    // хабарнинг фаол олувчиси (`family_message_recipients/{messageId}_{телефон}.active == true`, Firestore cross-service —
+    // circles/restaurant_images каби); download URL Firestore'да САҚЛАНМАЙДИ. Ёзиш — фақат янги файл (create), расм, < 8 MB,
+    // `[A-Za-z0-9_-]{8,40}.jpg`; `_tmp/` — хабардан олдинги муқова (ўқиш ёпиқ, сервер кўчиради, 24 соатда ўчади).
+    // `uploaderKey` (sha256(телефон)[0:16]) rules'да текширилмайди — рўйхатга олиш (addFamilyAlbumPhotos) сервер текширади.
+    // Ўзгартириш/ўчириш — фақат сервер. Тест: functions/test/storage_family_albums_rules.test.js
+    match /family_albums/{messageId}/{uploaderKey}/{fileName} {
+      function famRecipient() {
+        let p = request.auth != null && request.auth.token.phone_number is string
+            ? request.auth.token.phone_number.replace('\\+', '')
+            : '';
+        let r = /databases/(default)/documents/family_message_recipients/$(messageId + '_' + p);
+        return p != '' && firestore.exists(r) && firestore.get(r).data.active == true;
+      }
+      allow get: if request.auth != null && messageId != '_tmp' && famRecipient();
+      allow list: if false; // рўйхат — сервер `photos` ҳужжатларидан (файл номлари/калитлар очилмасин)
+      allow create: if request.auth != null
+          && resource == null // устидан ёзиш йўқ (мавжуд файл устига put ҳам create деб баҳоланди — тест SA3 #4)
+          && (messageId == '_tmp' || famRecipient())
+          && uploaderKey.matches('[0-9a-f]{16}')
+          && fileName.matches('[A-Za-z0-9_-]{8,40}\\.jpg')
+          && request.resource.size < 8 * 1024 * 1024
+          && request.resource.contentType.matches('image/.*');
+      allow update, delete: if false;
+    }
+
     // Foydalanuvchi profil fotosi (Qarindoshlar «Мен» bilan sinxron).
     match /profiles/{userId}/{fileName} {
       allow get: if true;

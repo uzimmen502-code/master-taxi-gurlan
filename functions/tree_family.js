@@ -2,12 +2,19 @@
  * AVA оилавий тармоғи — янги шажара callable'лари (S1 §7-9, §13; эга 2026-12-24 «розиман», «ҳа, албатта бошла»).
  *
  * `attachTreeFamily(exports, deps)`:
- *   getFamilyView — ego нигоҳидан бутун компонент (қариндошлик кодлари — tree_kinship.js; клиент 3 тилда кўрсатади),
- *                   кеш нусха + fingerprint (§7; tree_core.loadComponentView).
- * Сервер фақат КОД қайтаради. Телефон, `claimedBy`, `ownerUid` жавобда ЙЎҚ (§40) — `claimed: bool`.
- * Тугун (`tree_persons`) ва кеш (`tree_components`) — фақат сервер ёзади (rules ёпиқ).
+ *   getFamilyView        — ego нигоҳидан бутун компонент (қариндошлик кодлари — tree_kinship.js; клиент 3 тилда кўрсатади),
+ *                          кеш нусха + fingerprint (§7; tree_core.loadComponentView).
+ *   addTreeRelative      — бир экранда қўшиш: 9 чип + «Бошқалар» (бошқа anchor), placeholder, existingNodeId боғлаш (§8).
+ *   updateTreePerson     — қисман таҳрир (S0 қулфи, TREE_STALE, жинс/ота-она роли) (§9.1).
+ *   setTreeMarriage      — ажрашиш / маълумот хатоси / никоҳ (§9.2).
+ *   setTreePersonDeceased — вафот (исталган аъзо, K6), туғилган кун эслатмалари тўхтайди (§9.3).
+ * Ҳамма янги амаллар: битта транзакция, `tree_ops/{uid}_{opId}` (бир opId — бир натижа), тарих v2 + Undo v2 (§11,
+ * tree_core.undoV2), кейин шахсий нусхалар (I4). Сервер фақат КОД қайтаради (3 тилда хато матни — tree_core.treeError).
+ * Телефон, `claimedBy`, `ownerUid` жавобда ЙЎҚ (§40) — `claimed: bool`. Телефон тугунга ёзилмайди — фақат қўшувчининг
+ * шахсий ёзувида. Тугун (`tree_persons`), кеш (`tree_components`), `tree_ops` — фақат сервер ёзади (rules ёпиқ).
  *
- * Боғлиқликлар (index.js беради): functions, db, treeCore (tree_core.makeTreeCore), datingCallerUid.
+ * Боғлиқликлар (index.js беради): functions, db, admin, treeCore (tree_core.makeTreeCore), datingCallerUid, canonicalUid,
+ * notifyUserInApp.
  */
 'use strict';
 

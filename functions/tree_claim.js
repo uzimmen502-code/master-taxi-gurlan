@@ -94,7 +94,7 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
   /// `queued`). Телефон тасдиғи (D-S3) ва таклиф юборувчи текшируви (Q7) — чақирувчи (respondTreeLinkInvite / миграция).
   /// Қайтаради: { status:'accepted', componentId, personId, conflicts, inviteId, fromUid, replay?, resumed?, alreadySelf? }
   /// ёки эски шакл учун { status } (таклиф ёпиқ ва ўзиники эмас — push таклифи).
-  async function claimCore({ uid, invRef, allowStatuses = ['pending'], action = 'respondTreeLinkInvite' }) {
+  async function claimCore({ uid, invRef, allowStatuses = ['pending'], action = 'respondTreeLinkInvite', bonus = true }) {
     const started = Date.now();
     const me = await core.ensureTreeForUid(uid);
     let plan = null;
@@ -227,8 +227,9 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
     }
     if (plan.step <= CLAIM_STEP.SELF) {
       await moveSelfRecord(uid, plan.victimId, plan.survivorId);
-      await invRef.set({ status: 'accepted', respondedAt: ts(), mergedInto: plan.survivorId, claim: { step: CLAIM_STEP.DONE } },
-        { merge: true });
+      // Бонус қадами (§10.4) — фақат «Ҳа, бу менман»да; миграцияда БЕРИЛМАЙДИ (FamilyLinks'да аввал берилган).
+      await invRef.set({ status: 'accepted', respondedAt: ts(), mergedInto: plan.survivorId, claim: { step: CLAIM_STEP.DONE },
+        bonus: bonus ? { state: 'pending' } : { state: 'skipped', code: 'MIGRATION' } }, { merge: true });
     }
     // Шу тугундан бошқа `pending` таклифлар энди керак эмас (T2'дан кейин сўров).
     const others = await db.collection('tree_link_invites').where('fromNodeId', '==', plan.survivorId)

@@ -266,8 +266,11 @@ async function main() {
     // Профил ўзгармаган — «Мен» синхрони ҲЕЧ НАРСА ёзмайди (S1 syncSelf diff, эга 2026-12-24 «розиман»; аввал ҳар
     // чақирувда relatives/{O}/people/{self} + tree_persons/{self} `updatedAt` билан қайта ёзиларди ва триггер ишларди).
     assert.deepStrictEqual(m.writes, []);
-    // users/O 1 + «Мен» 2 (шахсий ёзув + тугун, битта getAll) + ro'yxat 9 + ogohlantirish 4 + users (R2, R4) 2 = 18.
-    assert.strictEqual(m.reads, 18, JSON.stringify(m));
+    // users/O 1 + «Мен» 2 (шахсий ёзув + тугун, битта getAll) + ro'yxat 9 + ogohlantirish 4 + users (R2, R4) 2 = 18
+    // + 1: узилган claim'ни давом эттириш сўрови (`tree_link_invites` toUid+claiming, бўш натижа = 1 ўқиш; S1 §10.3
+    // PROPOSED, эга 2026-12-24 «розиман»).
+    assert.strictEqual(m.reads, 19, JSON.stringify(m));
+    assert.deepStrictEqual(m.queries.filter((q) => q.includes('tree_link_invites')).length, 1, m.queries.join(', '));
     assert.deepStrictEqual(norm(fresh.s2), norm(fresh.s1));
     console.log(`   2-chaqiruv: o'qish=${m.reads}, yozuv=${m.writes.length}`);
   });

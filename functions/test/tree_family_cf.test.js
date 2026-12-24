@@ -135,8 +135,9 @@ async function seed() {
   const w = (p, d) => db.doc(p).set(d);
   const n = (id, d) => w(`tree_persons/${id}`, { fullName: '', photoUrl: '', photoPath: '', gender: '', birthDate: null, fatherId: null,
     motherId: null, spouseId: null, componentId: 'cmp_V', updatedAt: FV.serverTimestamp(), ...d });
+  // S1 Q7 (эга 12-24 «ҳа»): таклиф юборувчи рақами тасдиқланган (D3 — TREE_NODE_DECEASED ҳақида).
   await w(`users/${V}`, { name: 'Vali Karimov', phone: `+${V}`, gender: 'male', birthDate: '1990-05-05', appLang: 'uz_Cyrl',
-    treeComponentId: 'cmp_V', treePersonId: 'selfV', treeBackfillV: 1 });
+    treeComponentId: 'cmp_V', treePersonId: 'selfV', treeBackfillV: 1, phoneVerified: true, phoneVerifiedPhone: V });
   await n('selfV', { fullName: 'Vali Karimov', gender: 'male', birthDate: day('1990-05-05'), claimedBy: V, ownerUid: V, createdBy: V });
   await w(`relatives/${V}/people/selfV`, { fullName: 'Vali Karimov', isSelf: true, relationDegree: 'Мен', phone: `+${V}`,
     gender: 'male', birthDate: day('1990-05-05') });

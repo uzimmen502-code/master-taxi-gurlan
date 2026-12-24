@@ -126,6 +126,10 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady, 
       claimedBy: uid,
       componentId,
     };
+    // S1 §10.3 (PROPOSED, data integrity): профилда бўш жинс/туғилган сана тугундаги қийматни ЎЧИРМАЙДИ — claim'да X'га
+    // қариндошлар киритган сана профили тўлдирилмаган одам туфайли йўқолмасин (исм ва расм — профил устун, эскидек).
+    if (node && !fields.gender && node.gender) delete want.gender;
+    if (node && !fields.birthDate && node.birthDate) delete want.birthDate;
     // Ўз «Мен»ини қайтариб олиш (бошқа одам эгаллаган эди — юқоридаги истисно).
     const reclaim = !!node && !treeSelfNodeIsMine(node, uid);
     const nodePatch = {};
@@ -136,6 +140,8 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady, 
     const merged = { ...(node || {}), ...nodePatch };
     const cur = snap.exists ? (snap.data() || {}) : null;
     const recWant = { ...fields };
+    if (!fields.gender && merged.gender) recWant.gender = merged.gender;
+    if (!fields.birthDate && merged.birthDate) recWant.birthDate = merged.birthDate;
     // Эгалланган тугундан (reclaim) боғланишлар «Мен» ёзувига ОЛИНМАЙДИ — ёзувдаги эски (тўғри) қийматлар сақланади.
     if (!reclaim) for (const k of TREE_LINK_FIELDS) if (cur || merged[k]) recWant[k] = merged[k] || null;
     const recPatch = {};

@@ -3770,6 +3770,21 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // S1 оилавий тармоқ (спец §4.3, §4.6, §14.2; эга 2026-12-24 «розиман») — ФАҚАТ СЕРВЕР, мижозга тўлиқ ёпиқ (ўқиш ҳам,
+    // админ клиенти ҳам). `tree_components/{componentId}` + `snap/{i}` — getFamilyView кеш нусхаси (fingerprint, ихчам
+    // қаторлар, lease); ичида `claimedBy` (телефон) бор — мижоз фақат callable жавобини олади. `tree_ops/{uid}_{opId}` —
+    // операция идемпотентлиги: мижоз олдиндан ёзса, сервер сохта «натижа»ни қайтарарди. Тест: tree_family_rules.test.js
+    match /tree_components/{componentId} {
+      allow read, write: if false;
+      match /snap/{part} {
+        allow read, write: if false;
+      }
+    }
+
+    match /tree_ops/{opId} {
+      allow read, write: if false;
+    }
+
     // Qarindoshlarim — SHAXSIY (ulashilmaydi). Faqat egasi (userId = phone).
     match /relative_phone_watchers/{phone} {
       allow read, write: if false;
@@ -3783,16 +3798,32 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Шахсий ёзувдаги СЕРВЕР майдонлари (S1 оилавий тармоқ, спец §4.2/§14.1; эга 2026-12-24 «розиман»): шажара тугунидан
+    // нусха — вафот ва фақат йили маълум сана (`isDeceased`, `deathDate`, `deathYear`, `birthYear`) ва FamilyLinks жуфти
+    // калити (`linkPairKey`). Фақат Cloud Functions (Admin SDK) ёзади: клиент ўзига `isDeceased` қўйиб туғилган кун
+    // эслатмасини/индексини (holiday.js) ўчирмасин, `linkPairKey`ни бошқа ёзувга ёзиб FamilyLinks ва миграция қайси ёзувни
+    // ишлатишини ўзгартирмасин. Илова (web 158, APK ≤ 159) буларни ёзмайди ва фақат `set(merge)` қилади
+    // (relatives_repository.dart updatePerson / updatePersonCrm). Рўйхат ШУ ЕРДА битта. Тест: tree_family_rules.test.js
+    function relativePersonServerFields() {
+      return ['isDeceased', 'deathDate', 'deathYear', 'birthYear', 'linkPairKey'];
+    }
+
     match /relatives/{userId}/people/{personId} {
       allow read: if isOwner(userId);
       // isSelf maydoni klient yozuvida bo'lmasa ham yangi qarindosh ruxsat —
       // `field != true` yo'q maydon uchun false berishi mumkin (audit regressiyasi).
+      // Сервер майдони калити (қиймати бўш бўлса ҳам) — рад.
       allow create: if isOwner(userId)
           && (!('isSelf' in request.resource.data)
-              || request.resource.data.isSelf != true);
+              || request.resource.data.isSelf != true)
+          && !request.resource.data.keys().hasAny(relativePersonServerFields());
+      // Сервер майдонлари: `diff` — merge ёзувида `keys()` эски сервер қийматларини ҳам ўз ичига олади (CRM таҳрири
+      // ўтсин); қўшиш, ўзгартириш ва ўчириш (merge'сиз тўлиқ set ҳам) — рад; ўша қийматни қайта юбориш — ўтади.
       allow update: if isOwner(userId)
           && (!request.resource.data.keys().hasAny(['isSelf'])
-              || request.resource.data.isSelf == resource.data.isSelf);
+              || request.resource.data.isSelf == resource.data.isSelf)
+          && !request.resource.data.diff(resource.data).affectedKeys()
+               .hasAny(relativePersonServerFields());
       // O'chirish faqat deleteRelativePerson CF orqali (Admin SDK).
       allow delete: if false;
     }

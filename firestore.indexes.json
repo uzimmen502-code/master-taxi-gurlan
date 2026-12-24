@@ -510,6 +510,20 @@
       ]
     },
     {
+      "collectionGroup": "tree_persons",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "componentId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "updatedAt",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
       "collectionGroup": "tree_link_invites",
       "queryScope": "COLLECTION",
       "fields": [

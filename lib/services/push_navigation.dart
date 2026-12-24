@@ -853,7 +853,12 @@ class PushNavigation {
         type == 'tree_link_invite') {
       await nav.push(
         MaterialPageRoute(
-          builder: (_) => RelativesScreen(openTreeInvites: type == 'tree_link_invite' || tab == 'tree'),
+          builder: (_) => RelativesScreen(
+            openTreeInvites: type == 'tree_link_invite' || tab == 'tree',
+            // S5 оилавий хабар push'и (сервер family_messages.js / family_robot.js: tab 'messages', messageId).
+            openMessages: tab == 'messages',
+            openMessageId: (data['messageId'] ?? '').trim(),
+          ),
         ),
       );
       return;

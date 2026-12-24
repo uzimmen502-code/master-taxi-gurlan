@@ -567,6 +567,8 @@ class _HomeViewState extends State<_HomeView> {
             await _push(ShopStatsScreen(phone: phone));
           case 'relatives_dates':
             await _openGated('circles', const RelativesScreen());
+          case 'relatives_message':
+            await _openGated('circles', RelativesScreen(openMessages: true, openMessageId: a.params['messageId']));
           case 'business_map':
             await _openGated('business_map', const BusinessMapScreen());
           case 'factories':

@@ -260,6 +260,8 @@ String _avaDigestRowText(BuildContext context, AvaDigestRow r) {
   if (r.kind == AvaDigestRowKind.parcelSent || r.kind == AvaDigestRowKind.parcelIncoming) {
     params['status'] = avaDigestParcelStatus(context, params['status'] ?? '');
   }
+  // S5 робот: исмсиз тугун — қариндошлик номи (`kin_<code>`, сервер коди).
+  if ((params['name'] ?? '').isEmpty && (params['code'] ?? '').isNotEmpty) params['name'] = context.tr('kin_${params['code']}');
   return context.trMsg(r.textKey, params: params);
 }
 
@@ -525,6 +527,7 @@ class _AvaDigestCompactCard extends StatelessWidget {
         AvaDigestRowKind.views => Icons.visibility_outlined,
         AvaDigestRowKind.parcelSent || AvaDigestRowKind.parcelIncoming => Icons.local_shipping_outlined,
         AvaDigestRowKind.birthday => Icons.cake_outlined,
+        AvaDigestRowKind.familyEvent => Icons.event_note_outlined,
         _ => Icons.circle_outlined,
       };
 

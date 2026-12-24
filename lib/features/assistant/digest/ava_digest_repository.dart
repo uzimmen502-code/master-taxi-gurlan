@@ -233,6 +233,15 @@ class AvaDigestRepository {
     }
   }
 
+  /// S5 робот пуфакчаси учун: қурилмадаги охирги `getMyDigest` жавоби (шу фойдаланувчи, бугунги). Тармоқ ЙЎҚ.
+  Future<AvaDigestPersonal> cachedPersonal({required String phone}) async {
+    final cached = _read(await _p(), kPersonalKey);
+    final at = cached?['at'];
+    if (cached == null || at is! int || phone.length < 9 || cached['uid'] != phone) return AvaDigestPersonal.off;
+    if (avaDigestDayKey(DateTime.fromMillisecondsSinceEpoch(at)) != avaDigestDayKey(_now())) return AvaDigestPersonal.off;
+    return AvaDigestPersonal.fromMap(cached['data']);
+  }
+
   /// Совуқ очилиш саломи учун (эга 2026-12-19, «дайжест сонлари, янги ўқишсиз»): қурилмадаги дайжест кэшидан шу
   /// туманнинг БУГУНГИ «Ҳудуд янгиликлари» сонлари йиғиндиси. Тармоқ ЙЎҚ; кэш йўқ, бошқа туман ёки бошқа кун — 0.
   Future<int> cachedNewsTotal({required String districtId}) async {

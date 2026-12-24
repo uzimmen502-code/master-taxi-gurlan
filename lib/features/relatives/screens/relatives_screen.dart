@@ -18,6 +18,7 @@ import '../../assistant/guide/ava_guide.dart';
 import '../../supermarket/data/holiday_repository.dart';
 import '../../supermarket/screens/sm_holiday_screen.dart' show openHolidayBasket;
 import '../data/family_api.dart';
+import '../data/family_messages_api.dart';
 import '../data/family_view.dart';
 import '../data/family_view_store.dart';
 import '../data/pending_tree_invite.dart';
@@ -32,6 +33,8 @@ import 'family_add_screen.dart';
 import 'family_claim_screen.dart';
 import 'family_direction_screen.dart';
 import 'family_generations_screen.dart';
+import 'family_message_compose_screen.dart';
+import 'family_messages_screen.dart';
 import 'tree_history_screen.dart';
 
 /// «Қариндошларим» — оилавий тармоқ бош экрани (S2, эга тасдиқлаган макет 2026-12-24, Main.dc.html):
@@ -50,6 +53,9 @@ class RelativesScreen extends StatefulWidget {
     this.incomingInvites,
     this.oldDatesAdd,
     this.oldEvents,
+    this.messagesApi,
+    this.openMessages = false,
+    this.openMessageId,
   });
 
   /// `ensureMyTree` (idempotent, server sinxroni: eski ro'yxat shajaraga ko'chadi, tugallanmagan claim davomi) —
@@ -82,12 +88,26 @@ class RelativesScreen extends StatefulWidget {
   /// Келган (AVA push) таклифлар — тест учун; бўлмаса [TreeRepository.watchIncomingInvites].
   final Stream<List<TreeLinkInvite>>? incomingInvites;
 
-  /// Эски «Саналар»дан танланганларни оилавий хабар қилиш (S5 `sendFamilyMessage` — ҳали ЙЎҚ). null — бир марталик
-  /// рўйхат кўрсатилмайди ([FamilyOldDates]); S5 чиққанда шу ерга уланади.
+  /// Эски «Саналар»дан танланганларни оилавий хабар қилиш (тест учун). null — оилавий хабарлар очиқ бўлса
+  /// (`getFamilySettings.features.messages`) ҳар бири учун ёзиш экрани олдиндан тўлдирилиб очилади
+  /// ([familyPrefillFromOldEvent], S5 `sendFamilyMessage`); ёпиқ бўлса рўйхат кўрсатилмайди ([FamilyOldDates]).
   final Future<void> Function(List<RelativeEvent> picked)? oldDatesAdd;
 
   /// Тест учун (бўлмаса [RelativesRepository.watchEvents] — фақат [oldDatesAdd] берилса ўқилади).
   final Future<List<RelativeEvent>> Function()? oldEvents;
+
+  /// S5 оилавий хабарлар (тест учун; бўлмаса [FirebaseFamilyMessagesApi]).
+  final FamilyMessagesApi? messagesApi;
+
+  /// Push `screen:'relatives', tab:'messages'` — «Оилавий хабарлар» очилади ([openMessageId] — тафсилот ҳам).
+  final bool openMessages;
+  final String? openMessageId;
+
+  /// Босқичлар (features) — сессияда 30 дақиқа кеш (ҳар очилишда callable эмас, 37-банд).
+  static ({String uid, FamilySettingsState state, DateTime at})? _featuresCache;
+
+  @visibleForTesting
+  static void resetFeaturesCacheForTest() => _featuresCache = null;
 
   @override
   State<RelativesScreen> createState() => _RelativesScreenState();
@@ -105,6 +125,11 @@ class _RelativesScreenState extends State<RelativesScreen> {
 
   /// «Саватча тайёрлаш» — туғилган кун саватчаси очиқ бўлсагина (эга 2026-11-26).
   bool _birthdayBasket = false;
+
+  /// S5: шу фойдаланувчига очиқ қисмлар (сервер босқичлари). null — ҳали маълум эмас / хато (кўрсатилмайди).
+  FamilySettingsState? _features;
+  late final FamilyMessagesApi _messagesApi = widget.messagesApi ?? FirebaseFamilyMessagesApi();
+  bool _messagesOpened = false;
 
   @override
   void initState() {
@@ -143,18 +168,62 @@ class _RelativesScreenState extends State<RelativesScreen> {
     _ensureTreeOnce(phone, store);
     if (widget.openTreeInvites) unawaited(_promptInvites());
     final uid = phone;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (widget.openMessages && !_messagesOpened) {
+      _messagesOpened = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_openMessages(messageId: widget.openMessageId));
+      });
+    }
+    unawaited(_loadFeatures(uid).then((f) {
       if (!mounted) return;
+      final onAdd = widget.oldDatesAdd ?? (f?.messages == true ? _addOldDates : null);
       unawaited(FamilyOldDates.maybeShow(context,
           uid: uid,
           load: widget.oldEvents ?? () => RelativesRepository().watchEvents(uid).first,
-          onAdd: widget.oldDatesAdd));
-    });
+          onAdd: onAdd));
+    }));
     if (widget.openAddForm && !_addOpened) {
       _addOpened = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _openAdd();
       });
+    }
+  }
+
+  Future<FamilySettingsState?> _loadFeatures(String uid) async {
+    final c = RelativesScreen._featuresCache;
+    if (c != null && c.uid == uid && DateTime.now().difference(c.at) < const Duration(minutes: 30)) {
+      if (mounted) setState(() => _features = c.state);
+      return c.state;
+    }
+    try {
+      final st = await _messagesApi.getSettings();
+      RelativesScreen._featuresCache = (uid: uid, state: st, at: DateTime.now());
+      if (mounted) setState(() => _features = st);
+      return st;
+    } catch (e) {
+      debugPrint('[Family] action=getFamilySettings result=error errorCode=${familyErrorCode(e)} ${e.runtimeType}');
+      return null;
+    }
+  }
+
+  Future<void> _openMessages({String? messageId}) async {
+    final store = _store;
+    if (store == null) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => FamilyMessagesScreen(store: store, api: _messagesApi, openMessageId: messageId),
+    ));
+  }
+
+  /// Эски «Саналар»дан танланганлар — ҳар бири учун ёзиш экрани (олувчиларни одам ўзи танлайди).
+  Future<void> _addOldDates(List<RelativeEvent> picked) async {
+    final store = _store;
+    if (store == null) return;
+    for (final e in picked) {
+      if (!mounted) return;
+      await Navigator.of(context).push<String>(MaterialPageRoute(
+        builder: (_) => FamilyMessageComposeScreen(store: store, api: _messagesApi, prefill: familyPrefillFromOldEvent(e)),
+      ));
     }
   }
 
@@ -382,6 +451,16 @@ class _RelativesScreenState extends State<RelativesScreen> {
             onTap: _openGenerations,
           ),
         ),
+        if (_features?.messages == true) ...[
+          const SizedBox(height: 12),
+          _rowTile(
+            key: 'fam_msg_open',
+            icon: Icons.forum_outlined,
+            title: context.tr('fam_msg_title'),
+            subtitle: context.tr('fam_msg_entry_sub'),
+            onTap: () => _openMessages(),
+          ),
+        ],
       ],
       if (upcoming.isNotEmpty) ...[
         const SizedBox(height: 16),

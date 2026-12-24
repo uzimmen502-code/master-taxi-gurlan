@@ -143,6 +143,49 @@ class AvaParcel {
   final String toDistrict;
 }
 
+/// S5 робот банди (`getMyDigest.family.items`, сервер family_robot.js): `bd` — қариндош туғилган куни (ном, код,
+/// неча кун), `cer` — маросим (хабар, тур, сарлавҳа, таъзия — [calm]). Бузуқ банд ташланади.
+@immutable
+class AvaFamilyItem {
+  const AvaFamilyItem({
+    required this.kind,
+    required this.key,
+    required this.daysLeft,
+    this.name = '',
+    this.code = '',
+    this.messageId = '',
+    this.type = '',
+    this.title = '',
+    this.calm = false,
+    this.basket = false,
+  });
+  final String kind;
+  final String key;
+  final int daysLeft;
+  final String name;
+  final String code;
+  final String messageId;
+  final String type;
+  final String title;
+  final bool calm;
+  final bool basket;
+
+  static AvaFamilyItem? fromMap(Map<String, dynamic> m) {
+    final k = _str(m['k']);
+    final key = _str(m['key']);
+    final d = m['daysLeft'];
+    if (key.isEmpty || d is! int || d < 0) return null;
+    if (k == 'bd') {
+      return AvaFamilyItem(kind: k, key: key, daysLeft: d, name: _str(m['name']), code: _str(m['code']), basket: m['basket'] == true);
+    }
+    if (k == 'cer' && _str(m['messageId']).isNotEmpty) {
+      return AvaFamilyItem(
+          kind: k, key: key, daysLeft: d, messageId: _str(m['messageId']), type: _str(m['type']), title: _str(m['title']), calm: m['calm'] == true);
+    }
+    return null;
+  }
+}
+
 @immutable
 class AvaBirthday {
   const AvaBirthday(this.personId, this.daysLeft);
@@ -162,6 +205,7 @@ class AvaDigestPersonal {
     this.viewsTotal,
     this.parcels = const [],
     this.birthdays = const [],
+    this.family = const [],
   });
 
   static const off = AvaDigestPersonal();
@@ -173,6 +217,9 @@ class AvaDigestPersonal {
   final int? viewsTotal;
   final List<AvaParcel> parcels;
   final List<AvaBirthday> birthdays;
+
+  /// S5 робот бандлари (эски серверда йўқ — бўш). Бор бўлса эски [birthdays] қаторлари кўрсатилмайди (спец §9.3).
+  final List<AvaFamilyItem> family;
 
   /// Бузуқ/эски жавоб йиқитмайди (26-банд): нотўғри қатор ташланади.
   static AvaDigestPersonal fromMap(Object? raw) {
@@ -220,8 +267,13 @@ class AvaDigestPersonal {
         if (_str(b['personId']).isNotEmpty && b['daysLeft'] is int && (b['daysLeft'] as int) >= 0)
           AvaBirthday(_str(b['personId']), b['daysLeft'] as int),
     ];
+    final family = <AvaFamilyItem>[
+      for (final it in _maps(_map(m['family'])['items']))
+        if (AvaFamilyItem.fromMap(it) case final f?) f,
+    ];
     return AvaDigestPersonal(
       enabled: true,
+      family: family,
       favoriteDrops: drops,
       searches: searches,
       viewsToday: today,
@@ -240,6 +292,9 @@ enum AvaDigestRowKind {
   parcelSent,
   parcelIncoming,
   birthday,
+
+  /// S5 маросим (тўй, йиғин, таъзия …) — робот банди.
+  familyEvent,
   news,
   price,
   otherRegion,
@@ -327,7 +382,22 @@ List<AvaDigestRow> avaDigestWaitingRows(
       action: AvaDigestAction.nav('logistics.order', {'orderId': x.orderId}),
     ));
   }
-  for (final b in p.birthdays) {
+  for (final f in p.family) {
+    final bd = f.kind == 'bd';
+    rows.add(AvaDigestRow(
+      kind: bd ? AvaDigestRowKind.birthday : AvaDigestRowKind.familyEvent,
+      id: 'fam_${f.key}${f.basket ? '_basket' : ''}',
+      textKey: bd
+          ? (f.daysLeft == 0 ? 'digest_w_fam_bd_today' : 'digest_w_fam_bd')
+          : (f.daysLeft == 0 ? 'digest_w_fam_cer_today' : 'digest_w_fam_cer'),
+      params: {'name': f.name, 'code': f.code, 'title': f.title, 'days': '${f.daysLeft}'},
+      action: bd
+          ? const AvaDigestAction.screen('relatives_dates')
+          : AvaDigestAction('screen', 'relatives_message', {'messageId': f.messageId}),
+    ));
+  }
+  // Янги робот маълумоти бор — эски туғилган кун қатори такрорланмайди (спец §9.3).
+  for (final b in p.family.isEmpty ? p.birthdays : const <AvaBirthday>[]) {
     rows.add(AvaDigestRow(
       kind: AvaDigestRowKind.birthday,
       id: 'bd_${b.personId}',

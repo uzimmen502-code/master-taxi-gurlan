@@ -16,14 +16,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../restaurants/restaurants_l10n_harness.dart';
 import 'family_network_test_support.dart';
 
-/// Сервер `functions/tree_kinship_codes.json` (codesV 1, feat/family-network-srv @3c451400) кодлари — ҳаммасининг
+/// Сервер `functions/tree_kinship_codes.json` (codesV 2 — 12-24 younger_brother_wife, feat/family-network-srv) кодлари — ҳаммасининг
 /// `kin_<code>` ёрлиғи 3 тилда бўлиши шарт (бўлмаса «Қариндош» чиқади).
 const _serverCodes = [
   'self', 'father', 'mother', 'parent', 'stepfather', 'stepmother', 'husband', 'wife', 'spouse', 'ex_husband', 'ex_wife',
   'ex_spouse', 'son', 'daughter', 'child', 'stepson', 'stepdaughter', 'stepchild', 'elder_brother', 'younger_brother',
   'brother', 'elder_sister', 'younger_sister', 'sister', 'sibling', 'grandson', 'granddaughter', 'grandchild',
   'great_grandchild', 'great_great_grandchild', 'descendant', 'nephew', 'niece', 'sibling_child', 'grand_nephew',
-  'daughter_in_law', 'son_in_law', 'child_spouse', 'brother_wife', 'sister_husband', 'sibling_spouse', 'grandchild_spouse',
+  'daughter_in_law', 'son_in_law', 'child_spouse', 'brother_wife', 'younger_brother_wife', 'sister_husband', 'sibling_spouse', 'grandchild_spouse',
   'nephew_spouse', 'grandfather', 'grandmother', 'grandparent', 'great_grandfather', 'great_grandmother',
   'great_grandparent', 'ancestor', 'grandparent_spouse', 'paternal_uncle', 'paternal_aunt', 'maternal_uncle',
   'maternal_aunt', 'parent_sibling', 'parent_sibling_spouse', 'paternal_uncle_child', 'paternal_aunt_child',

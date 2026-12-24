@@ -31,6 +31,8 @@
  *       T1'дан кейин таклифни қайта ўқиш, restamp бошидаги қулф транзакцияси (−3)
  *       Аудит 2 (fix2 2026-12-24): 71 → 72 — бонус link транзакцияси таклиф ҳали `accepted`лигини қайта ўқийди (+1, A2-4:
  *       Undo пойгасида фаол link қолмасин). Компонент ҳажмига боғлиқ эмас (5 → 65 тугунда ҳам 72).
+ *       «AVA оилавий бонус» (2026-12-24): 72 → 73 — treeBonusStep `incentive_programs/ava_family_bonus` конфигини бир марта
+ *       ўқийди (двигател танлови; recordTreeLink шу қийматни қайта ишлатади). Компонент ҳажмига боғлиқ эмас.
  */
 'use strict';
 const assert = require('assert');
@@ -415,10 +417,10 @@ async function main() {
     assert.deepStrictEqual([r.status, r.personId], ['accepted', 'nU']);
     return m;
   };
-  await check('R4 claim (yangi foydalanuvchi, bonus bilan) <= 72 o\'qish; taklif qiluvchi oilasi 5 -> 65 tugun - o\'qish o\'zgarmaydi', async () => {
+  await check('R4 claim (yangi foydalanuvchi, bonus bilan) <= 73 o\'qish; taklif qiluvchi oilasi 5 -> 65 tugun - o\'qish o\'zgarmaydi', async () => {
     const small = await claimCost(0);
     const big = await claimCost(60);
-    assert.ok(small.reads <= 72, `reads ${small.reads} ${JSON.stringify(small.by)} big ${big.reads} ${JSON.stringify(big.by)}`);
+    assert.ok(small.reads <= 73, `reads ${small.reads} ${JSON.stringify(small.by)} big ${big.reads} ${JSON.stringify(big.by)}`);
     assert.deepStrictEqual([big.reads, big.nodeDocs], [small.reads, small.nodeDocs], `small ${JSON.stringify(small)}, big ${JSON.stringify(big)}`);
     console.log(`  R4 claim: reads=${small.reads} nodeDocs=${small.nodeDocs} writes=${small.writes}`);
   });

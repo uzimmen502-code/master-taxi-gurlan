@@ -20129,7 +20129,7 @@ async function treeBonusStep(inviteId) {
   const toKey = familyLinksModule.personKeyOf(claimer);
   const names = fromKey && toKey ? { [fromKey]: firstNameOf(fu.name || iNode.fullName), [toKey]: firstNameOf(xNode.fullName) } : null;
   // Аудит 2 (A2-4): link транзакцияси таклиф ҳали `accepted`лигини қайта текширади (Undo пойгаси — фаол link қолмасин).
-  const r = await familyLinksApi.recordTreeLink({ fromKey, toKey, relation, reverse, treeInviteId: inviteId, newUser, names,
+  const r = await familyLinksApi.recordTreeLink({ fromKey, toKey, relation, reverse, treeInviteId: inviteId, newUser, names, fbConfig: fbCfg,
     treeInviteRef: invRef });
   if (r.waiting) {
     // Бир томон рақамини тасдиқламаган / туғилган санаси йўқ — retryDays (сукут 30, Q17) кутилади (onUserProfileReady).

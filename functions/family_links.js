@@ -593,7 +593,9 @@ function attachFamilyLinks(exportsObj, deps) {
     const fromKey = personKeyOf(a.fromKey);
     const toKey = personKeyOf(a.toKey);
     // «AVA оилавий бонус» ёқилган бўлса — янги двигател (бобо/буви/набира, поғона, иккала томон шарти); акс ҳолда эскидек.
-    const fbCfg = deps.familyBonus ? await deps.familyBonus.relativeConfig() : null;
+    // treeBonusStep конфигни аллақачон ўқиган бўлса — шу (битта claim'га битта ўқиш; tree_quiescence R4).
+    const fbCfg = Object.prototype.hasOwnProperty.call(a, 'fbConfig') ? a.fbConfig
+      : (deps.familyBonus ? await deps.familyBonus.relativeConfig() : null);
     const allowed = fbCfg ? BONUS_RELATIONS : INVITE_RELATIONS;
     if (!fromKey || !toKey || fromKey === toKey || !allowed.includes(a.relation) || !a.reverse || !a.treeInviteId) {
       return { link: 'skip', code: 'INVALID_REQUEST', results: {} };

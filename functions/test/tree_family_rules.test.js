@@ -11,6 +11,9 @@
  *    (ўқиш ҳам): кеш нусхада `claimedBy` (телефон) бор; `tree_ops`ни мижоз олдиндан ёзса, сервер сохта «натижа» қайтарарди.
  * 3) Telegram таклифи (`tree_link_invites/t_<sha256>`, токен сақланмайди) — rules ўзгармаган, шу ерда қулфланади.
  * 4) Индекс: `tree_persons (componentId ASC, updatedAt ASC)` — getFamilyView delta сўрови (спец §7, §14.5).
+ * 5) Аудит тузатишлари (fixer 2026-12-24): `tree_claim_leases/{cid}` (claim ижараси, F1) ва `tree_undo_private/{historyId}`
+ *    (шахсий ёзувнинг тўлиқ олдинги нусхаси, F8) — мижозга тўлиқ ёпиқ (C8); `people` collectionGroup ҳаволалари
+ *    (fatherId/motherId/spouseId == S) учун single-field override (F3, IX3).
  *
  *   P*  оддий ёзувлар ўтади            N*  сервер майдонлари рад (create ва update)
  *   R*  эски қоидалар ўзгармаган       C*  янги коллекциялар рад
@@ -103,6 +106,17 @@ async function main() {
     if (new Set(keys).size !== keys.length) throw new Error(`дубликат: ${keys.join(' ; ')}`);
   });
 
+  await check('IX3 (аудит F3) people collectionGroup: fatherId/motherId/spouseId COLLECTION_GROUP ASC + коллекция индекслари сақланган', () => {
+    const j = JSON.parse(fs.readFileSync(INDEXES_PATH, 'utf8'));
+    for (const f of ['fatherId', 'motherId', 'spouseId']) {
+      const o = (j.fieldOverrides || []).filter((x) => x.collectionGroup === 'people' && x.fieldPath === f);
+      if (o.length !== 1) throw new Error(`${f}: ${o.length}`);
+      const ix = (o[0].indexes || []).map((i) => `${i.queryScope}:${i.order || i.arrayConfig}`).sort().join(',');
+      const want = 'COLLECTION:ASCENDING,COLLECTION:CONTAINS,COLLECTION:DESCENDING,COLLECTION_GROUP:ASCENDING';
+      if (ix !== want) throw new Error(`${f}: ${ix}`);
+    }
+  });
+
   const env = await initializeTestEnvironment({
     projectId: process.env.GCLOUD_PROJECT || 'demo-family-s1-rules',
     firestore: {rules: fs.readFileSync(RULES_PATH, 'utf8'), host: HOST, port: Number(PORT)},
@@ -124,6 +138,8 @@ async function main() {
         schemaV: 1, engineV: 1, codesV: 1, nodeCount: 1, maxUpdatedAt: new Date(), parts: 1, buildId: 'b1',
       });
       await db.doc(`tree_components/${CMP}/snap/0`).set({nodes: [{i: SELF, n: 'Мен', c: ME}]});
+      await db.doc(`tree_claim_leases/${CMP}`).set({inviteId: 'inv1', uid: ME, until: new Date(Date.now() + 6e5), started: true});
+      await db.doc('tree_undo_private/h1').set({moves: [{uid: ME, from: 'a', to: 'b', data: {phone: `+${ME}`}}]});
       await db.doc(`tree_ops/${ME}_op1`).set({
         kind: 'add_relative', result: {ok: true, nodeId: 'n1'}, historyId: 'h1', createdAt: new Date(),
       });
@@ -260,6 +276,20 @@ async function main() {
     await assertFails(as(ADMIN).doc(`tree_components/${CMP}/snap/0`).get());
     await assertFails(as(ADMIN).doc(`tree_ops/${ME}_op1`).get());
     await assertFails(as(ADMIN).doc(`tree_ops/${ADMIN}_op9`).set({kind: 'x'}));
+  });
+  await check('C8 (аудит F1/F8) tree_claim_leases ва tree_undo_private: эгаси, админ, кирмаган — ўқиш/рўйхат/ёзиш рад', async () => {
+    for (const db of [as(ME), as(ADMIN), unauth()]) {
+      await assertFails(db.doc(`tree_claim_leases/${CMP}`).get());
+      await assertFails(db.collection('tree_claim_leases').get());
+      await assertFails(db.doc(`tree_claim_leases/${CMP}`).set({inviteId: 'i', uid: ME, started: false}, {merge: true}));
+      await assertFails(db.doc('tree_claim_leases/cmp_x').set({inviteId: 'i', uid: ME, until: new Date(), started: false}));
+      await assertFails(db.doc(`tree_claim_leases/${CMP}`).delete());
+      await assertFails(db.doc('tree_undo_private/h1').get());
+      await assertFails(db.collection('tree_undo_private').get());
+      await assertFails(db.doc('tree_undo_private/h1').set({moves: []}, {merge: true}));
+      await assertFails(db.doc('tree_undo_private/h2').set({moves: []}));
+      await assertFails(db.doc('tree_undo_private/h1').delete());
+    }
   });
   await check('C7 кирмаган: tree_components ва tree_ops — рад', async () => {
     await assertFails(unauth().doc(`tree_components/${CMP}`).get());

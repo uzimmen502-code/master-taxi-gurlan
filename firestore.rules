@@ -3785,6 +3785,18 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // S1 аудит тузатишлари (fixer, 2026-12-24) — ФАҚАТ СЕРВЕР, мижозга тўлиқ ёпиқ. `tree_claim_leases/{componentId}` —
+    // «Ҳа, бу менман» claim'ининг компонент ижараси (бир вақтда бир оилани битта claim кўчиради; мижоз ёзса бегона claim'ни
+    // тўсиб қўярди). `tree_undo_private/{historyId}` — шахсий ёзув кўчишининг тўлиқ олдинги нусхаси (телефон, манзил, изоҳ —
+    // тарихга ёзилмайди, §40). Тест: tree_family_rules.test.js
+    match /tree_claim_leases/{componentId} {
+      allow read, write: if false;
+    }
+
+    match /tree_undo_private/{historyId} {
+      allow read, write: if false;
+    }
+
     // Qarindoshlarim — SHAXSIY (ulashilmaydi). Faqat egasi (userId = phone).
     match /relative_phone_watchers/{phone} {
       allow read, write: if false;

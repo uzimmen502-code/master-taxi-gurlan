@@ -335,6 +335,8 @@ const EXPECTED_GUARDED = {
   smFarmerPrepWatch: 'every 15 minutes',
   smWeeklyReminder: 'every 15 minutes',
   treeClaimJanitor: 'every 15 minutes', // S1 аудит F2 — осилиб қолган claim'лар (fixer 2026-12-24)
+  familyNotifySweep: 'every 15 minutes', // S5 оилавий хабарлар тарқатиш (family_messages.js, 2026-12-24)
+  familyRobot: '*/15 0-11,19-21 * * *', // S5 оилавий робот (family_robot.js, 2026-12-24)
   holidayReminders: '*/15 9-20 * * *',
 };
 

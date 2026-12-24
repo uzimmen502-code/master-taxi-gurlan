@@ -17,6 +17,7 @@
  *   MIR-d1/d2 claimed тугун: эгасининг эски формаси CRM'ни сақлай олади (TREE_CLAIMED_LOCKED йўқ); эгасининг нусхаси
  *            claimer профилидаги исм/сана/расмни олади (I4); `ownerUid` ўзгармайди (I3)
  *   MIR-e    syncSelf diff: профил ўзгармаса — тугун ҳам, «Мен» ёзуви ҳам ёзилмайди; фақат манзил — тугун ёзилмайди
+ *   MIR-e2   (салбий) эгалланган «Мен»ни қайтариб олишда тугундаги бегона боғланиш «Мен» ёзувига ўтмайди
  *   MIR-f1/f2 ҳамма нусхалар синхрон: saveTreeNode → claimer «Мен»и (саватча spouseId); триггер → эгасининг нусхаси
  *   MIR-g1..g5 saveTreeNode 3 томонлама: ўзгармаса — ёзув ва тарих йўқ; сана чегараси (12 соат); исм; расм+photoPath;
  *            placeholder'га исм → isPlaceholder:false
@@ -356,6 +357,17 @@ async function main() {
     await profileChange(V, { name: 'Vali Karimov Jr' });
     const n = await get('tree_persons/selfV');
     assert.deepStrictEqual([n.fullName, n.fatherId, n.ownerUid, n.claimedBy], ['Vali Karimov Jr', 'nVf', V, V]);
+  });
+
+  // Салбий: «Мен» ёзувига тугун боғланишлари фақат ўз тугунидан — эгалланган тугунни қайтариб олишда (H2g) олинмайди.
+  await check('MIR-e2 o\'z «Мен»ini qaytarib olish (H2g): egallangan tugundagi bog\'lanish «Мен» yozuviga o\'tmaydi', async () => {
+    await seed();
+    await db.doc('tree_persons/selfV').set({ fullName: 'Xaker', claimedBy: C, ownerUid: C, componentId: 'cmp_C',
+      fatherId: 'nHack' }, { merge: true });
+    await pump(() => call('ensureMyTree', {}, V));
+    const n = await get('tree_persons/selfV');
+    assert.deepStrictEqual([n.fullName, n.claimedBy, n.ownerUid, n.componentId], ['Vali Karimov', V, V, 'cmp_V']);
+    assert.strictEqual((await get(`relatives/${V}/people/selfV`)).fatherId, 'nVf');
   });
 
   // ── ҳамма нусхалар синхрон ──

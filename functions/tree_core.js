@@ -112,15 +112,18 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady }
       claimedBy: uid,
       componentId,
     };
+    // Ўз «Мен»ини қайтариб олиш (бошқа одам эгаллаган эди — юқоридаги истисно).
+    const reclaim = !!node && !treeSelfNodeIsMine(node, uid);
     const nodePatch = {};
     for (const [k, v] of Object.entries(want)) if (!node || !sameVal(node[k], v)) nodePatch[k] = v;
-    if (!node || !node.ownerUid || !treeSelfNodeIsMine(node, uid)) nodePatch.ownerUid = uid;
+    if (!node || !node.ownerUid || reclaim) nodePatch.ownerUid = uid;
     if (Object.keys(nodePatch).length) await nodeRef.set({ ...nodePatch, updatedAt: ts() }, { merge: true });
 
     const merged = { ...(node || {}), ...nodePatch };
     const cur = snap.exists ? (snap.data() || {}) : null;
     const recWant = { ...fields };
-    for (const k of TREE_LINK_FIELDS) if (cur || merged[k]) recWant[k] = merged[k] || null;
+    // Эгалланган тугундан (reclaim) боғланишлар «Мен» ёзувига ОЛИНМАЙДИ — ёзувдаги эски (тўғри) қийматлар сақланади.
+    if (!reclaim) for (const k of TREE_LINK_FIELDS) if (cur || merged[k]) recWant[k] = merged[k] || null;
     const recPatch = {};
     for (const [k, v] of Object.entries(recWant)) if (!cur || !sameVal(cur[k], v)) recPatch[k] = v;
     if (!cur) {

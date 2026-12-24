@@ -123,6 +123,33 @@ void main() {
     expect(DealChatPresence.openChatId, chatId);
   });
 
+  testWidgets('оила чати (source family): сарлавҳа — қариндош исми, маҳсулот қатори йўқ, рақам кўрсатилмайди', (tester) async {
+    final repo = FakeDealRepo();
+    await tester.pumpWidget(l10nApp(
+      delegate: d,
+      home: DealChatScreen(chatId: 'fm-${buyer}_$seller', myUid: buyer, repository: repo),
+    ));
+    repo.chat.add(DealChat(
+      id: 'fm-${buyer}_$seller',
+      members: const [buyer, seller],
+      buyerId: buyer,
+      sellerId: seller,
+      productId: '',
+      source: 'family',
+      market: 'family',
+      names: const {buyer: 'Вали', seller: 'Малика'},
+      lastMessage: 'салом',
+      lastFrom: seller,
+    ));
+    repo.messages.add(const []);
+    await tester.pump();
+    expect(find.text('Малика'), findsOneWidget);
+    expect(find.byKey(const ValueKey('deal-chat-product')), findsNothing);
+    expect(find.text(d.tr('deal_chat_with_seller')), findsNothing);
+    expect(find.textContaining(seller), findsNothing);
+    expect(repo.fetchCalls, isEmpty);
+  });
+
   testWidgets('сотувчи учун сарлавҳа «Харидор билан чат»; ёпилганда presence тозаланади', (tester) async {
     await pumpChat(tester, me: seller);
     expect(find.text(d.tr('deal_chat_with_buyer')), findsOneWidget);

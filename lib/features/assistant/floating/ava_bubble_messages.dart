@@ -6,10 +6,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/service_config_holder.dart';
-import '../../../core/utils/formatters.dart' show phoneDigits;
+import '../../../core/utils/formatters.dart' show canonicalPhoneId, phoneDigits;
 import '../../../repositories/realty_repository.dart';
 import '../../home/controllers/home_search_history.dart';
 import '../../realty/screens/realty_alerts_screen.dart';
+import '../../relatives/data/family_messages_api.dart' show FirebaseFamilyMessagesApi;
+import '../../relatives/screens/relatives_screen.dart';
 import '../../supermarket/data/sm_lists_repository.dart' show FirestoreSmListsStore;
 import '../../supermarket/data/sm_price_index_repository.dart';
 import '../../supermarket/data/supermarket_repository.dart'
@@ -22,12 +24,18 @@ import '../../supermarket/screens/supermarket_home_screen.dart' show openSuperma
 import '../../supermarket/supermarket_controller.dart' show smBuyerRegionOf, smOfferInBuyerRegion;
 import '../../supermarket/widgets/sm_waitlist.dart' show SmWaitlistService;
 import '../../supermarket/widgets/sm_widgets.dart' show smPricePerUnit;
+import '../digest/ava_digest_model.dart' show AvaFamilyItem;
+import '../digest/ava_digest_repository.dart' show AvaDigestRepository;
 import 'ava_price_tools.dart' show AvaPriceNamesCache, avaPriceGroupLabel;
 import 'ava_quick_sheet.dart' show avaRegionNamesLoad;
 
 /// AI пуфакча хабарлари (эга 2026-12-14, пуфакча v2, 4-банд). ФАҚАТ ҲАҚИҚИЙ маълумотдан: маълумот йўқ — хабар йўқ
 /// (матн ўйлаб топилмайди, AI ишлатилмайди). Устунлик тартиби — [AvaBubbleMessageKind] тартиби (a → e).
 enum AvaBubbleMessageKind {
+  /// S5 робот (эга 2026-12-24 «иловани очганида ҳам Робот хабари бўлсин»): ўқилмаган оилавий хабарлар ёки бугунги
+  /// робот банди («Бугун AVA'да» кэшидан — янги ўқишсиз). Энг юқори устунлик.
+  family,
+
   /// a) Кўрилмаган мос уй эълонлари (`users/{uid}/realty_matches`, `seen == false`).
   realty,
 
@@ -54,6 +62,12 @@ enum AvaBubbleMessageTarget {
 
   /// Супермаркет → ҳафталик сават ([AvaBubbleMessage.targetId] — рўйхат id).
   smBasket,
+
+  /// «Қариндошларим» → «Оилавий хабарлар» ([AvaBubbleMessage.targetId] — хабар id ёки бўш).
+  familyMessages,
+
+  /// «Қариндошларим» бош экрани (туғилган кун банди).
+  relatives,
 }
 
 /// Битта хабар: матн кўрсатиш пайтида фойдаланувчи тилида ясалади ([text]); [id] — сессияда такрорламаслик калити.
@@ -389,6 +403,36 @@ AvaBubbleMessage? avaBasketMessage(DateTime? remindNextAt, DateTime now) {
   );
 }
 
+/// S5: ўқилмаган оилавий хабарлар бўлса — «Оилавий хабарлар: {n} та янги»; бўлмаса бугунги биринчи робот банди
+/// (`getMyDigest.family`, қурилма кэшидан). Ҳеч нарса йўқ — null.
+AvaBubbleMessage? avaFamilyMessage(int unread, List<AvaFamilyItem> items) {
+  if (unread > 0) {
+    return AvaBubbleMessage(
+      kind: AvaBubbleMessageKind.family,
+      id: 'family_unread:$unread',
+      target: AvaBubbleMessageTarget.familyMessages,
+      text: (c) => c.trMsg('ava_msg_family', params: {'n': '$unread'}),
+    );
+  }
+  if (items.isEmpty) return null;
+  final f = items.first;
+  final bd = f.kind == 'bd';
+  final key = bd
+      ? (f.daysLeft == 0 ? 'digest_w_fam_bd_today' : 'digest_w_fam_bd')
+      : (f.daysLeft == 0 ? 'digest_w_fam_cer_today' : 'digest_w_fam_cer');
+  return AvaBubbleMessage(
+    kind: AvaBubbleMessageKind.family,
+    id: 'family_robot:${f.key}:${f.daysLeft}',
+    target: bd ? AvaBubbleMessageTarget.relatives : AvaBubbleMessageTarget.familyMessages,
+    targetId: bd ? '' : f.messageId,
+    text: (c) => c.trMsg(key, params: {
+      'name': f.name.isNotEmpty ? f.name : (f.code.isNotEmpty ? c.tr('kin_${f.code}') : ''),
+      'title': f.title,
+      'days': '${f.daysLeft}',
+    }),
+  );
+}
+
 // ─── Манбалар ────────────────────────────────────────────────────────────────
 
 /// Хабарлар юкловчиси (пуфакча: илова ҳар очилганда БИР марта; [lang] — вилоят номи учун).
@@ -416,6 +460,9 @@ class AvaBubbleMessageSources {
     required this.basketRemindNextAt,
     this.now = DateTime.now,
     this.timeout = const Duration(seconds: 10),
+    this.familyOpen,
+    this.familyUnread,
+    this.familyItems,
   });
 
   /// Илова манбалари.
@@ -433,6 +480,16 @@ class AvaBubbleMessageSources {
     regionNames: (lang) => AvaPriceNamesCache.regionNames(lang, avaRegionNamesLoad),
     searchHistory: () => HomeSearchHistory().load(),
     basketRemindNextAt: () => FirestoreSmListsStore().remindNextAt(kSmBasketListId),
+    familyOpen: () => ServiceConfigHolder.isOpenable('circles'),
+    familyUnread: () async {
+      final uid = canonicalPhoneId((await SharedPreferences.getInstance()).getString('user_phone') ?? '');
+      if (uid.length < 12) return 0;
+      return FirebaseFamilyMessagesApi().unreadCount(uid);
+    },
+    familyItems: () async {
+      final uid = canonicalPhoneId((await SharedPreferences.getInstance()).getString('user_phone') ?? '');
+      return (await AvaDigestRepository().cachedPersonal(phone: uid)).family;
+    },
   );
 
   final Future<bool> Function() signedIn;
@@ -452,6 +509,12 @@ class AvaBubbleMessageSources {
   final Future<DateTime?> Function() basketRemindNextAt;
   final DateTime Function() now;
   final Duration timeout;
+
+  /// S5 манбалари (null — йўқ): «Қариндошларим» очиқми; ўқилмаган хабарлар (бир сўров, ≤ 10 ёзув); робот бандлари
+  /// (дайжест кэшидан — тармоқ йўқ).
+  final bool Function()? familyOpen;
+  final Future<int> Function()? familyUnread;
+  final Future<List<AvaFamilyItem>> Function()? familyItems;
 
   /// Рўйхатдан ўтган (телефон сақланган) ВА Firebase'га кирган; хато — `false` (ҳеч нарса ўқилмайди).
   static Future<bool> _signedIn() async {
@@ -524,8 +587,18 @@ class AvaBubbleMessageSources {
       return avaBasketMessage(await _safe<DateTime?>('basket', basketRemindNextAt, null), now);
     }
 
-    final r = await Future.wait<Object?>([realty(), waitlist(), drop(), search(), basket()]);
+    Future<AvaBubbleMessage?> family() async {
+      if (familyOpen == null || !familyOpen!()) return null;
+      final unread = familyUnread == null ? 0 : await _safe('family_unread', familyUnread!, 0);
+      final items = unread > 0 || familyItems == null
+          ? const <AvaFamilyItem>[]
+          : await _safe('family_items', familyItems!, const <AvaFamilyItem>[]);
+      return avaFamilyMessage(unread, items);
+    }
+
+    final r = await Future.wait<Object?>([realty(), waitlist(), drop(), search(), basket(), family()]);
     final out = <AvaBubbleMessage>[
+      if (r[5] case final AvaBubbleMessage m) m,
       if (r[0] case final AvaBubbleMessage m) m,
       ...r[1]! as List<AvaBubbleMessage>,
       if (r[2] case final AvaBubbleMessage m) m,
@@ -559,5 +632,12 @@ Future<void> avaRunBubbleMessage(
     case AvaBubbleMessageTarget.smBasket:
       if (!ServiceConfigHolder.isOpenable('supermarket')) return;
       await openSupermarketWith(nav, initialWeeklyListId: m.targetId);
+    case AvaBubbleMessageTarget.familyMessages:
+      if (!ServiceConfigHolder.isOpenable('circles')) return;
+      await nav.push(MaterialPageRoute<void>(
+          builder: (_) => RelativesScreen(openMessages: true, openMessageId: m.targetId.isEmpty ? null : m.targetId)));
+    case AvaBubbleMessageTarget.relatives:
+      if (!ServiceConfigHolder.isOpenable('circles')) return;
+      await nav.push(MaterialPageRoute<void>(builder: (_) => const RelativesScreen()));
   }
 }

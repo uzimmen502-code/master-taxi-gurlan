@@ -85,7 +85,7 @@ class RelativesRepository {
         );
   }
 
-  /// Фақат шахсий CRM майдонлари (genealogy — [TreeService.saveNode]).
+  /// Фақат шахсий CRM майдонлари (умумий майдонлар — сервер `updateTreePerson`, FamilyApi).
   Future<void> updatePersonCrm(
     String userId,
     String personId, {

@@ -71,7 +71,7 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
 
-            <!-- Android App Links: дўкон/ресторан доимий ҳаволаси иловада очилади.
+            <!-- Android App Links: дўкон/ресторан доимий ҳаволаси (/s/) ва шажара таклифи (/i/) иловада очилади.
                  Текширув: https://master-taxi-gurlan.web.app/.well-known/assetlinks.json
                  (web/.well-known/assetlinks.json; сертификат SHA-256 мос бўлмаса — браузер). -->
             <intent-filter android:autoVerify="true">
@@ -82,6 +82,11 @@
                     android:scheme="https"
                     android:host="master-taxi-gurlan.web.app"
                     android:pathPrefix="/s/"/>
+                <!-- Шажара таклифи (S2): /i/<token> → «Ҳа, бу менман» (PendingTreeInvite). -->
+                <data
+                    android:scheme="https"
+                    android:host="master-taxi-gurlan.web.app"
+                    android:pathPrefix="/i/"/>
             </intent-filter>
 
         </activity>

@@ -137,15 +137,19 @@ List<InboxEntry> buildInboxEntries(
     final mine = c.lastFrom == uid;
     // Харидорга сотувчи хабари — объект номи билан (сервер `sellerName` ёзган бўлса), «Сотувчи» ўрнига;
     // объект чатида сарлавҳанинг ўзи объект номи — такрорланмайди.
+    // Оила чати (source family): сарлавҳа ва ёзувчи — қариндош исми (рақам эмас); исм йўқ — умумий ном.
+    final famName = c.isFamily ? (c.otherName(uid).isNotEmpty ? c.otherName(uid) : tr('famn_chat_title')) : '';
     final who = mine
         ? tr('deal_chat_you')
-        : (!c.isSeller(uid) && c.sellerName.isNotEmpty && c.sellerName != c.productTitle)
+        : c.isFamily
+            ? '$famName:'
+            : (!c.isSeller(uid) && c.sellerName.isNotEmpty && c.sellerName != c.productTitle)
             ? '${c.sellerName}:'
             : '${tr(c.isSeller(uid) ? 'deal_chat_role_buyer' : 'deal_chat_role_seller')}:';
     out.add(InboxEntry(
       key: 'deal:${c.id}',
       kind: InboxKind.deal,
-      title: c.productTitle.isNotEmpty ? c.productTitle : tr('deal_chats_title'),
+      title: c.isFamily ? famName : (c.productTitle.isNotEmpty ? c.productTitle : tr('deal_chats_title')),
       preview: c.lastMessage.isEmpty ? '' : '$who ${c.lastMessage}',
       time: c.lastAt,
       unreadCount: c.unreadFor(uid),

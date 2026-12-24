@@ -1,11 +1,12 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/utils/formatters.dart';
 import '../data/family_links_repository.dart';
-import '../screens/family_links_screen.dart';
+import '../data/family_view_store.dart';
+import '../screens/family_add_screen.dart';
+import '../screens/relatives_screen.dart';
 
 /// Рўйхатдан ўтгандан кейинги БИР марталик таклиф (эга 2026-11-28, I): 3 тугма — «Турмуш ўртоғимни қўшаман»,
 /// «Оила қурмаганман» (→ ота-она/ака-ука/опа-сингил изоҳи → қариндошлар), «Кейинроқ». Фақат дастур фаол бўлса.
@@ -16,7 +17,14 @@ const kFamilyPromptCheckedKey = 'family_prompt_checked_day_v1';
 /// Кўрсатиш керакми (тоза): аввал кўрсатилмаган, бугун текширилмаган.
 bool familyPromptDue({required bool shown, required String checkedDay, required String today}) => !shown && checkedDay != today;
 
-Future<void> maybeShowFamilyPrompt(BuildContext context, {FamilyLinksApi? api, DateTime? now}) async {
+/// Танлов → «Турмуш ўртоғимни қўшаман» — қўшиш экрани (турмуш ўртоғи танланган); «Қариндош қўшиш» —
+/// «Қариндошларим» (эски «Оила боғланиши» экрани S2'да олиб ташланди; бонус дастури серверда ўзгармаган).
+Future<void> maybeShowFamilyPrompt(
+  BuildContext context, {
+  FamilyLinksApi? api,
+  DateTime? now,
+  Future<void> Function(BuildContext context, String choice)? open,
+}) async {
   try {
     final prefs = await SharedPreferences.getInstance();
     final t = now ?? DateTime.now();
@@ -32,7 +40,7 @@ Future<void> maybeShowFamilyPrompt(BuildContext context, {FamilyLinksApi? api, D
     await prefs.setBool(kFamilyPromptShownKey, true);
     final choice = await showDialog<String>(context: context, builder: (_) => FamilyPromptDialog(state: s));
     if (!context.mounted || choice == null || choice == 'later') return;
-    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => FamilyLinksScreen(api: a, focus: choice)));
+    await (open ?? openFamilyPromptChoice)(context, choice);
   } catch (e) {
     debugPrint('[Family] FAMILY_PROMPT_FAILED: $e');
   }
@@ -91,23 +99,31 @@ class _FamilyPromptDialogState extends State<FamilyPromptDialog> {
   }
 }
 
-/// Профил ва «Яқин қариндошлар»даги кириш нуқтаси.
-class FamilyLinksEntryTile extends StatelessWidget {
-  const FamilyLinksEntryTile({super.key});
-
-  @override
-  Widget build(BuildContext context) => ListTile(
-        key: const ValueKey('fam_entry'),
-        minTileHeight: 48,
-        leading: const Icon(Icons.family_restroom_rounded),
-        title: Text(context.tr('fam_entry')),
-        subtitle: Text(context.tr('fam_entry_sub')),
-        trailing: const Icon(Icons.chevron_right_rounded),
-        onTap: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => const FamilyLinksScreen())),
-      );
+/// Таклиф танлови бўйича экран: `spouse` — қўшиш (турмуш ўртоғи), бошқаси — «Қариндошларим».
+Future<void> openFamilyPromptChoice(BuildContext context, String choice) async {
+  if (choice != 'spouse') {
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => const RelativesScreen()));
+    return;
+  }
+  final prefs = await SharedPreferences.getInstance();
+  final phone = canonicalPhoneId(prefs.getString('user_phone') ?? '');
+  if (!context.mounted) return;
+  if (phone.length < 12) {
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => const RelativesScreen()));
+    return;
+  }
+  final store = FamilyViewStore(uid: phone);
+  try {
+    await store.init();
+    if (!context.mounted) return;
+    await Navigator.of(context)
+        .push<void>(MaterialPageRoute(builder: (_) => FamilyAddScreen(store: store, initialRelation: 'spouse')));
+  } finally {
+    store.dispose();
+  }
 }
 
-/// Push / «Хабарлар»: 'family_invite' / 'family_link' → боғланишлар экрани; 'family_bonus' → супермаркет.
+/// Push / «Хабарлар»: 'family_invite' / 'family_link' → «Қариндошларим» (таклифлар); 'family_bonus' → супермаркет.
 String? familyRouteOf(String type) => switch (type) {
       'family_invite' || 'family_link' => 'links',
       'family_bonus' => 'supermarket',

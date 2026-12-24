@@ -23,7 +23,6 @@ import '../features/restaurants/merchant/restaurant_panel_screen.dart';
 import '../features/intercity_taxi/driver/intercity_driver_resume.dart';
 import '../features/intercity_taxi/driver/screens/intercity_driver_panel_screen.dart';
 import '../features/intercity_taxi/passenger/screens/intercity_taxi_screen.dart';
-import '../features/relatives/screens/family_links_screen.dart';
 import '../features/relatives/screens/relatives_screen.dart';
 import '../features/relatives/widgets/family_prompt.dart' show familyRouteOf;
 import '../features/dating/dating_telegram_bot.dart';
@@ -300,10 +299,11 @@ class PushNavigation {
       return;
     }
 
-    // Оила боғланиши (эга 2026-11-28): таклиф/тасдиқ → боғланишлар экрани (қабул/рад); бонус → супермаркет.
+    // Оила боғланиши (эга 2026-11-28): таклиф/тасдиқ → «Қариндошларим» (эски «Оила боғланиши» экрани S2'да
+    // олиб ташланди — таклифлар шажара таклифи сифатида шу ерда); бонус → супермаркет.
     final family = familyRouteOf(type);
     if (family == 'links') {
-      await nav.push(MaterialPageRoute<void>(builder: (_) => const FamilyLinksScreen()));
+      await nav.push(MaterialPageRoute<void>(builder: (_) => const RelativesScreen(openTreeInvites: true)));
       return;
     }
     if (family == 'supermarket') {
@@ -851,12 +851,13 @@ class PushNavigation {
         type == 'relative_registered' ||
         type == 'relative_waiting' ||
         type == 'tree_link_invite') {
-      final treeTab = tab == 'tree' || type == 'tree_link_invite';
       await nav.push(
         MaterialPageRoute(
           builder: (_) => RelativesScreen(
-            initialTabIndex: treeTab ? 1 : 0,
-            openTreeInvites: type == 'tree_link_invite',
+            openTreeInvites: type == 'tree_link_invite' || tab == 'tree',
+            // S5 оилавий хабар push'и (сервер family_messages.js / family_robot.js: tab 'messages', messageId).
+            openMessages: tab == 'messages',
+            openMessageId: (data['messageId'] ?? '').trim(),
           ),
         ),
       );

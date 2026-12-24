@@ -28,7 +28,7 @@ import '../inbox/inbox_tile.dart';
 import '../inbox/news_detail_screen.dart';
 import '../inbox_hide_keys.dart';
 import '../../home/home_module_gate.dart';
-import '../../relatives/screens/family_links_screen.dart';
+import '../../relatives/screens/relatives_screen.dart';
 import '../../relatives/widgets/family_prompt.dart' show familyRouteOf;
 import '../domain/birthday_prompt_push.dart';
 import 'dialog_news_detail_screen.dart';
@@ -275,7 +275,8 @@ class _NewsHubScreenState extends State<NewsHubScreen> {
     final family = familyRouteOf(fp is NewsItem ? fp.source : '');
     if (family != null) {
       if (family == 'links') {
-        await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const FamilyLinksScreen()));
+        await Navigator.of(context)
+            .push(MaterialPageRoute<void>(builder: (_) => const RelativesScreen(openTreeInvites: true)));
       } else if (HomeModuleGate.canOpen('supermarket')) {
         await openSupermarketWith(Navigator.of(context));
       } else {

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../relatives/data/pending_tree_invite.dart';
 import 'pending_shop_link.dart';
 
 /// Deferred deep link (2026-10-25): иловаси йўқ харидор дўкон QR'ини сканерлайди → `/s/<id>` саҳифасида
@@ -39,7 +40,9 @@ class InstallReferrerLink {
         return;
       }
       final referrer = await (read ?? _readPlatform)().timeout(timeout);
-      final captured = PendingShopLink.captureInstallReferrer(referrer);
+      // Шажара таклифи (`ava_inv=<token>`, S2) ҳам шу бир марталик ўқишдан — алоҳида механизм йўқ.
+      final captured =
+          PendingShopLink.captureInstallReferrer(referrer) || PendingTreeInvite.captureInstallReferrer(referrer);
       _log(captured ? 'captured' : (referrer == null ? 'no_referrer' : 'ignored'), sw);
     } on TimeoutException {
       _log('timeout', sw);

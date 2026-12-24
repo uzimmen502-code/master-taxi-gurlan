@@ -86,6 +86,8 @@ import 'services/deferred_settlement_queue.dart';
 import 'utils/locale_utils.dart';
 import 'features/my_shop/install_referrer_link.dart';
 import 'features/my_shop/pending_shop_link.dart';
+import 'features/relatives/data/pending_tree_invite.dart';
+import 'features/relatives/services/relative_reminder_scheduler.dart';
 import 'features/assistant/floating/ava_bubble_controller.dart'
     show AvaBubbleController, AvaBubbleModules, AvaBubbleScope;
 import 'features/assistant/floating/ava_bubble_overlay.dart' show AvaBubbleOverlay;
@@ -104,7 +106,10 @@ void main() async {
   // Android App Links: `https://master-taxi-gurlan.web.app/s/<id>` иловани очса (cold start ҳам, ишлаб турганда
   // ҳам) — ўша навбатга тушади. Оқим бошланғич ҳаволани ҳам беради. Вебда чақирилмайди (веб — юқоридаги қатор).
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-    PendingShopLink.listenAppLinks(AppLinks().uriLinkStream);
+    // Шажара таклифи `/i/<token>` ҳам шу оқимдан (S2) — битта AppLinks, broadcast нусха иккала навбатга.
+    final appLinks = AppLinks().uriLinkStream.asBroadcastStream();
+    PendingShopLink.listenAppLinks(appLinks);
+    PendingTreeInvite.listenAppLinks(appLinks);
   }
   // Firestore veb SDK "Unexpected state" bug'idan avto-tiklash (faqat web).
   installFirestoreCrashGuard();
@@ -436,6 +441,8 @@ Future<void> _deferredMobileBootstrap({
   } catch (e, st) {
     debugPrint('NotificationService.setup (deferred): $e\n$st');
   }
+  // Эски «Саналар» маҳаллий эслатмалари (S2'да олиб ташланди) — қурилмада қолганлари бир марта бекор қилинади.
+  unawaited(RelativeReminderScheduler.cancelLegacy());
 
   // navigatorKey tayyor — cold-start push navigation ishlaydi.
   try {

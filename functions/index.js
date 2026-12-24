@@ -20748,6 +20748,10 @@ exports.saveTreeNode = functions.https.onCall(async (data, context) => {
   return { ok: true, nodeId };
 });
 
+// «AVA оилавий тармоғи» 1-босқич (S1, эга 2026-12-24 «розиман», «ҳа, албатта бошла»): янги шажара callable'лари —
+// getFamilyView (кеш нусха + fingerprint). `tree_family.js`; ёрдамчилар — `tree_core.js` (treeCore).
+require('./tree_family').attachTreeFamily(exports, { functions, db, admin, fnCaps, treeCore, datingCallerUid, notifyUserInApp });
+
 // ══════════════════════════════════════
 // CARPET WASH — gilam yuvish
 // ══════════════════════════════════════

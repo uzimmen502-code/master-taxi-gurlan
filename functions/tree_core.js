@@ -14,6 +14,20 @@
  */
 'use strict';
 
+const crypto = require('crypto');
+const { ENGINE_V: TREE_ENGINE_V } = require('./tree_kinship');
+const { codesV: TREE_CODES_V } = require('./tree_kinship_codes.json');
+
+/// Кўриниш кеш нусхаси (S1 §4.3, §7): `tree_components/{cid}` (meta) + `snap/{buildId}_{i}` (ихчам қаторлар бўлаклари).
+const TREE_VIEW = Object.freeze({
+  SCHEMA_V: 1, // ихчам қатор шакли ўзгарса +1 (эски нусхалар яроқсиз — тўлиқ қайта қуриш)
+  PART_BYTES: 700 * 1024, // §4.3: бўлак ≤ ~700 KB (Firestore ҳужжати ≤ 1 MiB; JSON ҳажми юқоридан баҳо)
+  LEASE_MS: 30 * 1000, // §7.5: тўлиқ қайта қуриш lease'и
+  DELTA_MAX: 300, // бундан кўп ўзгарган тугун — тўлиқ қайта қуриш (бир сўровда чегара)
+  LARGE: 2000, // §7.7: катта компонент — лог TREE_COMPONENT_LARGE (иш давом этади)
+  REDIRECT_HOPS: 4, // осилган id'лар учун redirect занжири қадами
+});
+
 function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady }) {
   function parseBirthDateValue(raw) {
     if (!raw) return null;
@@ -695,6 +709,280 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady }
     return { componentId, selfId };
   }
 
+  // ── S1 §7 (эга 2026-12-24 «розиман», «ҳа, албатта бошла»): кўриниш кеш нусхаси ──
+  // Версия ҳисоблагичи ЙЎҚ (ёзиш йўлларига боғлиқ эмас): ҳар server ёзуви `updatedAt` қўяди (I1), ўчирилган/кўчган тугун
+  // `count()`да кўринади. Ўзгармаган компонент — 4 ўқиш (users, meta, count, delta сўрови); ўзгарган — delta (k тугун) +
+  // бўлаклар; ўчирилган/кўчган — тўлиқ қайта қуриш lease остида (кўп кўрувчи бир вақтда N ўқимайди).
+  const viewMetaRef = (cid) => db.collection('tree_components').doc(cid);
+  const viewPartRef = (cid, buildId, i) => viewMetaRef(cid).collection('snap').doc(`${buildId}_${i}`);
+  const newViewBuildId = () => `b${Date.now().toString(36)}${crypto.randomBytes(5).toString('hex')}`;
+  const tsCmp = (a, b) => (a.seconds - b.seconds) || (a.nanoseconds - b.nanoseconds);
+  const isTsVal = (v) => !!v && typeof v === 'object' && typeof v.toMillis === 'function' && typeof v.seconds === 'number';
+
+  /// Кўриниш fingerprint'и (§7.3): компонент, «Мен», тугунлар сони, энг кейинги `updatedAt` (микросекундигача), ядро ва
+  /// кодлар версияси, ихчам қатор шакли. Авлодлар илдизи ҳам (PROPOSED: бошқа илдиз — бошқа жавоб, клиент кешлайди).
+  function viewFingerprint({ cid, selfId = '', nodeCount = 0, maxUpdatedAt = null, genRoot = '' }) {
+    const t = isTsVal(maxUpdatedAt) ? `${maxUpdatedAt.seconds}.${String(maxUpdatedAt.nanoseconds).padStart(9, '0')}` : '0';
+    return crypto.createHash('sha256')
+      .update([TREE_VIEW.SCHEMA_V, cid, selfId || '', nodeCount, t, TREE_ENGINE_V, TREE_CODES_V, genRoot || ''].join('|'))
+      .digest('hex').slice(0, 32);
+  }
+
+  /// §4.3 ихчам қатор — фақат сервер ўқийди (rules ёпиқ; `c` = claimedBy клиентга чиқмайди). Бўш қийматлар ёзилмайди
+  /// (ҳажм); ядро (`tree_kinship.normalizeNode`) йўқ майдонни бўш деб олади.
+  function compactTreeNode(id, d) {
+    const x = d || {};
+    const ms = (v) => {
+      const t = parseBirthDateValue(v);
+      return t ? t.toMillis() : null;
+    };
+    const year = (v) => (Number.isInteger(v) && v >= 1800 && v <= 2200 ? v : null);
+    const ids = (v) => (Array.isArray(v) ? [...new Set(v.map((e) => String(e || '')).filter(Boolean))].slice(0, 50) : []);
+    const row = { i: id };
+    const put = (k, v) => {
+      if (v === null || v === undefined || v === '' || v === 0 || (Array.isArray(v) && !v.length)) return;
+      row[k] = v;
+    };
+    put('n', String(x.fullName || ''));
+    put('g', x.gender === 'male' || x.gender === 'female' ? x.gender : '');
+    put('b', ms(x.birthDate));
+    put('by', year(x.birthYear));
+    put('f', x.fatherId ? String(x.fatherId) : '');
+    put('m', x.motherId ? String(x.motherId) : '');
+    put('s', x.spouseId ? String(x.spouseId) : '');
+    put('pm', Array.isArray(x.pastMarriages)
+      ? x.pastMarriages.slice(0, 50).filter((e) => e && e.spouseId)
+        .map((e) => [String(e.spouseId), e.status === 'widowed' ? 'widowed' : 'divorced', ms(e.endDate)])
+      : []);
+    put('o', ids(x.olderThanIds));
+    put('y', ids(x.youngerThanIds));
+    put('d', x.isDeceased === true ? 1 : 0);
+    put('dm', ms(x.deathDate));
+    put('dy', year(x.deathYear));
+    put('p', x.isPlaceholder === true ? 1 : 0);
+    put('c', String(x.claimedBy || ''));
+    put('ph', String(x.photoUrl || ''));
+    put('u', isTsVal(x.updatedAt) ? x.updatedAt.toMillis() : 0);
+    return row;
+  }
+
+  /// Осилган ҳаволалар (§5.1: «id'лар redirect орқали бир марта ҳал қилинади, кеш қурилганда»): [rows]даги f/m/s/pm/o/y
+  /// [known]да йўқ бўлса — `tree_redirects` занжири (getAll бўлаклари, ≤ REDIRECT_HOPS) охири [known]да бўлса алмаштирилади.
+  /// Топилмагани қолади (ядро ташлайди). [rows] жойида ўзгаради. Қайтаради: ўқилган redirect ҳужжатлари сони.
+  async function resolveViewRefs(rows, known) {
+    const refsOf = (r) => [r.f, r.m, r.s, ...(r.pm || []).map((e) => e[0]), ...(r.o || []), ...(r.y || [])].filter(Boolean);
+    const chain = new Map();
+    let frontier = [...new Set(rows.flatMap(refsOf).filter((x) => !known.has(x)))];
+    let reads = 0;
+    for (let hop = 0; frontier.length && hop < TREE_VIEW.REDIRECT_HOPS; hop += 1) {
+      const ref = (x) => db.collection('tree_redirects').doc(x);
+      const snaps = await getDocsByPath(frontier.map(ref));
+      reads += frontier.length;
+      const next = [];
+      for (const x of frontier) {
+        const s = snaps.get(ref(x).path);
+        const to = s && s.exists ? String((s.data() || {}).to || '') : '';
+        if (to && to !== x && !chain.has(x)) {
+          chain.set(x, to);
+          if (!known.has(to) && !chain.has(to)) next.push(to);
+        }
+      }
+      frontier = [...new Set(next)];
+    }
+    if (!chain.size) return reads;
+    const fix = (x) => {
+      if (!x || known.has(x)) return x;
+      let cur = x;
+      const seen = new Set([x]);
+      while (chain.has(cur)) {
+        cur = chain.get(cur);
+        if (seen.has(cur)) return x;
+        seen.add(cur);
+      }
+      return known.has(cur) ? cur : x;
+    };
+    for (const r of rows) {
+      for (const k of ['f', 'm', 's']) if (r[k]) r[k] = fix(r[k]);
+      if (r.pm) r.pm = r.pm.map((e) => [fix(e[0]), e[1], e[2]]);
+      if (r.o) r.o = [...new Set(r.o.map(fix))];
+      if (r.y) r.y = [...new Set(r.y.map(fix))];
+    }
+    return reads;
+  }
+
+  /// Ихчам қаторлар бўлаклари (JSON ҳажми бўйича ≤ PART_BYTES; бўш компонентда ҳам битта бўлак).
+  function chunkViewNodes(nodes) {
+    const parts = [];
+    let cur = [];
+    let size = 0;
+    for (const n of nodes) {
+      const b = Buffer.byteLength(JSON.stringify(n)) + 16;
+      if (cur.length && size + b > TREE_VIEW.PART_BYTES) {
+        parts.push(cur);
+        cur = [];
+        size = 0;
+      }
+      cur.push(n);
+      size += b;
+    }
+    parts.push(cur);
+    return parts;
+  }
+
+  function viewMetaValid(m) {
+    return !!m && m.schemaV === TREE_VIEW.SCHEMA_V && !!m.buildId && Number(m.parts) >= 1
+      && Number.isInteger(m.nodeCount) && m.nodeCount >= 0 && isTsVal(m.maxUpdatedAt);
+  }
+
+  /// Нусха бўлаклари (getAll); бири йўқ бўлса (параллел қайта қуриш эскисини ўчирган) — null.
+  async function readViewParts(cid, meta) {
+    const n = Number(meta && meta.parts) || 0;
+    if (!meta || !meta.buildId || n < 1) return null;
+    const refs = [];
+    for (let i = 0; i < n; i += 1) refs.push(viewPartRef(cid, meta.buildId, i));
+    const snaps = await db.getAll(...refs);
+    if (snaps.some((s) => !s.exists)) return null;
+    return snaps.flatMap((s) => (s.data() || {}).nodes || []);
+  }
+
+  async function deleteViewParts(cid, buildId, n) {
+    if (!buildId || !(n > 0)) return;
+    const batch = db.batch();
+    for (let i = 0; i < n; i += 1) batch.delete(viewPartRef(cid, buildId, i));
+    await batch.commit();
+  }
+
+  /// Кеш нусхани сақлаш (§7.4): бўлаклар ЯНГИ buildId остида (ўзгармас), кейин meta транзакцияда CAS — meta.buildId
+  /// [expectBuildId] бўлса (йўқ эди — '') ва бошқа сўровнинг амалдаги lease'и бўлмаса ([leaseBy] — ўзиники). Ютқазган
+  /// ўз бўлакларини ўчиради (жавоб барибир тўғри — у шу онги ҳолатдан ҳисобланган). Ютганда эски бўлаклар ўчирилади.
+  async function saveViewBuild(cid, { expectBuildId = '', nodes, maxUpdatedAt, leaseBy = '' }) {
+    const buildId = newViewBuildId();
+    const parts = chunkViewNodes(nodes || []);
+    for (let i = 0; i < parts.length; i += 1) await viewPartRef(cid, buildId, i).set({ nodes: parts[i] });
+    const maxTs = isTsVal(maxUpdatedAt) ? maxUpdatedAt : admin.firestore.Timestamp.fromMillis(0);
+    let old = null;
+    const saved = await db.runTransaction(async (t) => {
+      const s = await t.get(viewMetaRef(cid));
+      const m = s.exists ? (s.data() || {}) : null;
+      if (((m && m.buildId) || '') !== (expectBuildId || '')) return false;
+      const l = m && m.lease;
+      if (l && l.by && l.by !== leaseBy && isTsVal(l.until) && l.until.toMillis() > Date.now()) return false;
+      old = m;
+      t.set(viewMetaRef(cid), {
+        schemaV: TREE_VIEW.SCHEMA_V, engineV: TREE_ENGINE_V, codesV: TREE_CODES_V, nodeCount: (nodes || []).length,
+        maxUpdatedAt: maxTs, parts: parts.length, buildId, builtAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+      return true;
+    });
+    if (!saved) {
+      await deleteViewParts(cid, buildId, parts.length);
+      return { saved: false, buildId };
+    }
+    if (old && old.buildId) {
+      try {
+        await deleteViewParts(cid, old.buildId, Number(old.parts) || 0);
+      } catch (e) {
+        console.warn(JSON.stringify({ module: 'tree', action: 'viewCache.cleanup', result: 'error', errorCode: 'TREE_VIEW_CLEANUP' }));
+      }
+    }
+    return { saved: true, buildId, parts: parts.length };
+  }
+
+  /// Тўлиқ қайта қуриш lease'и (§7.5, транзакция): бўш ёки муддати ўтган ёки ўзиники бўлса — олинади (meta йўқ бўлса —
+  /// фақат lease'ли ҳужжат). Қайтаради: { ok, meta } (meta — олдинги ҳолат).
+  async function acquireViewLease(cid, by) {
+    return db.runTransaction(async (t) => {
+      const s = await t.get(viewMetaRef(cid));
+      const m = s.exists ? (s.data() || {}) : null;
+      const l = m && m.lease;
+      if (l && l.by && l.by !== by && isTsVal(l.until) && l.until.toMillis() > Date.now()) return { ok: false, meta: m };
+      const lease = { until: admin.firestore.Timestamp.fromMillis(Date.now() + TREE_VIEW.LEASE_MS), by };
+      if (s.exists) t.update(viewMetaRef(cid), { lease });
+      else t.set(viewMetaRef(cid), { schemaV: TREE_VIEW.SCHEMA_V, buildId: '', nodeCount: -1, parts: 0, lease });
+      return { ok: true, meta: m };
+    });
+  }
+
+  /// Компонентнинг ҳамма тугунлари (N ўқиш) → ихчам қаторлар + энг кейинги `updatedAt` + осилган ҳаволалар.
+  async function fullComponentRead(cid) {
+    const snap = await db.collection('tree_persons').where('componentId', '==', cid).get();
+    let max = null;
+    const nodes = snap.docs.map((d) => {
+      const x = d.data() || {};
+      if (isTsVal(x.updatedAt) && (!max || tsCmp(x.updatedAt, max) > 0)) max = x.updatedAt;
+      return compactTreeNode(d.id, x);
+    });
+    await resolveViewRefs(nodes, new Set(nodes.map((r) => r.i)));
+    return { nodes, maxUpdatedAt: max || admin.firestore.Timestamp.fromMillis(0) };
+  }
+
+  /// Компонент тугунлари кеш нусхадан (S1 §7; эга 2026-12-24 «розиман», «ҳа, албатта бошла»). Қайтаради:
+  /// { mode, fp, nodes?, nodeCount, notModified?, stale?, saved? }. mode: notModified · snap (нусха ўзгармаган) · delta
+  /// (k ўзгарган тугун + нусха, CAS билан сақланади) · full (lease остида тўлиқ қуриш) · stale (lease бошқада — эски нусха)
+  /// · direct (lease бошқада, нусха йўқ — сақламасдан тўлиқ ўқиш) · empty (компонентда тугун йўқ).
+  async function loadComponentView(cid, { selfId = '', knownFp = '', genRoot = '', retried = false } = {}) {
+    const metaRef = viewMetaRef(cid);
+    const q = db.collection('tree_persons').where('componentId', '==', cid);
+    const [metaSnap, countSnap] = await Promise.all([metaRef.get(), q.count().get()]);
+    const count = Number((countSnap.data() || {}).count) || 0;
+    const meta = metaSnap.exists ? (metaSnap.data() || {}) : null;
+    const fpOf = (n, ts) => viewFingerprint({ cid, selfId, nodeCount: n, maxUpdatedAt: ts, genRoot });
+    if (count === 0) return { mode: 'empty', fp: fpOf(0, null), nodes: [], nodeCount: 0 };
+    let base = null;
+    if (viewMetaValid(meta)) {
+      const ds = await q.where('updatedAt', '>', meta.maxUpdatedAt).orderBy('updatedAt').limit(TREE_VIEW.DELTA_MAX + 1).get();
+      if (ds.empty && count === meta.nodeCount) {
+        const fp = fpOf(meta.nodeCount, meta.maxUpdatedAt);
+        if (knownFp && knownFp === fp) return { mode: 'notModified', notModified: true, fp, nodeCount: count };
+        base = await readViewParts(cid, meta);
+        if (base) return { mode: 'snap', fp, nodes: base, nodeCount: count };
+        // Бўлак йўқ — параллел сўров янги нусха сақлаб, эскисини ўчирган: meta бир марта қайта ўқилади.
+        if (!retried) return loadComponentView(cid, { selfId, knownFp, genRoot, retried: true });
+      } else if (ds.size <= TREE_VIEW.DELTA_MAX) {
+        base = await readViewParts(cid, meta);
+        if (base) {
+          const byId = new Map(base.map((r) => [r.i, r]));
+          const fresh = ds.docs.map((d) => compactTreeNode(d.id, d.data()));
+          for (const r of fresh) byId.set(r.i, r);
+          if (byId.size === count) {
+            await resolveViewRefs(fresh, new Set(byId.keys()));
+            const nodes = [...byId.values()];
+            const last = (ds.docs[ds.docs.length - 1].data() || {}).updatedAt;
+            const maxTs = isTsVal(last) && tsCmp(last, meta.maxUpdatedAt) > 0 ? last : meta.maxUpdatedAt;
+            const sv = await saveViewBuild(cid, { expectBuildId: meta.buildId, nodes, maxUpdatedAt: maxTs });
+            return { mode: 'delta', fp: fpOf(count, maxTs), nodes, nodeCount: count, saved: sv.saved };
+          }
+        }
+      }
+    }
+    // Тўлиқ қайта қуриш (ўчирилган/кўчган тугунлар, катта delta, нусха йўқ ёки яроқсиз) — lease остида.
+    const by = newViewBuildId();
+    const lease = await acquireViewLease(cid, by);
+    if (!lease.ok) {
+      const m = lease.meta;
+      if (viewMetaValid(m)) {
+        const old = (base && meta && m.buildId === meta.buildId) ? base : await readViewParts(cid, m);
+        if (old) {
+          const fp = fpOf(m.nodeCount, m.maxUpdatedAt);
+          if (knownFp && knownFp === fp) return { mode: 'stale', notModified: true, stale: true, fp, nodeCount: m.nodeCount };
+          return { mode: 'stale', stale: true, fp, nodes: old, nodeCount: m.nodeCount };
+        }
+      }
+      const direct = await fullComponentRead(cid);
+      return { mode: 'direct', fp: fpOf(direct.nodes.length, direct.maxUpdatedAt), nodes: direct.nodes, nodeCount: direct.nodes.length };
+    }
+    const full = await fullComponentRead(cid);
+    const sv = await saveViewBuild(cid, {
+      expectBuildId: (lease.meta && lease.meta.buildId) || '', nodes: full.nodes, maxUpdatedAt: full.maxUpdatedAt, leaseBy: by,
+    });
+    if (full.nodes.length > TREE_VIEW.LARGE) {
+      console.warn(JSON.stringify({
+        module: 'tree', action: 'getFamilyView', result: 'large', errorCode: 'TREE_COMPONENT_LARGE', nodes: full.nodes.length,
+      }));
+    }
+    return { mode: 'full', fp: fpOf(full.nodes.length, full.maxUpdatedAt), nodes: full.nodes, nodeCount: full.nodes.length, saved: sv.saved };
+  }
+
   return {
     parseBirthDateValue, profileAddressLine, profileSelfFields, profileSelfFieldsChanged,
     syncSelfRelativePerson, treeComponentIdFor, treeNodeFromRelative, TREE_CLAIMED_LOCKED_FIELDS,
@@ -708,7 +996,9 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady }
     // S1: diff, 3 томонлама бирлаштириш, шахсий нусхалар.
     TREE_SHARED_FIELDS, TREE_LINK_FIELDS, TREE_NAME_PARTS, TREE_SAME_DAY_MS, sameVal, treeNameKey, treeDateSame,
     treeSharedOf, treeChangedFields, personalCopyPatch, syncPersonalCopies,
+    // S1 §7: кўриниш кеш нусхаси.
+    TREE_VIEW, viewFingerprint, compactTreeNode, resolveViewRefs, readViewParts, saveViewBuild, loadComponentView,
   };
 }
 
-module.exports = { makeTreeCore };
+module.exports = { makeTreeCore, TREE_VIEW };

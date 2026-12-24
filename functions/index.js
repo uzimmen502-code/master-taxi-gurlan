@@ -19521,12 +19521,22 @@ function profileSelfFieldsChanged(before, after) {
 
 /** Profildan «Мен» yozuvini relatives/people + tree_persons bilan sinxronlash.
  * [knownComponentId] — чақирувчи `users/{uid}`ни шу чақирувда ўқиган бўлса (ensureMyTree): қайта ўқилмайди
- * (эга 2026-12-15). Берилмаса — аввалгидек ўқилади. */
+ * (эга 2026-12-15). Берилмаса — аввалгидек ўқилади.
+ * `users.treePersonId` бошқа одамнинг тугунини кўрсатса (аудит H2; эга 2026-12-24 «буни чекла») — ҲЕЧ НАРСА
+ * ёзилмайди ([treeSelfNodeIsMine]). Тугун шахсий ёзув билан БИТТА getAll'да ўқилади (сўровлар сони аввалгидек). */
 async function syncSelfRelativePerson(uid, selfId, u, knownComponentId = '') {
   if (!selfId || !u || !isUserProfileReady(u)) return;
   const fields = profileSelfFields(u);
   const ref = db.collection('relatives').doc(uid).collection('people').doc(selfId);
-  const snap = await ref.get();
+  const nodeRef = db.collection('tree_persons').doc(selfId);
+  const [snap, nodeSnap] = await db.getAll(ref, nodeRef);
+  if (!treeSelfNodeIsMine(nodeSnap.exists ? (nodeSnap.data() || {}) : null, uid)) {
+    console.warn(JSON.stringify({
+      module: 'tree', action: 'syncSelfRelativePerson', result: 'refused', errorCode: 'TREE_SELF_FOREIGN',
+      user: uid.slice(-4), nodeId: treeLogId(selfId),
+    }));
+    return;
+  }
   const mergeData = {
     ...fields,
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -19539,7 +19549,7 @@ async function syncSelfRelativePerson(uid, selfId, u, knownComponentId = '') {
   const componentId = knownComponentId
     || ((await db.collection('users').doc(uid).get()).data() || {}).treeComponentId
     || treeComponentIdFor(uid);
-  await db.collection('tree_persons').doc(selfId).set({
+  await nodeRef.set({
     fullName: fields.fullName,
     photoUrl: fields.photoUrl,
     gender: fields.gender,
@@ -19569,6 +19579,80 @@ function treeNodeFromRelative(d) {
     motherId: d.motherId || null,
     spouseId: d.spouseId || null,
   };
+}
+
+/// AVA ҳисобига уланган (claimedBy) тугунда фақат ЎЗИ ўзгартирадиган майдонлар (эга 2026-12-24 «йўқ», D-S2: исм ва
+/// туғилган сана; расм/жинс — PROPOSED, `syncSelfRelativePerson` уларни профилдан барибир қайта ёзади).
+/// Ота/она/турмуш ўртоғи боғланишлари — оила (компонент) ичида аввалгидек.
+const TREE_CLAIMED_LOCKED_FIELDS = Object.freeze([
+  'fullName', 'firstName', 'lastName', 'patronymic', 'birthDate', 'photoUrl', 'photoPath', 'gender',
+]);
+const TREE_CLAIMED_LOCKED_MESSAGES = Object.freeze({
+  uz_Cyrl: "Бу одамнинг AVA'да ўз ҳисоби бор — исми ва туғилган санасини фақат ўзи ўзгартира олади.",
+  uz_Latn: "Bu odamning AVA'da öz hisobi bor — ismi va tuğilgan sanasini faqat özi özgartira oladi.",
+  ru: 'У этого человека есть свой аккаунт в AVA — имя и дату рождения может изменить только он сам.',
+});
+const TREE_DAY_MS = 24 * 3600 * 1000;
+
+/// Бегона тугун (аудит H1; эга 2026-12-24 «буни чекла»): бошқа одамники ВА ёзувчининг оиласида ([componentId]) эмас.
+function treeNodeIsForeign(node, uid, componentId) {
+  return !!node && node.ownerUid !== uid && node.componentId !== componentId;
+}
+
+/// «Мен» тугуни шу одамникими (аудит H2): тугун йўқ, ёки `claimedBy === uid`, ёки `claimedBy` бўш ва `ownerUid === uid`.
+function treeSelfNodeIsMine(node, uid) {
+  if (!node) return true;
+  if (node.claimedBy) return node.claimedBy === uid;
+  return node.ownerUid === uid;
+}
+
+/// Тугун [uid]дан бошқа одамнинг AVA ҳисобига уланганми.
+function treeClaimedByOther(node, uid) {
+  return !!node && !!node.claimedBy && node.claimedBy !== uid;
+}
+
+/// [next] қулфланган майдонлардан қайсиларини ҲАҚИҚАТАН ўзгартиради (фақат [next]'да бор калитлар). Эски илова
+/// (TreeNodeEditScreen) ўзгартирмаса ҳам исмни «Фамилия Исм» тартибида қайта йиғади, санани қурилма вақт минтақасида
+/// қайта ўқийди (фарқ < 1 кун), `photoPath`'ни бўш юборади — булар ўзгариш эмас; исм қисмлари `fullName`'дан.
+/// Ўзгармаган бўлса ҳам қулфланган майдонлар ЁЗИЛМАЙДИ ([omitTreeClaimedLocked]).
+function treeClaimedLockChanges(cur, next) {
+  const nameKey = (s) => String(s || '').trim().toLowerCase().split(/\s+/).filter(Boolean).sort().join(' ');
+  const msOf = (v) => {
+    const t = parseBirthDateValue(v);
+    return t ? t.toMillis() : null;
+  };
+  const out = [];
+  if ('fullName' in next && nameKey(next.fullName) !== nameKey(cur.fullName)) out.push('fullName');
+  if ('birthDate' in next) {
+    const a = msOf(cur.birthDate);
+    const b = msOf(next.birthDate);
+    if ((a == null) !== (b == null) || (a != null && Math.abs(a - b) >= TREE_DAY_MS)) out.push('birthDate');
+  }
+  for (const k of ['gender', 'photoUrl']) {
+    if (k in next && String(next[k] || '') !== String(cur[k] || '')) out.push(k);
+  }
+  return out;
+}
+
+function omitTreeClaimedLocked(obj) {
+  const out = { ...(obj || {}) };
+  for (const k of TREE_CLAIMED_LOCKED_FIELDS) delete out[k];
+  return out;
+}
+
+/// Логга id: FamilyLinks `link_<тел>_<тел>` каби id'даги телефон рақамлари яширилади (§24, PII).
+function treeLogId(id) {
+  return String(id || '').replace(/\d{9,}/g, (d) => `…${d.slice(-4)}`);
+}
+
+/// `TREE_CLAIMED_LOCKED` (§25: ички код + 3 тилда матн). Log — ўзгармоқчи бўлган майдон номлари, қийматлар эмас.
+function treeClaimedLockedError(action, uid, nodeId, fields) {
+  console.warn(JSON.stringify({
+    module: 'tree', action, result: 'refused', errorCode: 'TREE_CLAIMED_LOCKED', user: uid.slice(-4),
+    nodeId: treeLogId(nodeId), fields,
+  }));
+  return new functions.https.HttpsError('permission-denied', TREE_CLAIMED_LOCKED_MESSAGES.uz_Cyrl,
+    { code: 'TREE_CLAIMED_LOCKED', messages: TREE_CLAIMED_LOCKED_MESSAGES });
 }
 
 /// Server maydonlarini (createdAt/updatedAt) snapshotdan olib tashlash.
@@ -19614,10 +19698,13 @@ async function getDocsByPath(refs) {
 
 /// relatives/{uid}/people → tree_persons/{xuddi shu id}: yo'q tugun yaratiladi, borida faqat BO'SH maydonlar
 /// to'ldiriladi. Tugunlar bitta getAll bilan (avval har qarindoshga ketma-ket get; ega 2026-12-15).
+/// Бегона тугунга (бошқа одамники ва бошқа оилада) тегилмайди; бошқа одам ҳисобига уланган тугуннинг шахсий
+/// майдонлари тўлдирилмайди (аудит H1; эга 2026-12-24 «буни чекла») — `treeBackfillV`ни клиент ёза олади.
 async function backfillTreePersons(uid, componentId, peopleDocs) {
   const nodeRef = (id) => db.collection('tree_persons').doc(id);
   const nodes = await getDocsByPath(peopleDocs.map((doc) => nodeRef(doc.id)));
   let migrated = 0;
+  let foreign = 0;
   let batch = db.batch();
   let ops = 0;
   for (const doc of peopleDocs) {
@@ -19638,9 +19725,15 @@ async function backfillTreePersons(uid, componentId, peopleDocs) {
       ops++;
     } else {
       const cur = existing.data() || {};
+      if (treeNodeIsForeign(cur, uid, componentId)) {
+        foreign++;
+        continue;
+      }
+      const locked = treeClaimedByOther(cur, uid);
       const patch = {};
       for (const [k, v] of Object.entries(relativeFields)) {
         if (v == null || v === '') continue;
+        if (locked && TREE_CLAIMED_LOCKED_FIELDS.includes(k)) continue;
         const curVal = cur[k];
         if (curVal == null || curVal === '') patch[k] = v;
       }
@@ -19658,6 +19751,12 @@ async function backfillTreePersons(uid, componentId, peopleDocs) {
     }
   }
   if (ops > 0) await batch.commit();
+  if (foreign) {
+    console.warn(JSON.stringify({
+      module: 'tree', action: 'ensureMyTree.backfill', result: 'skipped', errorCode: 'TREE_FOREIGN_NODE',
+      user: uid.slice(-4), count: foreign,
+    }));
+  }
   return migrated;
 }
 
@@ -19917,7 +20016,7 @@ exports.onRelativePersonWrite = functions.runWith(fnCaps.trigger()).firestore
     const [targetId, fatherId, motherId, spouseId] = await resolveTreeRedirects(
       [pid, data.fatherId || null, data.motherId || null, data.spouseId || null]);
 
-    const node = {
+    let node = {
       ...treeNodeFromRelative(data),
       fatherId,
       motherId,
@@ -19925,20 +20024,36 @@ exports.onRelativePersonWrite = functions.runWith(fnCaps.trigger()).firestore
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     };
 
-    if (targetId === pid) {
-      // Oddiy egalik tuguni — komponent/egani belgilaymiz.
+    // Мавжуд тугун (аудит H1; эга 2026-12-24 «буни чекла»): бошқа одамники ВА бошқа оилада бўлса — ҲЕЧ НАРСА
+    // ёзилмайди (redirect'даги омон қолган тугунга ҳам); эгалик/компонент — фақат ўз ёки янги тугунига (оила ичида
+    // ҳам бегона эгалик олинмайди); бошқа одам ҳисобига уланган тугуннинг шахсий майдонлари ёзилмайди (D-S2).
+    const curSnap = await db.collection('tree_persons').doc(targetId).get();
+    const cur = curSnap.exists ? (curSnap.data() || {}) : null;
+    const owned = !cur || cur.ownerUid === uid;
+    if (targetId === pid || !owned) {
       const userSnap = await db.collection('users').doc(uid).get();
       const u = userSnap.data() || {};
       const componentId = u.treeComponentId || treeComponentIdFor(uid);
-      if (!u.treeComponentId) {
+      if (treeNodeIsForeign(cur, uid, componentId)) {
+        console.warn(JSON.stringify({
+          module: 'tree', action: 'onRelativePersonWrite', result: 'refused', errorCode: 'TREE_FOREIGN_NODE',
+          user: uid.slice(-4), nodeId: treeLogId(targetId), redirected: targetId !== pid,
+        }));
+        return null;
+      }
+      if (targetId === pid && !u.treeComponentId) {
         await db.collection('users').doc(uid)
           .set({ treeComponentId: componentId }, { merge: true });
       }
-      node.ownerUid = uid;
-      node.componentId = componentId;
+      if (targetId === pid && owned) {
+        // Oddiy egalik tuguni — komponent/egani belgilaymiz.
+        node.ownerUid = uid;
+        node.componentId = componentId;
+      }
     }
     // Redirect holatida: egalik/komponent/claim'ga tegmaymiz (omon qolgan
     // tugun boshqa foydalanuvchiniki bo'lishi mumkin).
+    if (treeClaimedByOther(cur, uid)) node = omitTreeClaimedLocked(node);
 
     await db.collection('tree_persons').doc(targetId).set(node, { merge: true });
     return null;
@@ -20155,6 +20270,17 @@ exports.respondTreeLinkInvite =
       return { ok: true, status: 'declined' };
     }
 
+    // Телефон тасдиғи МАЖБУРИЙ (эга 2026-12-24 D-S3, аудит H8): `settings/phone_verification.gateStage`дан қатъи
+    // назар — бировнинг рақами билан кирган одам оила шажарасига кирмасин. Рад этиш — тасдиқсиз ҳам (юқорида).
+    const pv = await phoneGate.statusFor(uid);
+    if (!pv.verified) {
+      console.warn(JSON.stringify({
+        module: 'tree', action: 'respondTreeLinkInvite', result: 'refused', errorCode: phoneVerification.CODE,
+        user: uid.slice(-4), stage: pv.stage,
+      }));
+      throw phoneVerification.notVerifiedError(functions);
+    }
+
     // Qabul qiluvchi daraxtini ta'minlaymiz.
     const me = await ensureTreeForUid(uid);
     const meComp = me.componentId;
@@ -20170,6 +20296,14 @@ exports.respondTreeLinkInvite =
     }
     const victim = victimSnap.data();
     const survivor = survivorSnap.data();
+    // Сохта `users.treePersonId` (бегона тугун) — бегона тугун бу оилага ўтиб, ҳужумчига уланмасин (аудит H2).
+    if (!treeSelfNodeIsMine(survivor, uid)) {
+      console.warn(JSON.stringify({
+        module: 'tree', action: 'respondTreeLinkInvite', result: 'refused', errorCode: 'TREE_SELF_FOREIGN',
+        user: uid.slice(-4), nodeId: treeLogId(survivorId),
+      }));
+      throw new functions.https.HttpsError('failed-precondition', 'tugun sizniki emas', { code: 'TREE_SELF_FOREIGN' });
+    }
 
     // Undo uchun snapshot.
     const survivorBefore = {
@@ -20356,6 +20490,12 @@ exports.mergeTreePersons = functions.https.onCall(async (data, context) => {
     throw new functions.https.HttpsError('failed-precondition',
       'ikkalasi ham hisobga ulangan — birlashtirib bolmaydi');
   }
+  // Бошқа одамнинг AVA ҳисобига уланган тугун (эга 2026-12-24 D-S1/D-S2): омон қолади фақат ўзи (keep) ва унинг
+  // исм/сана/расм/жинси ўзгармайди; бошқа тугунга қўшиб юбориб бўлмайди (эски илова keep'ни claimed'дан танлайди).
+  if (treeClaimedByOther(merge, uid)) {
+    throw treeClaimedLockedError('mergeTreePersons', uid, mergeId, ['merge']);
+  }
+  const keepLocked = treeClaimedByOther(keep, uid);
 
   const clean = (x) => (x && x !== keepId && x !== mergeId) ? x : null;
   const pick = (a, b) => clean(a) || clean(b) || null;
@@ -20385,8 +20525,10 @@ exports.mergeTreePersons = functions.https.onCall(async (data, context) => {
     fatherId: pick(keep.fatherId, merge.fatherId),
     motherId: pick(keep.motherId, merge.motherId),
     spouseId: pick(keep.spouseId, merge.spouseId),
-    photoUrl: keep.photoUrl || merge.photoUrl || '',
-    birthDate: keep.birthDate || merge.birthDate || null,
+    ...(keepLocked ? {} : {
+      photoUrl: keep.photoUrl || merge.photoUrl || '',
+      birthDate: keep.birthDate || merge.birthDate || null,
+    }),
     claimedBy: keep.claimedBy || merge.claimedBy || null,
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
   }, { merge: true });
@@ -20600,7 +20742,16 @@ exports.undoTreeOperation = functions.https.onCall(async (data, context) => {
     }
   } else if (h.type === 'edit') {
     // Tahrirni avvalgi qiymatlarga qaytarish.
-    const before = d.before || {};
+    let before = d.before || {};
+    // Бошқа одамнинг AVA ҳисобига уланган тугун (эга 2026-12-24 D-S2): қулфланган майдон ҲАҚИҚАТАН ўзгарса — рад;
+    // акс ҳолда фақат боғланишлар қайтарилади (тугунга ҳам, эгасининг шахсий ёзувига ҳам).
+    const curSnap = await db.collection('tree_persons').doc(d.nodeId).get();
+    const cur = curSnap.exists ? (curSnap.data() || {}) : null;
+    if (treeClaimedByOther(cur, uid)) {
+      const changed = treeClaimedLockChanges(cur, before);
+      if (changed.length) throw treeClaimedLockedError('undoTreeOperation', uid, d.nodeId, changed);
+      before = omitTreeClaimedLocked(before);
+    }
     batch.set(db.collection('tree_persons').doc(d.nodeId), {
       ...before,
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -20754,7 +20905,7 @@ exports.saveTreeNode = functions.https.onCall(async (data, context) => {
     const s = String(x || '');
     return s && s !== nodeId ? s : null;
   };
-  const fields = {
+  let fields = {
     fullName: String(data.fullName || '').trim(),
     firstName: String(data.firstName || '').trim(),
     lastName: String(data.lastName || '').trim(),
@@ -20815,6 +20966,15 @@ exports.saveTreeNode = functions.https.onCall(async (data, context) => {
   if (!allowed) {
     throw new functions.https.HttpsError('permission-denied', 'ruxsat yoq');
   }
+  // Бошқа одамнинг AVA ҳисобига уланган тугун (эга 2026-12-24 D-S2): исм/сана (+ расм/жинс) ҲАҚИҚАТАН ўзгарса — рад;
+  // ўзгармаса ҳам улар ёзилмайди (тугунга ҳам, эгасининг шахсий ёзувига ҳам), боғланишлар — аввалгидек.
+  const lockedByOther = treeClaimedByOther(node, uid);
+  if (lockedByOther) {
+    const changed = treeClaimedLockChanges(node, fields);
+    if (changed.length) throw treeClaimedLockedError('saveTreeNode', uid, nodeId, changed);
+  }
+  const summaryName = lockedByOther ? (node.fullName || fields.fullName) : fields.fullName;
+  if (lockedByOther) fields = omitTreeClaimedLocked(fields);
 
   if (fields.fatherId) fields.fatherId = await resolveTreeRedirect(fields.fatherId);
   if (fields.motherId) fields.motherId = await resolveTreeRedirect(fields.motherId);
@@ -20853,7 +21013,7 @@ exports.saveTreeNode = functions.https.onCall(async (data, context) => {
     type: 'edit',
     componentId: node.componentId || myComp,
     actorUid: uid,
-    summary: `«${fields.fullName}» таҳрирланди`,
+    summary: `«${summaryName}» таҳрирланди`,
     data: { nodeId, ownerUid: node.ownerUid || null, before },
   });
 

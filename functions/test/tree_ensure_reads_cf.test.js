@@ -15,13 +15,17 @@
  * Қулф:
  *   E1 биринчи чақирув (янги фойдаланувчи): жавоб, tree_persons (янги + бўш майдон тўлдириш), кузатувчилар, битта хабар
  *   E2 ўқишлар: қариндошлар рўйхати БИР марта, tree_persons — битта getAll, users/{uid} бир марта; белги ёзилди
- *   E3 иккинчи чақирув: backfill ЙЎҚ (tree_persons ўқилмайди, users/кузатувчиларга ёзув йўқ), жавоб аввалгидек
+ *      («Мен» синхрони — шахсий ёзув + тугун битта getAll, H2 эгалик текшируви 2026-12-24)
+ *   E3 иккинчи чақирув: backfill ЙЎҚ (қариндошлар tree_persons'и ўқилмайди — фақат «Мен» тугуни, users/кузатувчиларга
+ *      ёзув йўқ), жавоб аввалгидек
  *   E4 белги бор — йўқолган тугун тикланмайди (триггер вазифаси); белги версияси паст — тўлиқ backfill
  *   E5 кузатувчи backfill'и узилса — белги ёзилмайди, кейинги чақирув тўлиқ қайта ўтади
  *   E6 мавжуд treeComponentId/treePersonId: users/{uid} қайта ўқилмайди, «Мен» тугуни шу комплектда
- *   R1 onRelativePersonWrite: redirect'лар БИТТА getAll; redirect бор — омон қолган тугунга, эгалик тегилмайди
+ *   R1 onRelativePersonWrite: redirect'лар БИТТА getAll; redirect бор, омон қолган тугун БЕГОНА оилада — ёзилмайди
+ *      (2026-12-24, аудит H1; аввал ёзиларди)
  *   R2 redirect йўқ — ўз тугуни, эга/комплект; ота-она redirect орқали; R3 такрор id бир марта ўқилади
  *   C1/C2 (ихтиёрий) эски код билан солиштириш — жавоблар ва ҳолат АЙНАН бир хил, ўқишлар кам
+ *      (6f9a78b8 билан; 2026-12-24 дан кейин C2 R1 маълумотида фарқ қилади — хавфсизлик тузатиши)
  */
 'use strict';
 const assert = require('assert');
@@ -235,8 +239,12 @@ async function main() {
     assert.strictEqual(m.queries.filter((q) => q.endsWith(`relatives/${O}/people`)).length, 1, m.queries.join(', '));
     assert.strictEqual(countPrefix(m.docGets, 'tree_persons/'), 0, 'tree_persons alohida get');
     const treeGetAlls = m.getAll.filter((g) => g.some((p) => p.startsWith('tree_persons/')));
-    assert.strictEqual(treeGetAlls.length, 1);
-    assert.strictEqual(treeGetAlls[0].length, 9); // 8 ta qarindosh + «Мен»
+    // «Мен» синхрони: шахсий ёзув + тугун БИТТА getAll'да (H2 эгалик текшируви, эга 2026-12-24 «буни чекла»;
+    // аввал шахсий ёзув алоҳида get эди — сўровлар сони ўзгармади, +1 ҳужжат).
+    assert.deepStrictEqual(treeGetAlls[0].map((p) => p.split(selfId).join('SELF')),
+      [`relatives/${O}/people/SELF`, 'tree_persons/SELF']);
+    assert.strictEqual(treeGetAlls.length, 2);
+    assert.strictEqual(treeGetAlls[1].length, 9); // 8 ta qarindosh + «Мен»
     // users/{O}: ensureMyTree 1 + xabar yuborish (notifyUserInApp, fcmToken) 1 — «Мен» sinxroni qayta o'qimaydi.
     assert.strictEqual(m.docGets.filter((p) => p === `users/${O}`).length, 2, m.docGets.join(', '));
     // Ogohlantirishlar: bitta getAll (R1, R2, R3, R4); users: ochiqlari bitta getAll (R1, R2, R4).
@@ -249,14 +257,17 @@ async function main() {
     assert.deepStrictEqual({ ...fresh.r2, personId: 'SELF' },
       { ok: true, componentId: `cmp_${O}`, personId: 'SELF', migrated: 0, relativesRegisteredNotified: 0 });
     const m = fresh.m2;
-    assert.strictEqual(countPrefix(m.docGets, 'tree_persons/') + countPrefix(flatGetAll(m), 'tree_persons/'), 0);
+    // Фақат «Мен» тугуни (H2 эгалик текшируви, эга 2026-12-24) — қариндошлар тугунлари ўқилмайди.
+    assert.strictEqual(countPrefix(m.docGets, 'tree_persons/'), 0);
+    assert.deepStrictEqual(flatGetAll(m).filter((p) => p.startsWith('tree_persons/')).map((p) => p.split(selfId).join('SELF')),
+      ['tree_persons/SELF']);
     assert.strictEqual(m.writes.filter((p) => p === `users/${O}` || p.startsWith('relative_phone_watchers/')).length, 0,
       m.writes.join(', '));
     // Faqat «Мен» sinxroni: relatives/{O}/people/{self} + tree_persons/{self}.
     assert.deepStrictEqual(m.writes.map((p) => p.split(selfId).join('SELF')).sort(),
       [`relatives/${O}/people/SELF`, 'tree_persons/SELF']);
-    // users/O 1 + «Мен» 1 + ro'yxat 9 + ogohlantirish 4 + users (R2, R4) 2 = 17.
-    assert.strictEqual(m.reads, 17, JSON.stringify(m));
+    // users/O 1 + «Мен» 2 (шахсий ёзув + тугун, битта getAll) + ro'yxat 9 + ogohlantirish 4 + users (R2, R4) 2 = 18.
+    assert.strictEqual(m.reads, 18, JSON.stringify(m));
     assert.deepStrictEqual(norm(fresh.s2), norm(fresh.s1));
     console.log(`   2-chaqiruv: o'qish=${m.reads}, yozuv=${m.writes.length}`);
   });
@@ -324,13 +335,17 @@ async function main() {
   const trig = await triggerScenario(fns);
   const node = (id) => (trig.nodes.find((n) => n[0] === id) || [])[1];
 
-  await check('R1 redirect bor: BITTA getAll (3 id), omon qolgan tugunga yoziladi, egalik/komponent tegilmaydi', async () => {
+  // 2026-12-24 (эга «буни чекла», аудит H1): S1 — БОШҚА оиланинг (cmp_B ≠ cmp_T) тугуни; аввал унга ёзиларди
+  // (redirect орқали бегона тугунни ўзгартириш), энди ёзилмайди. Оила ичидаги redirect — tree_security_cf L2.
+  await check('R1 redirect bor: BITTA getAll (3 id); omon qolgan tugun BEGONA oilada - yozilmaydi', async () => {
     assert.deepStrictEqual(trig.m1.getAll, [['tree_redirects/pR', 'tree_redirects/fOld', 'tree_redirects/m1']]);
     assert.strictEqual(countPrefix(trig.m1.docGets, 'tree_redirects/'), 0);
-    assert.strictEqual(trig.m1.docGets.filter((p) => p.startsWith('users/')).length, 0);
+    // Мавжуд тугун + ёзувчининг оиласи (тугун бошқа одамники бўлгани учун) — эгалик текшируви.
+    assert.deepStrictEqual(trig.m1.docGets, ['tree_persons/S1', `users/${O}`]);
+    assert.deepStrictEqual(trig.m1.writes, []);
     const s1 = node('S1');
     assert.deepStrictEqual([s1.fullName, s1.fatherId, s1.motherId, s1.spouseId, s1.ownerUid, s1.componentId, s1.claimedBy],
-      ['R', 'fNew', 'm1', null, 'boshqa', 'cmp_B', 'boshqa']);
+      ['Survivor', undefined, undefined, undefined, 'boshqa', 'cmp_B', 'boshqa']);
     assert.strictEqual(node('pR'), undefined);
   });
 

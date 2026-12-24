@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import '../../../core/utils/formatters.dart';
 import '../../car_insurance/car_insurance_service.dart';
 import '../services/admin_incentives_service.dart';
+import '../utils/finance_approval_result.dart' show financeLangKey;
+import 'ava_family_bonus_panel.dart';
 import 'car_insurance_admin_screen.dart';
 import 'holiday_admin_screen.dart';
 import 'incentive_programs_admin_screen.dart';
@@ -11,15 +13,18 @@ import 'incentive_programs_admin_screen.dart';
 /// Админ — «AVA бонус» (эга 2026-11-30: аёллар, машина эгалари ва қариндошларга бериладиган бонуслар битта «AVA бонус»
 /// дастурида: битта ном, битта админ экрани, ҳар вилоятга 200 млрд сўмлик битта умумий бюджет).
 /// Ёзиш йўллари ўзгармади: рағбат дастурлари, оила бонуслари, машина кампанияси — ўз callable'лари (admin_audit).
+/// Эга 2026-12-24: биринчи варақ — янги «Оилавий бонус» (битта версияли созлама); эски дастурлар варақлари
+/// аввал берилган бонусларни кўриш/бекор қилиш учун қолади («Эски: …»).
 class AvaBonusAdminScreen extends StatelessWidget {
   const AvaBonusAdminScreen({super.key});
 
   @override
   Widget build(BuildContext context) => const DefaultTabController(
-        length: 4,
+        length: 5,
         child: Scaffold(
           appBar: _Bar(),
           body: TabBarView(children: [
+            AvaFamilyBonusPanel(),
             IncentiveProgramsAdminScreen(),
             FamilyBonusAdminPanel(),
             _CarTab(),
@@ -36,15 +41,21 @@ class _Bar extends StatelessWidget implements PreferredSizeWidget {
   Size get preferredSize => const Size.fromHeight(kToolbarHeight + kTextTabBarHeight);
 
   @override
-  Widget build(BuildContext context) => AppBar(
-        title: const Text('AVA бонус'),
-        bottom: const TabBar(tabs: [
-          Tab(key: ValueKey('ava_bonus_tab_programs'), text: 'Аёллар ва дастурлар'),
-          Tab(key: ValueKey('ava_bonus_tab_family'), text: 'Қариндошлар'),
-          Tab(key: ValueKey('ava_bonus_tab_car'), text: 'Машина эгалари'),
-          Tab(key: ValueKey('ava_bonus_tab_regions'), text: 'Вилоят бюджети'),
-        ]),
-      );
+  Widget build(BuildContext context) {
+    final lang = financeLangKey(context);
+    String t(String k) => familyBonusText(lang, k);
+    String old(String k) => '${t('oldPrefix')}: ${t(k)}';
+    return AppBar(
+      title: const Text('AVA бонус'),
+      bottom: TabBar(isScrollable: true, tabs: [
+        Tab(key: const ValueKey('ava_bonus_tab_family_bonus'), text: t('title')),
+        Tab(key: const ValueKey('ava_bonus_tab_programs'), text: old('oldTabPrograms')),
+        Tab(key: const ValueKey('ava_bonus_tab_family'), text: old('oldTabRelatives')),
+        Tab(key: const ValueKey('ava_bonus_tab_car'), text: old('oldTabCar')),
+        Tab(key: const ValueKey('ava_bonus_tab_regions'), text: old('oldTabRegions')),
+      ]),
+    );
+  }
 }
 
 class _CarTab extends StatelessWidget {

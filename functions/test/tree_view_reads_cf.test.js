@@ -26,6 +26,8 @@
  *   V11 redirect: бирлаштирилган id'га ишора — кеш қурилганда ҳал қилинади (ота коди тўғри)
  *   V12 янги фойдаланувчи (шажараси йўқ) — шажара яратилади, қатор фақат «Мен»
  *   V13 катта компонент (2001 тугун, узун исмлар) — бир неча бўлак, `TREE_COMPONENT_LARGE` лог, кейин notModified ≤ 4 ўқиш
+ *   V14 қатор боғланишлари (S2 «Ота-онаси», чип яшириш): fatherId/motherId (placeholder ҳам — `hidden` билан), ҳозирги
+ *       spouseId, pairIds (ажрашган ҳам); ҳисоб — фақат `claimed: bool`; uid/телефон ЙЎҚ; қўшимча ўқиш йўқ (V2/V3 бюджети)
  */
 'use strict';
 const assert = require('assert');
@@ -277,6 +279,21 @@ async function main() {
     assert.ok(stored.every((x) => typeof x.i === 'string'), 'ixcham qator');
     fp1 = r.fp;
     rows1 = r.rows;
+  });
+
+  await check('V14 қатор боғланишлари: fatherId/motherId, spouseId, pairIds; claimed bool; uid/телефон йўқ', async () => {
+    const r = { rows: rows1 };
+    const pick = (id) => { const x = rowOf(r, id); return [x.fatherId, x.motherId, x.spouseId, x.pairIds]; };
+    assert.deepStrictEqual(pick('selfV'), ['nVf', 'nVm', 'nW', ['nW']]);
+    assert.deepStrictEqual(pick('nVf'), ['nGp', undefined, 'nVm', ['nVm']]);
+    assert.deepStrictEqual(pick('nVm'), [undefined, undefined, 'nVf', ['nVf']]);
+    assert.deepStrictEqual(pick('nS'), ['selfV', 'nW', undefined, undefined]);
+    assert.deepStrictEqual(pick('selfM'), ['nVf', 'nVm', undefined, undefined]);
+    assert.deepStrictEqual(pick('nGp'), [undefined, undefined, undefined, undefined]);
+    assert.strictEqual(rowOf(r, 'nGp').hidden, true);
+    assert.deepStrictEqual(['selfV', 'selfM', 'nB'].map((id) => rowOf(r, id).claimed), [true, true, false]);
+    const json = JSON.stringify(rows1);
+    assert.ok(!/uid_|9989033|claimedBy|ownerUid|"uid"|"phone"/.test(json), 'PII javobda');
   });
 
   await check('V2 knownFp мос — notModified, ≤ 4 ўқиш (users, meta, count, delta), ёзув йўқ', async () => {

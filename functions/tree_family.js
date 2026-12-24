@@ -46,14 +46,29 @@ function attachTreeFamily(exportsObj, deps) {
     return o;
   }
 
-  function viewRow(r, n, egoId) {
+  /// Қатор боғланишлари (S2 «Ота-онаси» бўлими, чип яшириш; эга 2026-12-24 Add v2 макети «ҳа»): фақат тугун id'лари
+  /// (uid/телефон ЭМАС — §40). `fatherId`/`motherId` — placeholder ҳам (қатори `hidden`), `spouseId` — ҳозирги жуфт,
+  /// `pairIds` — ҳамма жуфтлар (ажрашган/бева ҳам; genRow билан бир хил). Ҳаммаси кеш нусхадан — қўшимча ўқиш йўқ.
+  function linksOf(G, id, ids) {
+    const n = G.nodes.get(id);
+    const o = {};
+    if (n.f && ids.has(n.f)) o.fatherId = n.f;
+    if (n.m && ids.has(n.m)) o.motherId = n.m;
+    const cur = G.current.get(id);
+    if (cur && ids.has(cur)) o.spouseId = cur;
+    const pairIds = (G.spouses.get(id) || []).map((sp) => sp.id).filter((x) => ids.has(x));
+    if (pairIds.length) o.pairIds = pairIds;
+    return o;
+  }
+
+  function viewRow(r, n, egoId, links) {
     const row = { id: r.id, code: r.code, side: r.side, group: r.group, degree: r.degree };
     if (r.alt) row.alt = r.alt;
     if (r.half) row.half = r.half;
     if (r.order) row.order = r.order;
     if (r.pairId) row.pairId = r.pairId;
     if (r.alsoMother) row.alsoMother = true;
-    return { ...row, ...displayOf(n), isSelf: r.id === egoId };
+    return { ...row, ...links, ...displayOf(n), isSelf: r.id === egoId };
   }
 
   function genRow(g, n) {
@@ -88,7 +103,9 @@ function attachTreeFamily(exportsObj, deps) {
     }
     const G = kinship.buildGraph(v.nodes, null);
     const ego = kinship.resolveId(G, selfId);
-    const rows = [...kinship.kinshipFrom(G, selfId).values()].map((r) => viewRow(r, G.nodes.get(r.id), ego));
+    const kin = [...kinship.kinshipFrom(G, selfId).values()];
+    const ids = new Set(kin.map((r) => r.id));
+    const rows = kin.map((r) => viewRow(r, G.nodes.get(r.id), ego, linksOf(G, r.id, ids)));
     const out = { ...base, rows };
     if (!ego) out.selfMissing = true;
     if (v.stale) out.stale = true;

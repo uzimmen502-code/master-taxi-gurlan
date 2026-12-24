@@ -17,7 +17,7 @@
  *   E2 ўқишлар: қариндошлар рўйхати БИР марта, tree_persons — битта getAll, users/{uid} бир марта; белги ёзилди
  *      («Мен» синхрони — шахсий ёзув + тугун битта getAll, H2 эгалик текшируви 2026-12-24)
  *   E3 иккинчи чақирув: backfill ЙЎҚ (қариндошлар tree_persons'и ўқилмайди — фақат «Мен» тугуни, users/кузатувчиларга
- *      ёзув йўқ), жавоб аввалгидек
+ *      ёзув йўқ), жавоб аввалгидек; профил ўзгармаган — «Мен» синхрони ҳам ёзмайди (S1 diff, 2026-12-24; аввал 2 ёзув)
  *   E4 белги бор — йўқолган тугун тикланмайди (триггер вазифаси); белги версияси паст — тўлиқ backfill
  *   E5 кузатувчи backfill'и узилса — белги ёзилмайди, кейинги чақирув тўлиқ қайта ўтади
  *   E6 мавжуд treeComponentId/treePersonId: users/{uid} қайта ўқилмайди, «Мен» тугуни шу комплектда
@@ -263,9 +263,9 @@ async function main() {
       ['tree_persons/SELF']);
     assert.strictEqual(m.writes.filter((p) => p === `users/${O}` || p.startsWith('relative_phone_watchers/')).length, 0,
       m.writes.join(', '));
-    // Faqat «Мен» sinxroni: relatives/{O}/people/{self} + tree_persons/{self}.
-    assert.deepStrictEqual(m.writes.map((p) => p.split(selfId).join('SELF')).sort(),
-      [`relatives/${O}/people/SELF`, 'tree_persons/SELF']);
+    // Профил ўзгармаган — «Мен» синхрони ҲЕЧ НАРСА ёзмайди (S1 syncSelf diff, эга 2026-12-24 «розиман»; аввал ҳар
+    // чақирувда relatives/{O}/people/{self} + tree_persons/{self} `updatedAt` билан қайта ёзиларди ва триггер ишларди).
+    assert.deepStrictEqual(m.writes, []);
     // users/O 1 + «Мен» 2 (шахсий ёзув + тугун, битта getAll) + ro'yxat 9 + ogohlantirish 4 + users (R2, R4) 2 = 18.
     assert.strictEqual(m.reads, 18, JSON.stringify(m));
     assert.deepStrictEqual(norm(fresh.s2), norm(fresh.s1));

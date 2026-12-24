@@ -44,6 +44,8 @@ const {
   writeTreeHistory, TREE_BACKFILL_VERSION, getDocsByPath, backfillTreePersons, resolveTreeRedirect,
   resolveTreeRedirects, rewriteRelativePersonRefs, rewriteComponentRelativeRefs, snapshotRelativePersonDoc,
   restoreRelativePersonDoc, undoRelativeRefChanges, deleteRelativePersonDocAdmin, ensureTreeForUid,
+  TREE_SHARED_FIELDS, TREE_LINK_FIELDS, TREE_NAME_PARTS, sameVal, treeNameKey, treeDateSame, treeSharedOf,
+  treeChangedFields, syncPersonalCopies,
 } = treeCore;
 
 // Yuk birjasi — shaharlararo (yuk_listings) va tuman ichi (yuk_local_drivers).
@@ -19555,6 +19557,13 @@ exports.ensureMyTree = functions.https.onCall(async (data, context) => {
 
 /// relatives/people o'zgarsa — global tree_persons'ni sinxron tutadi.
 /// Merge bo'lgan tugunlar uchun redirect orqali omon qolgan tugunga yoziladi.
+/// Diff (S1 §13, пайванд 5; эга 2026-12-24 «розиман», «ҳа, албатта бошла»): фақат умумий майдонлар
+/// ([TREE_SHARED_FIELDS]; сервер майдонлари ва CRM кўчирилмайди). Ёзув ЯНГИЛАНДИ — фақат ўзгарган ВА тугундан фарқли
+/// майдонлар; ҳеч бири ўзгармаган бўлса (CRM, `linkPairKey`, вақт) тугунга тегилмайди — эски `updatePersonCrm` ва
+/// эскирган нусха тугундаги янги боғланишни null қилмайди (аввал 8 майдон ҳар ёзувда null билан кўчарди — B14).
+/// Ёзув ЯРАТИЛДИ, тугун бор — фақат тугундаги БЎШ майдонлар тўлади (null/бўш қиймат ЁЗИЛМАЙДИ). Тугун йўқ — эскидек
+/// тўлиқ яратилади. S0 текширувлари (бегона, эгалик, қулф) ўзгармаган. Тугун ўзгарса — бошқа шахсий нусхалар ҳам
+/// (эгаси, claimer «Мен»и; ёзувчидан ташқари — [syncPersonalCopies], I4); уларнинг триггери тугунни ўзгармаган деб топади.
 exports.onRelativePersonWrite = functions.runWith(fnCaps.trigger()).firestore
   .document('relatives/{uid}/people/{pid}')
   .onWrite(async (change, context) => {
@@ -19588,16 +19597,19 @@ exports.onRelativePersonWrite = functions.runWith(fnCaps.trigger()).firestore
       return null;
     }
 
+    // Қайси умумий майдонлар ўзгарди (ёзув янгиланган бўлса); ҳеч бири — тугунга ҳеч нарса (ўқиш ҳам йўқ).
+    const created = !change.before.exists;
+    const next = treeSharedOf(data);
+    let keys = TREE_SHARED_FIELDS;
+    if (!created) {
+      const prev = treeSharedOf(change.before.data() || {});
+      keys = TREE_SHARED_FIELDS.filter((k) => !sameVal(prev[k], next[k]));
+      if (!keys.length) return null;
+    }
+
     const [targetId, fatherId, motherId, spouseId] = await resolveTreeRedirects(
       [pid, data.fatherId || null, data.motherId || null, data.spouseId || null]);
-
-    let node = {
-      ...treeNodeFromRelative(data),
-      fatherId,
-      motherId,
-      spouseId,
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-    };
+    Object.assign(next, { fatherId, motherId, spouseId });
 
     // Мавжуд тугун (аудит H1; эга 2026-12-24 «буни чекла»): бошқа одамники ВА бошқа оилада бўлса — ҲЕЧ НАРСА
     // ёзилмайди (redirect'даги омон қолган тугунга ҳам); эгалик/компонент — фақат ўз ёки янги тугунига (оила ичида
@@ -19605,10 +19617,11 @@ exports.onRelativePersonWrite = functions.runWith(fnCaps.trigger()).firestore
     const curSnap = await db.collection('tree_persons').doc(targetId).get();
     const cur = curSnap.exists ? (curSnap.data() || {}) : null;
     const owned = !cur || cur.ownerUid === uid;
+    let componentId = '';
     if (targetId === pid || !owned) {
       const userSnap = await db.collection('users').doc(uid).get();
       const u = userSnap.data() || {};
-      const componentId = u.treeComponentId || treeComponentIdFor(uid);
+      componentId = u.treeComponentId || treeComponentIdFor(uid);
       if (treeNodeIsForeign(cur, uid, componentId)) {
         console.warn(JSON.stringify({
           module: 'tree', action: 'onRelativePersonWrite', result: 'refused', errorCode: 'TREE_FOREIGN_NODE',
@@ -19620,17 +19633,46 @@ exports.onRelativePersonWrite = functions.runWith(fnCaps.trigger()).firestore
         await db.collection('users').doc(uid)
           .set({ treeComponentId: componentId }, { merge: true });
       }
-      if (targetId === pid && owned) {
-        // Oddiy egalik tuguni — komponent/egani belgilaymiz.
-        node.ownerUid = uid;
-        node.componentId = componentId;
+    }
+
+    let node;
+    if (!cur) {
+      // Тугун йўқ — эскидек тўлиқ яратиш (+ исм қисмлари, бор бўлса).
+      node = { ...treeNodeFromRelative(data), fatherId, motherId, spouseId };
+      for (const k of TREE_NAME_PARTS) if (next[k]) node[k] = next[k];
+    } else {
+      node = {};
+      for (const k of keys) {
+        if (created) {
+          // Ёзув ЯРАТИЛДИ — фақат тугундаги бўш жой; бўш қиймат (null боғланиш) ЁЗИЛМАЙДИ.
+          if (!sameVal(next[k], null) && sameVal(cur[k], null)) node[k] = next[k];
+        } else if (!sameVal(next[k], cur[k])) {
+          node[k] = next[k];
+        }
       }
+    }
+    if (targetId === pid && owned) {
+      // Oddiy egalik tuguni — komponent/egani belgilaymiz (borida — faqat farq qilsa).
+      if (!cur || cur.ownerUid !== uid) node.ownerUid = uid;
+      if (!cur || cur.componentId !== componentId) node.componentId = componentId;
     }
     // Redirect holatida: egalik/komponent/claim'ga tegmaymiz (omon qolgan
     // tugun boshqa foydalanuvchiniki bo'lishi mumkin).
     if (treeClaimedByOther(cur, uid)) node = omitTreeClaimedLocked(node);
+    // Номаълум (placeholder) тугунга исм ёзилди — энди номаълум эмас (I5).
+    if (cur && cur.isPlaceholder === true && String(node.fullName || '').trim()) node.isPlaceholder = false;
+    if (!Object.keys(node).length) return null;
 
-    await db.collection('tree_persons').doc(targetId).set(node, { merge: true });
+    await db.collection('tree_persons').doc(targetId).set({
+      ...node,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    }, { merge: true });
+    const written = Object.keys(node).filter((k) => TREE_SHARED_FIELDS.includes(k));
+    if (cur && written.length) {
+      await syncPersonalCopies(targetId, {
+        node: { ...cur, ...node }, skipUid: uid, cleared: written.filter((k) => sameVal(node[k], null)),
+      });
+    }
     return null;
   });
 
@@ -20012,6 +20054,10 @@ exports.respondTreeLinkInvite =
       },
     });
 
+    // Survivor («Мен») шахсий ёзуви тугундагидек (S1, I4): claim берган ота/она/турмуш ўртоғи ва сана «Мен» ёзувида
+    // ҳам — кейинги профил синхрони ёки эски форма уларни ўчирмайди.
+    await syncPersonalCopies(survivorId, { actorUid: uid });
+
     return { ok: true, status: 'accepted', componentId: target, personId: survivorId };
   });
 
@@ -20148,6 +20194,9 @@ exports.mergeTreePersons = functions.https.onCall(async (data, context) => {
     },
   });
 
+  // Keep'нинг шахсий нусхалари (эгаси ва claimer «Мен»и) тугундагидек (S1, I4): бирлаштириш берган боғланиш/расм/сана.
+  await syncPersonalCopies(keepId, { actorUid: uid });
+
   return { ok: true, keepId };
 });
 
@@ -20221,6 +20270,14 @@ exports.undoTreeOperation = functions.https.onCall(async (data, context) => {
     for (const id of [mergedOwner, snapOwner, d.claimUid]) {
       if (id && !member(id)) throw treeForeignNodeError('undoTreeOperation', uid, d.mergeId);
     }
+    // Қулф ЖОРИЙ тугун бўйича (S1 §22а-2, edit-undo каби; эга 2026-12-24 «розиман»): бирлаштиришдан кейин keep'нинг
+    // ҳисоби (claimedBy) ўзгарган бўлса — бошқа одам эгаллаган ёки ҳисоб бошқа тугунга ўтган — эски тарих ёзуви орқали
+    // ҳисоб ҳам, унинг исм/санаси ҳам ўзгармайди (аввал ЭСКИ claimer бўйича: у ўзи бекор қилса бугунги эгасининг тугуни
+    // тўлиқ қайтарилиб, ҳисоб эски claimer'га қайтарди). Бирлаштиришдан кейинги ҳисоб = keepBefore ёки claimUid.
+    const kb = d.keepBefore || {};
+    if ((keep.claimedBy || null) !== (kb.claimedBy || d.claimUid || null)) {
+      throw treeClaimedLockedError('undoTreeOperation', uid, d.keepId, ['claimedBy']);
+    }
     // mergeId tugunini tiklash.
     batch.set(tp(d.mergeId), {
       ...stripServerFields(d.mergedNode || {}),
@@ -20239,8 +20296,8 @@ exports.undoTreeOperation = functions.https.onCall(async (data, context) => {
       await bump();
     }
     // keep maydonlarini avvalgi holatga. Undo'дан кейин ҳам бошқа одам ҳисобида қоладиган keep (D-S2): расм/сана
-    // (шу одамнинг ўзи кейин ўзгартирган бўлиши мумкин) қайтарилмайди — фақат боғланишлар ва claim.
-    const kb = d.keepBefore || {};
+    // (шу одамнинг ўзи кейин ўзгартирган бўлиши мумкин) қайтарилмайди — фақат боғланишлар ва claim. Жорий ҳисоб
+    // (юқорида текширилди) бирлаштириш олиб келгани бўлса (claimUid) — у mergeId'га қайтади, keep тўлиқ тикланади.
     const keepRestore = {
       fatherId: kb.fatherId || null,
       motherId: kb.motherId || null,
@@ -20250,8 +20307,8 @@ exports.undoTreeOperation = functions.https.onCall(async (data, context) => {
       claimedBy: kb.claimedBy || null,
       updatedAt: ts(),
     };
-    batch.set(tp(d.keepId), kb.claimedBy && kb.claimedBy !== uid ? omitTreeClaimedLocked(keepRestore) : keepRestore,
-      { merge: true });
+    const keepStaysOther = !!keep.claimedBy && keep.claimedBy === (kb.claimedBy || null) && keep.claimedBy !== uid;
+    batch.set(tp(d.keepId), keepStaysOther ? omitTreeClaimedLocked(keepRestore) : keepRestore, { merge: true });
     await bump();
     if (d.claimUid) {
       batch.set(db.collection('users').doc(d.claimUid),
@@ -20261,6 +20318,8 @@ exports.undoTreeOperation = functions.https.onCall(async (data, context) => {
     await flush();
     await undoRelativeRefChanges((d.relativeRefChanges || []).filter((c) => member(c.ownerUid)), d.keepId, d.mergeId);
     if (d.relativeSnapshot) await restoreRelativePersonDoc(d.relativeSnapshot);
+    // Keep'нинг шахсий нусхалари тикланган тугундагидек (S1, I4).
+    await syncPersonalCopies(d.keepId, { actorUid: uid });
   } else if (h.type === 'link') {
     const targetReferrers = d.targetReferrers || [];
     const toRefChanges = d.toRefChanges || [];
@@ -20281,6 +20340,11 @@ exports.undoTreeOperation = functions.https.onCall(async (data, context) => {
     for (const id of [inviter, snapOwner]) {
       if (id && !member(id)) throw treeForeignNodeError('undoTreeOperation', uid, d.victimId);
     }
+    // Қулф ЖОРИЙ тугун бўйича (S1 §22а-2, edit-undo каби): улашдан кейин survivor'нинг ҳисоби — уни қабул қилган одам
+    // (тарих actorUid). Бошқа бўлса (кейин бошқа одам эгаллаган) — эски тарих орқали ҳисоб ва исм/сана ўзгармайди.
+    if ((survivor.claimedBy || null) !== (h.actorUid || null)) {
+      throw treeClaimedLockedError('undoTreeOperation', uid, d.survivorId, ['claimedBy']);
+    }
     // victim tugunini tiklash.
     batch.set(tp(d.victimId), {
       ...stripServerFields(d.victimNode || {}),
@@ -20299,7 +20363,8 @@ exports.undoTreeOperation = functions.https.onCall(async (data, context) => {
       await bump();
     }
     // survivor'ni avvalgi komponent/holatga. Қабул қилган одамнинг ўзи бекор қилмаса (D-S2): расм/сана қайтарилмайди —
-    // уларни у кейин профилидан ўзгартирган бўлиши мумкин; оила, claim ва боғланишлар қайтади.
+    // уларни у кейин профилидан ўзгартирган бўлиши мумкин; оила, claim ва боғланишлар қайтади. Қулф — ЖОРИЙ ҳисоб
+    // бўйича (S1 §22а-2; юқорида у қабул қилган одам экани текширилди).
     const sb = d.survivorBefore || {};
     const survivorRestore = {
       componentId: sb.componentId || d.meComp,
@@ -20312,7 +20377,7 @@ exports.undoTreeOperation = functions.https.onCall(async (data, context) => {
       updatedAt: ts(),
     };
     batch.set(tp(d.survivorId),
-      sb.claimedBy && sb.claimedBy !== uid ? omitTreeClaimedLocked(survivorRestore) : survivorRestore, { merge: true });
+      treeClaimedByOther(survivor, uid) ? omitTreeClaimedLocked(survivorRestore) : survivorRestore, { merge: true });
     await bump();
     // toRestamped tugunlarni meComp'ga qaytarish (survivor allaqachon yuqorida).
     for (const id of moved) {
@@ -20359,6 +20424,8 @@ exports.undoTreeOperation = functions.https.onCall(async (data, context) => {
       await db.collection('tree_link_invites').doc(d.inviteId).set(
         { status: 'undone' }, { merge: true });
     }
+    // Survivor («Мен») шахсий ёзуви тикланган тугундагидек (S1, I4).
+    await syncPersonalCopies(d.survivorId, { actorUid: uid });
   } else if (h.type === 'edit') {
     // Tahrirni avvalgi qiymatlarga qaytarish.
     let before = d.before || {};
@@ -20396,6 +20463,11 @@ exports.undoTreeOperation = functions.https.onCall(async (data, context) => {
       }
     }
     await flush();
+    // Бошқа нусха (claimer «Мен»и) ҳам тикланган тугундагидек (S1, I4); атайлаб бўш қайтган майдонлар — бўшатилади.
+    await syncPersonalCopies(d.nodeId, {
+      actorUid: uid,
+      cleared: Object.keys(before).filter((k) => TREE_SHARED_FIELDS.includes(k) && sameVal(before[k], null)),
+    });
   } else if (h.type === 'create') {
     // Yaratilgan tugunni o'chirish.
     const cur = (await loadNodes([d.nodeId]))(d.nodeId);
@@ -20524,17 +20596,24 @@ exports.deleteRelativePerson = functions.https.onCall(async (data, context) => {
 /// Daraxt tugunini yaratish/tahrirlash (umumiy tahrir, Faza 5).
 /// tree_persons — struktura uchun yagona manba; egasining relatives/people'si
 /// ham sinxron tutiladi (mirror bilan zid kelmasligi uchun).
+/// S1 (эга 2026-12-24 «розиман», «ҳа, албатта бошла»): яратишда тугун ҳам шу ерда — шахсий ёзув билан битта batch'да
+/// (жавобдан кейин тугун дарҳол бор; триггер кейин фақат бўш жойни тўлдиради — no-op). Таҳрир — 3 томонлама
+/// ([treeChangedFields]): асос — чақирувчининг шахсий ёзуви (йўқ бўлса — тугун); асосга тенг майдон ёзилмайди (эски
+/// рўйхат формаси эскирган нусхадан тўлса ҳам тугундаги янги боғланиш/исм/сана бузилмайди); S0 қулфи — фақат ўзгарган
+/// майдонлар; тугунда аллақачон шу қиймат — ёзилмайди; ҳеч нарса ўзгармаса — ёзув ва тарих йўқ. Нусхалар — эгаси ва
+/// claimer «Мен»и ([syncPersonalCopies], I4). Тарих `edit` — `before`да фақат ёзилган майдонлар (undo шуларни қайтаради).
 exports.saveTreeNode = functions.https.onCall(async (data, context) => {
   const uid = datingCallerUid(context);
   const me = await ensureTreeForUid(uid);
   const myComp = me.componentId;
+  const ts = () => admin.firestore.FieldValue.serverTimestamp();
 
   const nodeId = String(data.nodeId || '');
   const norm = (x) => {
     const s = String(x || '');
     return s && s !== nodeId ? s : null;
   };
-  let fields = {
+  const fields = {
     fullName: String(data.fullName || '').trim(),
     firstName: String(data.firstName || '').trim(),
     lastName: String(data.lastName || '').trim(),
@@ -20567,11 +20646,21 @@ exports.saveTreeNode = functions.https.onCall(async (data, context) => {
       spouseId: await resolveRef(data.spouseId),
     };
     const ref = db.collection('relatives').doc(uid).collection('people').doc();
-    await ref.set({
+    const batch = db.batch();
+    batch.create(db.collection('tree_persons').doc(ref.id), {
       ...createFields,
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      ownerUid: uid,
+      componentId: myComp,
+      createdBy: uid,
+      createdAt: ts(),
+      updatedAt: ts(),
     });
+    batch.create(ref, {
+      ...createFields,
+      createdAt: ts(),
+      updatedAt: ts(),
+    });
+    await batch.commit();
     await writeTreeHistory({
       type: 'create',
       componentId: myComp,
@@ -20582,9 +20671,10 @@ exports.saveTreeNode = functions.https.onCall(async (data, context) => {
     return { ok: true, nodeId: ref.id };
   }
 
-  // TAHRIRLASH
+  // TAHRIRLASH — тугун ва чақирувчининг шахсий ёзуви (3 томонлама асос) битта getAll'да.
   const ref = db.collection('tree_persons').doc(nodeId);
-  const snap = await ref.get();
+  const myRef = db.collection('relatives').doc(uid).collection('people').doc(nodeId);
+  const [snap, mySnap] = await db.getAll(ref, myRef);
   if (!snap.exists) {
     throw new functions.https.HttpsError('not-found', 'tugun yoq');
   }
@@ -20595,59 +20685,63 @@ exports.saveTreeNode = functions.https.onCall(async (data, context) => {
   if (!allowed) {
     throw new functions.https.HttpsError('permission-denied', 'ruxsat yoq');
   }
+  const base = mySnap.exists ? (mySnap.data() || {}) : node;
+  let patch = {};
+  for (const k of treeChangedFields(base, fields)) patch[k] = fields[k];
   // Бошқа одамнинг AVA ҳисобига уланган тугун (эга 2026-12-24 D-S2): исм/сана (+ расм/жинс) ҲАҚИҚАТАН ўзгарса — рад;
   // ўзгармаса ҳам улар ёзилмайди (тугунга ҳам, эгасининг шахсий ёзувига ҳам), боғланишлар — аввалгидек.
   // Қайси қулфланган майдонлар ҳақиқатан ўзгаргани тарихга ҳам ёзилади (`lockedChanged`): undo фақат шулар бўйича
-  // текширади — эгасининг кейинги профил ўзгариши undo'ни тўсмасин (шарҳ 2026-12-24).
+  // текширади — эгасининг кейинги профил ўзгариши undo'ни тўсмасин (шарҳ 2026-12-24). S1: фақат асосдан ўзгарган
+  // майдонлар текширилади — эскирган нусхадаги эски исм/сана (асосга тенг) хато бермайди.
   const lockedByOther = treeClaimedByOther(node, uid);
-  const lockedChanged = treeClaimedLockChanges(node, fields);
+  const lockedChanged = treeClaimedLockChanges(node, patch);
   if (lockedByOther && lockedChanged.length) {
     throw treeClaimedLockedError('saveTreeNode', uid, nodeId, lockedChanged);
   }
-  const summaryName = lockedByOther ? (node.fullName || fields.fullName) : fields.fullName;
-  if (lockedByOther) fields = omitTreeClaimedLocked(fields);
+  if (lockedByOther) patch = omitTreeClaimedLocked(patch);
 
-  if (fields.fatherId) fields.fatherId = await resolveTreeRedirect(fields.fatherId);
-  if (fields.motherId) fields.motherId = await resolveTreeRedirect(fields.motherId);
-  if (fields.spouseId) fields.spouseId = await resolveTreeRedirect(fields.spouseId);
+  for (const k of TREE_LINK_FIELDS) if (patch[k]) patch[k] = await resolveTreeRedirect(patch[k]);
+  // Тугунда аллақачон шу қиймат — ёзилмайди (исм — калит, сана — бир кун, қолгани — қиймат).
+  if ('fullName' in patch && treeNameKey(patch.fullName) === treeNameKey(node.fullName)) {
+    for (const k of ['fullName', ...TREE_NAME_PARTS]) delete patch[k];
+  }
+  if ('birthDate' in patch && treeDateSame(patch.birthDate, node.birthDate)) delete patch.birthDate;
+  for (const k of ['photoUrl', 'gender', ...TREE_LINK_FIELDS]) if (k in patch && sameVal(patch[k], node[k])) delete patch[k];
+  if (!('photoUrl' in patch)) delete patch.photoPath;
+  // Номаълум (placeholder) тугунга исм ёзилди — энди номаълум эмас (I5).
+  if (patch.fullName && node.isPlaceholder === true) patch.isPlaceholder = false;
+  if (!Object.keys(patch).length) {
+    console.log(JSON.stringify({
+      module: 'tree', action: 'saveTreeNode', result: 'noop', user: uid.slice(-4), nodeId: treeLogId(nodeId),
+    }));
+    return { ok: true, nodeId };
+  }
 
-  const before = {
-    fullName: node.fullName || '',
-    gender: node.gender || '',
-    photoUrl: node.photoUrl || '',
-    photoPath: node.photoPath || '',
-    birthDate: node.birthDate || null,
-    fatherId: node.fatherId || null,
-    motherId: node.motherId || null,
-    spouseId: node.spouseId || null,
-  };
+  const before = {};
+  for (const k of Object.keys(patch)) {
+    const empty = (k === 'birthDate' || TREE_LINK_FIELDS.includes(k)) ? null : '';
+    before[k] = node[k] === undefined || node[k] === null ? empty : node[k];
+  }
 
   await ref.set({
-    ...fields,
-    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    ...patch,
+    updatedAt: ts(),
   }, { merge: true });
 
-  // Egasining relatives/people'si bo'lsa — sinxron (clobber bo'lmasligi uchun). Эгаси ўзи ёки ҳозир шу оилада бўлса
-  // (шарҳ 2026-12-24): улаш бекор қилингач бу оилада қолиб кетган тугуннинг эгаси бошқа оилада — унинг шахсий ёзуви
-  // ўзгармайди (акс ҳолда унинг триггери тугунни шу қийматлар билан ўз оиласига олиб ўтарди).
-  if (node.ownerUid
-    && (node.ownerUid === uid || (await treeUsersInComp([node.ownerUid], myComp)).has(node.ownerUid))) {
-    const relRef = db.collection('relatives').doc(node.ownerUid)
-      .collection('people').doc(nodeId);
-    const relSnap = await relRef.get();
-    if (relSnap.exists) {
-      await relRef.set({
-        ...fields,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      }, { merge: true });
-    }
-  }
+  // Шахсий нусхалар (эгаси ва claimer «Мен»и) — фақат фарқли майдонлар. Нусха эгаси ҳозир шу оилада бўлса ёки
+  // чақирувчининг ўзи (шарҳ 2026-12-24): улаш бекор қилингач бу оилада қолиб кетган тугуннинг эгаси бошқа оилада — унинг
+  // шахсий ёзуви ўзгармайди (акс ҳолда унинг триггери тугунни шу қийматлар билан ўз оиласига олиб ўтарди).
+  await syncPersonalCopies(nodeId, {
+    node: { ...node, ...patch },
+    actorUid: uid,
+    cleared: Object.keys(patch).filter((k) => TREE_SHARED_FIELDS.includes(k) && sameVal(patch[k], null)),
+  });
 
   await writeTreeHistory({
     type: 'edit',
     componentId: node.componentId || myComp,
     actorUid: uid,
-    summary: `«${summaryName}» таҳрирланди`,
+    summary: `«${patch.fullName || node.fullName || fields.fullName}» таҳрирланди`,
     data: { nodeId, ownerUid: node.ownerUid || null, before, lockedChanged },
   });
 

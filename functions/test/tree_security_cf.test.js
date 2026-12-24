@@ -27,6 +27,12 @@
  *       қабул қилувчи томон яратган тугунлар ҳам ўз оиласига қайтади; saveTreeNode бегона оила аъзосининг шахсий
  *       ёзувини ўзгартирмайди
  *   FL1 FamilyLinks: `link_<тел>_<тел>` id'ни олдиндан эгаллаш қабул қилувчининг шажара ёзувини тўсмайди
+ *
+ * S1 (эга 2026-12-24 «розиман», «ҳа, албатта бошла»):
+ *   U5/U6 §22а-2 merge/link undo қулфи — тугуннинг ЖОРИЙ claimedBy'си бўйича: операциядан кейин ҳисоб бошқа одамга
+ *       ўтган бўлса эски тарих орқали ҳисоб ва исм/сана ўзгармайди (эски claimer ҳам қайтара олмайди)
+ *   H1c оила аъзосининг таҳрири — ёзув аввал бор эди (`before`): S1 diff'да ЯРАТИЛГАН ёзув мавжуд тугунда фақат бўш
+ *       жойни тўлдиради (tree_mirror_cf.test.js MIR-c2)
  */
 'use strict';
 const assert = require('assert');
@@ -134,8 +140,9 @@ async function seedFamN() {
 const historyOf = async (type) => (await db.collection('tree_history').where('type', '==', type).get()).docs;
 
 const snapOf = (d, id) => ({ exists: d != null, id, data: () => d });
-const relWrite = (uid, pid, data) => run(() => fns.onRelativePersonWrite.run(
-  { before: snapOf(null, pid), after: snapOf(data, pid) }, { params: { uid, pid } }));
+// [before] — ёзув аввал бор эди (таҳрир); йўқ — ЯРАТИЛДИ (S1 diff: мавжуд тугунда фақат бўш жой тўлади).
+const relWrite = (uid, pid, data, before = null) => run(() => fns.onRelativePersonWrite.run(
+  { before: snapOf(before, pid), after: snapOf(data, pid) }, { params: { uid, pid } }));
 const call = (name, data, p) => run(() => fns[name].run(data, ctxOf(p)));
 async function rejects(promise) {
   try { await promise; } catch (e) { return e; }
@@ -183,7 +190,10 @@ async function main() {
     await relWrite(V, 'nVf', { fullName: 'Karim Valiyev', gender: 'male', birthDate: day('1960-02-02') });
     let n = await get('tree_persons/nVf');
     assert.deepStrictEqual([ms(n.birthDate), n.ownerUid, n.componentId], [ms(day('1960-02-02')), V, 'cmp_V']);
-    await relWrite(M, 'nVf', { fullName: 'Karim ota', gender: 'male', fatherId: 'nGf' });
+    // Оила аъзосининг ТАҲРИРИ — ёзуви аввал бор эди (S1 diff, 2026-12-24: янги ЯРАТИЛГАН ёзув мавжуд тугунда фақат бўш
+    // жойни тўлдиради — tree_mirror_cf MIR-c2; аввал бу ерда ёзув «яратилди» деб юборилар эди).
+    await relWrite(M, 'nVf', { fullName: 'Karim ota', gender: 'male', fatherId: 'nGf' },
+      { fullName: 'Karim Valiyev', gender: 'male' });
     n = await get('tree_persons/nVf');
     assert.deepStrictEqual([n.fullName, n.fatherId, n.ownerUid, n.componentId], ['Karim ota', 'nGf', V, 'cmp_V']);
     assert.ok(!logHas('TREE_FOREIGN_NODE'));
@@ -667,6 +677,41 @@ async function main() {
     await db.doc(`relatives/${M}/people/nMx`).set({ fullName: 'Mx' });
     await call('saveTreeNode', { nodeId: 'nMx', fullName: 'Mx Yangi' }, V);
     assert.strictEqual((await get(`relatives/${M}/people/nMx`)).fullName, 'Mx Yangi');
+  });
+
+  // ── S1 §22а-2: merge/link undo қулфи — тугуннинг ЖОРИЙ claimedBy'си бўйича (эски claimer эмас) ──
+  await check('U5 merge undo: keep\'ning hisobi keyin boshqa odamga o\'tgan - eski claimer ham, oila a\'zosi ham qaytara olmaydi; o\'zgarmagan bo\'lsa - claimer o\'zi qaytaradi', async () => {
+    await seed();
+    await seedB();
+    await call('mergeTreePersons', { keepId: 'selfB', mergeId: 'nB' }, M); // keepBefore.claimedBy = B
+    const [h] = await historyOf('merge');
+    // Кейин тугун бошқа ҳисобга ўтди (масалан, деплойдан олдинги эгаллашни ҳақиқий эгаси қайтариб олди).
+    await db.doc('tree_persons/selfB').set({ claimedBy: X, photoUrl: 'pX', birthDate: day('1999-09-09') }, { merge: true });
+    for (const who of [B, V]) assertLocked(await rejects(call('undoTreeOperation', { historyId: h.id }, who)));
+    const k = await get('tree_persons/selfB');
+    assert.deepStrictEqual([k.claimedBy, k.photoUrl, ms(k.birthDate), k.fatherId], [X, 'pX', ms(day('1999-09-09')), 'nVf']);
+    assert.strictEqual(await get('tree_persons/nB'), undefined);
+    assert.strictEqual((await get(`tree_history/${h.id}`)).undone, false);
+    // Ижобий: ҳисоб ўзгармаган — claimer ўзи қайтаради (тўлиқ), бирлаштирилган тугун тикланади.
+    await db.doc('tree_persons/selfB').set({ claimedBy: B }, { merge: true });
+    await call('undoTreeOperation', { historyId: h.id }, B);
+    const k2 = await get('tree_persons/selfB');
+    assert.deepStrictEqual([k2.claimedBy, k2.fatherId, k2.photoUrl], [B, null, '']);
+    assert.strictEqual((await get('tree_persons/nB')).ownerUid, V);
+    assert.strictEqual((await get(`tree_history/${h.id}`)).undone, true);
+  });
+
+  await check('U6 link undo: survivor\'ning hisobi keyin boshqa odamga o\'tgan - qaytarilmaydi (TREE_CLAIMED_LOCKED), oila va hisob saqlanadi', async () => {
+    await seed();
+    await seedFamN();
+    const r = await linkVN();
+    const [h] = await historyOf('link');
+    await db.doc(`tree_persons/${r.personId}`).set({ claimedBy: X }, { merge: true });
+    for (const who of [V, N]) assertLocked(await rejects(call('undoTreeOperation', { historyId: h.id }, who)));
+    const s = await get(`tree_persons/${r.personId}`);
+    assert.deepStrictEqual([s.claimedBy, s.componentId], [X, 'cmp_V']);
+    assert.strictEqual((await get(`users/${N}`)).treeComponentId, 'cmp_V');
+    assert.strictEqual((await get(`tree_history/${h.id}`)).undone, false);
   });
 
   // ── FL: FamilyLinks `link_<тел>_<тел>` ──

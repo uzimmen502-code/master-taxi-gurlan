@@ -5,6 +5,8 @@
  * index.js'дан КЎЧИРИЛДИ (нусха эмас, хулқ ўзгармаган — алоҳида refactor commit): профил → «Мен» синхрони,
  * S0 хавфсизлик ёрдамчилари (бегона тугун, AVA ҳисобига уланган тугун қулфи, 3 тилда хато матнлари), тарих ёзуви,
  * `getAll` бўлаклари, backfill, redirect / шахсий рўйхат ҳаволалари / snapshot, `ensureTreeForUid`.
+ * S1 (commit 3): умумий майдонлар diff'и (`sameVal`, `treeSharedOf`), saveTreeNode 3 томонлама (`treeChangedFields`),
+ * шахсий нусхалар синхрони (`syncPersonalCopies`, I4), syncSelf diff.
  * Тугун (`tree_persons`), тарих ва redirect'ларни ФАҚАТ сервер ёзади (rules — клиентга ёпиқ).
  *
  * Боғлиқликлар (index.js беради): `db`, `admin`, `functions`, `canonicalUid` (телефон → 998… калит),
@@ -75,7 +77,14 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady }
    * ёзилмайди ([treeSelfNodeIsMine]). Тугун шахсий ёзув билан БИТТА getAll'да ўқилади (сўровлар сони аввалгидек).
    * Истисно (шарҳ 2026-12-24): тугунни ШУ одам яратган (`createdBy`, фақат сервер ёзади) ва унинг «Мен» ёзуви шу id'да
    * (`isSelf: true` — клиент ёза олмайди, фақат шу синхрон) бўлса — бу унинг ўз «Мен»и: деплойдан олдин (эски код)
-   * бошқа одам эгаллаб олган бўлса ҳам эгаси қайтариб олади (янги тўсиқлар ҳужумчини ҳимоя қилмасин). */
+   * бошқа одам эгаллаб олган бўлса ҳам эгаси қайтариб олади (янги тўсиқлар ҳужумчини ҳимоя қилмасин).
+   * Diff (S1 §13; эга 2026-12-24 «розиман», «ҳа, албатта бошла»): тугунга ҳам, «Мен» ёзувига ҳам фақат ЎЗГАРГАН майдонлар
+   * ёзилади (аввал ҳар чақирувда иккаласи `updatedAt` билан — ensureMyTree ҳар очилишда 2 ёзув ва триггер; триггер
+   * «Мен» ёзувидаги бўш ота/онани тугунга кўчириб, claim/merge берган боғланишни ўчирарди — B14). Аввал тугун, кейин ёзув
+   * (ёзув триггери янги тугунни кўради). `ownerUid` — фақат бўш бўлса (I3: claim/бирлаштиришда CRM эгаси ўзгармайди) ёки
+   * ўз «Мен»ини қайтариб олишда. «Мен» ёзувига тугундаги ота/она/турмуш ўртоғи ҳам (I4: саватча `spouseId`, эски рўйхат).
+   * Тугуннинг исм/расм/жинс/санаси ўзгарса — эгасининг нусхаси ҳам ([syncPersonalCopies]): эски форма жорий қийматни
+   * олади ва S0 қулфига урилмайди. */
   async function syncSelfRelativePerson(uid, selfId, u, knownComponentId = '') {
     if (!selfId || !u || !isUserProfileReady(u)) return;
     const fields = profileSelfFields(u);
@@ -91,28 +100,37 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady }
       }));
       return;
     }
-    const mergeData = {
-      ...fields,
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-    };
-    if (!snap.exists) {
-      mergeData.createdAt = admin.firestore.FieldValue.serverTimestamp();
-    }
-    await ref.set(mergeData, { merge: true });
-
+    const ts = () => admin.firestore.FieldValue.serverTimestamp();
     const componentId = knownComponentId
       || ((await db.collection('users').doc(uid).get()).data() || {}).treeComponentId
       || treeComponentIdFor(uid);
-    await nodeRef.set({
+    const want = {
       fullName: fields.fullName,
       photoUrl: fields.photoUrl,
       gender: fields.gender,
       birthDate: fields.birthDate,
       claimedBy: uid,
-      ownerUid: uid,
       componentId,
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-    }, { merge: true });
+    };
+    const nodePatch = {};
+    for (const [k, v] of Object.entries(want)) if (!node || !sameVal(node[k], v)) nodePatch[k] = v;
+    if (!node || !node.ownerUid || !treeSelfNodeIsMine(node, uid)) nodePatch.ownerUid = uid;
+    if (Object.keys(nodePatch).length) await nodeRef.set({ ...nodePatch, updatedAt: ts() }, { merge: true });
+
+    const merged = { ...(node || {}), ...nodePatch };
+    const cur = snap.exists ? (snap.data() || {}) : null;
+    const recWant = { ...fields };
+    for (const k of TREE_LINK_FIELDS) if (cur || merged[k]) recWant[k] = merged[k] || null;
+    const recPatch = {};
+    for (const [k, v] of Object.entries(recWant)) if (!cur || !sameVal(cur[k], v)) recPatch[k] = v;
+    if (!cur) {
+      await ref.set({ ...recPatch, createdAt: ts(), updatedAt: ts() }, { merge: true });
+    } else if (Object.keys(recPatch).length) {
+      await ref.set({ ...recPatch, updatedAt: ts() }, { merge: true });
+    }
+    if (['fullName', 'photoUrl', 'gender', 'birthDate'].some((k) => k in nodePatch)) {
+      await syncPersonalCopies(selfId, { node: merged, skipUid: uid });
+    }
   }
 
   function treeComponentIdFor(uid) {
@@ -271,6 +289,143 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady }
       undone: false,
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
     });
+  }
+
+  // ── S1 (эга 2026-12-24 «розиман», «ҳа, албатта бошла»): diff, 3 томонлама бирлаштириш, шахсий нусхалар синхрони ──
+
+  /// Шахсий ёзув ↔ тугун умумий майдонлари (S1 §13, пайванд 5). Сервер майдонлари (isDeceased, deathDate, deathYear,
+  /// birthYear, linkPairKey, isPlaceholder…) ва CRM (phone, address, relationDegree, side, notes) бу рўйхатда ЙЎҚ.
+  const TREE_SHARED_FIELDS = Object.freeze(['fullName', 'firstName', 'lastName', 'patronymic', 'photoUrl', 'photoPath',
+    'gender', 'birthDate', 'fatherId', 'motherId', 'spouseId']);
+  const TREE_LINK_FIELDS = Object.freeze(['fatherId', 'motherId', 'spouseId']);
+  const TREE_NAME_PARTS = Object.freeze(['firstName', 'lastName', 'patronymic']);
+  /// Бир кунлик туғилган сана икки хил сақланади: сервер — UTC ярим тун, эски илова — қурилма вақтида ярим тун (Тошкент
+  /// −5 соат; бошқа минтақалар ±12 соатгача). Фарқ 12 соатдан кичик — ўша кун. ±24 соат ЯРОҚСИЗ: Тошкентда эртаси кун
+  /// (маҳаллий ярим тун) UTC ярим тундан атиги 19 соат кейин — бир кунлик тузатиш йўқоларди (S0 қулф текшируви ±24 соат
+  /// қолади: у фақат хато/рухсат танлови, қулфланган майдон барибир ёзилмайди).
+  const TREE_SAME_DAY_MS = 12 * 3600 * 1000;
+
+  /// Шажара майдони қийматлари тенгми: бўш ('' / null / йўқ) — бир хил; Timestamp — миллисекунд; массив — тартиб билан;
+  /// объект — бўш бўлмаган калитлар бўйича; қолгани — `===` (false бўш эмас).
+  function sameVal(a, b) {
+    const empty = (v) => v === undefined || v === null || v === '';
+    if (empty(a) || empty(b)) return empty(a) && empty(b);
+    const isTs = (v) => typeof v === 'object' && typeof v.toMillis === 'function';
+    if (isTs(a) || isTs(b)) return isTs(a) && isTs(b) && a.toMillis() === b.toMillis();
+    if (Array.isArray(a) || Array.isArray(b)) {
+      return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => sameVal(x, b[i]));
+    }
+    if (typeof a === 'object' && typeof b === 'object') {
+      const keys = (o) => Object.keys(o).filter((k) => !empty(o[k]));
+      const ka = keys(a);
+      return ka.length === keys(b).length && ka.every((k) => sameVal(a[k], b[k]));
+    }
+    return a === b;
+  }
+
+  /// Исм калити (S0 солиштируви каби): сўзлар тўплами, кичик ҳарф, тартибсиз — «Фамилия Исм» = «Исм Фамилия».
+  function treeNameKey(s) {
+    return [...new Set(String(s || '').trim().toLowerCase().split(/\s+/).filter(Boolean))].sort().join(' ');
+  }
+
+  /// Икки туғилган сана бир кунми ([TREE_SAME_DAY_MS]): иккаласи бўш — тенг, бири бўш — фарқ.
+  function treeDateSame(a, b) {
+    const ta = parseBirthDateValue(a);
+    const tb = parseBirthDateValue(b);
+    if (!ta || !tb) return !ta && !tb;
+    return Math.abs(ta.toMillis() - tb.toMillis()) < TREE_SAME_DAY_MS;
+  }
+
+  /// Шахсий ёзувнинг умумий майдонлари, нормаллашган (матн — '', сана ва боғланиш — null).
+  function treeSharedOf(d) {
+    const x = d || {};
+    const out = {};
+    for (const k of TREE_SHARED_FIELDS) {
+      out[k] = (k === 'birthDate' || TREE_LINK_FIELDS.includes(k)) ? (x[k] || null) : String(x[k] || '');
+    }
+    return out;
+  }
+
+  /// saveTreeNode 3 томонлама (S1 §13): [next]нинг қайси майдонлари АСОСДАН ([base] — чақирувчининг шахсий ёзуви, йўқ бўлса
+  /// тугун) ҲАҚИҚАТАН фарқ қилади. Исм — калит бўйича ([treeNameKey]; ўзгарса fullName ва қисмлари бирга); сана — бир кун
+  /// ([treeDateSame]); `photoPath` — фақат `photoUrl` ўзгарса; жинс ва боғланишлар — қиймат. Асосга тенг майдон
+  /// «ўзгармаган»: эски форма эскирган нусхадан тўлдирилса ҳам тугундаги янги боғланиш/исм/сана бузилмайди.
+  function treeChangedFields(base, next) {
+    const b = base || {};
+    const out = [];
+    if ('fullName' in next && treeNameKey(next.fullName) !== treeNameKey(b.fullName)) {
+      out.push('fullName', ...TREE_NAME_PARTS.filter((k) => k in next));
+    }
+    if ('photoUrl' in next && String(next.photoUrl || '') !== String(b.photoUrl || '')) {
+      out.push('photoUrl');
+      if ('photoPath' in next) out.push('photoPath');
+    }
+    if ('gender' in next && String(next.gender || '') !== String(b.gender || '')) out.push('gender');
+    if ('birthDate' in next && !treeDateSame(b.birthDate, next.birthDate)) out.push('birthDate');
+    for (const k of TREE_LINK_FIELDS) if (k in next && !sameVal(next[k], b[k])) out.push(k);
+    return out;
+  }
+
+  /// Шахсий нусхани тугунга тенглаштириш патчи (I4). Боғланишлар — доим тугундагидек (тузилма манбаи — тугун). Исм, расм,
+  /// жинс, сана — тугунда бор ва фарқ қилса (исм — калит, сана — бир кун); тугунда бўш бўлса — фақат шу амал атайлаб
+  /// бўшатган бўлса ([cleared]), акс ҳолда нусха эгасининг маълумоти ўчмайди (масалан, claimer профилида расм йўқ).
+  /// Исм ҳеч қачон бўшатилмайди; исм ўзгарса қисмлари ҳам тугундан (йўқ — '', эски илова fullName'дан ажратади).
+  function personalCopyPatch(copy, node, cleared = []) {
+    const c = copy || {};
+    const n = node || {};
+    const str = (v) => String(v || '');
+    const blank = (k) => cleared.includes(k);
+    const patch = {};
+    if (str(n.fullName).trim() && treeNameKey(c.fullName) !== treeNameKey(n.fullName)) {
+      patch.fullName = str(n.fullName);
+      for (const k of TREE_NAME_PARTS) patch[k] = str(n[k]);
+    }
+    if ((str(n.photoUrl) || blank('photoUrl')) && str(n.photoUrl) !== str(c.photoUrl)) {
+      patch.photoUrl = str(n.photoUrl);
+      patch.photoPath = str(n.photoPath);
+    }
+    if ((str(n.gender) || blank('gender')) && str(n.gender) !== str(c.gender)) patch.gender = str(n.gender);
+    if ((n.birthDate || blank('birthDate')) && !treeDateSame(c.birthDate, n.birthDate)) patch.birthDate = n.birthDate || null;
+    for (const k of TREE_LINK_FIELDS) if (!sameVal(c[k], n[k])) patch[k] = n[k] || null;
+    return patch;
+  }
+
+  /// Тугуннинг шахсий нусхалари (I4, S1 §4.1): `relatives/{ownerUid}/people/{id}` (CRM ёзуви) ва
+  /// `relatives/{claimedBy}/people/{id}` («Мен»). Сервер тугуннинг умумий майдонини ўзгартирганда ИККАЛАСИ ҳам тугунга
+  /// тенглаштирилади ([personalCopyPatch]): фақат фарқли майдонлар (триггер кейин тугунни ўзгармаган деб топади — цикл
+  /// йўқ), фақат МАВЖУД нусха (яратилмайди), фақат нусха эгаси ҳозир тугун оиласида бўлса (бегона оила шахсий ёзувига
+  /// ёзилмайди — S0, шарҳ 2026-12-24; [actorUid] — чақирувчининг ўз нусхаси оиладан қатъи назар). [skipUid] — нусхаси шу
+  /// ўзгаришнинг манбаи (триггер ёзувчиси, syncSelf). [node] берилмаса — ўқилади. Қайтаради: [{ ownerUid, personId, fields }].
+  async function syncPersonalCopies(nodeId, { node = null, skipUid = '', actorUid = '', cleared = [] } = {}) {
+    let n = node;
+    if (!n) {
+      const s = await db.collection('tree_persons').doc(nodeId).get();
+      if (!s.exists) return [];
+      n = s.data() || {};
+    }
+    const uids = [...new Set([n.ownerUid, n.claimedBy].filter((x) => x && x !== skipUid))];
+    if (!uids.length) return [];
+    const relRef = (id) => db.collection('relatives').doc(id).collection('people').doc(nodeId);
+    const userRef = (id) => db.collection('users').doc(id);
+    const snaps = await getDocsByPath([...uids.map(relRef), ...uids.filter((id) => id !== actorUid).map(userRef)]);
+    const batch = db.batch();
+    const changes = [];
+    for (const id of uids) {
+      const rel = snaps.get(relRef(id).path);
+      if (!rel || !rel.exists) continue;
+      if (id !== actorUid) {
+        const us = snaps.get(userRef(id).path);
+        const comp = ((us && us.exists ? us.data() : null) || {}).treeComponentId || treeComponentIdFor(id);
+        if (comp !== n.componentId) continue;
+      }
+      const patch = personalCopyPatch(rel.data() || {}, n, cleared);
+      const fields = Object.keys(patch);
+      if (!fields.length) continue;
+      batch.set(relRef(id), { ...patch, updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+      changes.push({ ownerUid: id, personId: nodeId, fields });
+    }
+    if (changes.length) await batch.commit();
+    return changes;
   }
 
   /// ensureMyTree backfill'ининг (tree_persons + телефон кузатувчилари) жорий версияси (эга 2026-12-15).
@@ -547,6 +702,9 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady }
     TREE_GET_ALL_CHUNK, getDocsByPath, backfillTreePersons, resolveTreeRedirect,
     resolveTreeRedirects, rewriteRelativePersonRefs, rewriteComponentRelativeRefs, snapshotRelativePersonDoc,
     restoreRelativePersonDoc, undoRelativeRefChanges, deleteRelativePersonDocAdmin, ensureTreeForUid,
+    // S1: diff, 3 томонлама бирлаштириш, шахсий нусхалар.
+    TREE_SHARED_FIELDS, TREE_LINK_FIELDS, TREE_NAME_PARTS, TREE_SAME_DAY_MS, sameVal, treeNameKey, treeDateSame,
+    treeSharedOf, treeChangedFields, personalCopyPatch, syncPersonalCopies,
   };
 }
 

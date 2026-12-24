@@ -181,23 +181,51 @@ check('T-K2 инвариантлар: ҳар тугун бир марта, ego �
   assert.ok(rowsChecked > 5000, `текширилган қаторлар: ${rowsChecked}`);
 });
 
-check('T-K4 даража симметрияси (§6): ҳар жуфт A→B даражаси = B→A (ҳамма оилалар, сукут)', () => {
+check('T-K4 даража симметрияси (§6): ҳар жуфт A→B даражаси = B→A (ҳамма оилалар, сукут ва ҳар бир байроқ варианти)', () => {
   let pairs = 0;
-  for (const fam of FAMS) {
-    const G = graphOf(fam);
-    const ids = [...G.nodes.keys()];
-    const deg = new Map(ids.map((id) => [id, K.kinshipFrom(G, id)]));
-    for (const a of ids) {
-      for (const b of ids) {
-        if (a >= b) continue;
-        const ab = deg.get(a).get(b);
-        const ba = deg.get(b).get(a);
-        assert.strictEqual(ab.degree, ba.degree, `${fam}: ${a}→${b} ${rowStr(ab)} | ${b}→${a} ${rowStr(ba)}`);
-        pairs += 1;
+  for (const variant of VARIANTS) {
+    for (const fam of FAMS) {
+      const G = graphOf(fam, variant);
+      const ids = [...G.nodes.keys()];
+      const deg = new Map(ids.map((id) => [id, K.kinshipFrom(G, id)]));
+      for (const a of ids) {
+        for (const b of ids) {
+          if (a >= b) continue;
+          const ab = deg.get(a).get(b);
+          const ba = deg.get(b).get(a);
+          assert.strictEqual(ab.degree, ba.degree, `${fam} ${JSON.stringify(variant)}: ${a}→${b} ${rowStr(ab)} | ${b}→${a} ${rowStr(ba)}`);
+          pairs += 1;
+        }
       }
     }
   }
-  assert.ok(pairs > 3000, `жуфтлар: ${pairs}`);
+  assert.ok(pairs > 15000, `жуфтлар: ${pairs}`);
+});
+
+check('T-K3 кириш: бир id икки марта — кириш тартибига боғлиқ эмас (янги updatedAt); Map ҳам қабул қилинади', () => {
+  const a = { i: 'X', g: 'male', f: 'P', u: 100 };
+  const b = { i: 'X', g: 'female', f: 'P', u: 200 };
+  const P = { i: 'P', g: 'male' };
+  const G1 = K.buildGraph([P, a, b], null);
+  const G2 = K.buildGraph([b, P, a], null);
+  assert.strictEqual(G1.nodes.get('X').gender, 'female');
+  assert.strictEqual(G2.nodes.get('X').gender, 'female');
+  assert.strictEqual(G1.stats.duplicates, 1);
+  const G3 = K.buildGraph(new Map([['P', P], ['X', b]]), null);
+  assert.strictEqual(serial(K.kinshipFrom(G3, 'P')), serial(K.kinshipFrom(G1, 'P')));
+  assert.throws(() => K.kinshipFrom({ nodes: new Map() }, 'P'), /TREE_KINSHIP_GRAPH_REQUIRED/);
+});
+
+check('T-K4 directRelation: эскирган (redirect қилинган) нусха рўйхатда бўлса ҳам тартибга боғлиқ эмас', () => {
+  const I = { i: 'I', f: 'oldX' };
+  const stale = { i: 'oldX', g: 'female' };
+  const X = { i: 'X', g: 'male' };
+  const red = { oldX: 'X' };
+  assert.strictEqual(K.directRelation([I, stale, X], 'I', 'X', red), 'father');
+  assert.strictEqual(K.directRelation([stale, X, I], 'I', 'oldX', red), 'father', 'эски id билан сўралса ҳам — жорий тугун');
+  const kid = { i: 'K', g: 'male', f: 'oldX' };
+  assert.strictEqual(K.directRelation([X, kid, stale], 'X', 'K', red), 'son');
+  assert.strictEqual(K.directRelation([{ i: 'I', f: 'I' }, { i: 'X', f: 'I', g: 'male' }], 'I', 'X'), 'son', 'ўзига ота ташланади');
 });
 
 check('T-K3 детерминизм: кириш тартиби аралаштирилса ҳам натижа (Map тартиби билан) бир хил', () => {

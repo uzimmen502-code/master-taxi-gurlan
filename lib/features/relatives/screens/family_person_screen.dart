@@ -13,11 +13,15 @@ import '../l10n/kinship_l10n.dart';
 import '../widgets/family_errors.dart';
 import '../widgets/family_invite_sheet.dart';
 import '../widgets/family_widgets.dart';
+import 'family_add_screen.dart';
 import 'family_edit_screen.dart';
 import 'relative_album_screen.dart';
 
-/// Одам карточкаси (макет Person.dc.html): исм, «сизга ким», ҳолат, «AVA'га таклиф қилиш», қўнғироқ, «Оиласи»
-/// (турмуш ўртоғи + фарзандлари — авлодлар жавобидан), таҳрирлаш / вафот этган деб белгилаш / ажрашиш.
+/// Одам карточкаси (макет Person.dc.html / PersonLinked.dc.html): исм, «сизга ким», ҳолат, «AVA'га таклиф қилиш»,
+/// қўнғироқ, «Оиласи» (турмуш ўртоғи, фарзандлари, ота-онаси, ака-укаси — `getFamilyView` қатор боғланишларидан,
+/// қўшимча сўровсиз), таҳрирлаш / қариндошлик боғланишини таҳрирлаш / вафот этган деб белгилаш / ажрашиш.
+/// «Хабар ёзиш» (PersonLinked) ЙЎҚ: мавжуд чат (`ChatScreen`) фақат рақам бўйича очилади — бошқанинг рақами
+/// шажарадан берилмайди (§40); сервер орқали очиладиган чат йўқ (UNKNOWN / NEEDS CONFIRMATION).
 /// Эга қарорлари 12-24: тенг ҳуқуқ, модератор йўқ; ҳар бир аъзо «вафот этган» деб белгилай олади; AVA'га уланган
 /// тирик одамнинг исми ва туғилган кунини бошқалар ўзгартира олмайди (сервер ҳам: TREE_CLAIMED_LOCKED).
 class FamilyPersonScreen extends StatefulWidget {
@@ -46,20 +50,10 @@ class _FamilyPersonScreenState extends State<FamilyPersonScreen> {
   final String _opId = newFamilyOpId();
   int _opSeq = 0;
   bool _busy = false;
-  Future<List<FamilyGenRow>>? _family;
 
   FamilyApi get _api => widget.store.api;
 
   String _nextOp() => '$_opId-${_opSeq++}';
-
-  @override
-  void initState() {
-    super.initState();
-    _family = widget.store.generations(widget.personId).catchError((Object e) {
-      debugPrint('[Family] action=person_family result=error errorCode=${familyErrorCode(e)}');
-      return <FamilyGenRow>[];
-    });
-  }
 
   Future<void> _run(Future<void> Function() op, {String doneKey = 'famn_saved'}) async {
     setState(() => _busy = true);
@@ -222,6 +216,13 @@ class _FamilyPersonScreenState extends State<FamilyPersonScreen> {
                     children: [
                       if (!p.claimed)
                         _action('famn_edit_btn', Icons.edit_outlined, context.tr('famn_edit'), () => _edit(p)),
+                      if (!p.isSelf)
+                        _action('famn_relink_btn', Icons.account_tree_outlined, context.tr('famn_relink'), () {
+                          Navigator.of(context).push(MaterialPageRoute<void>(
+                            builder: (_) => FamilyAddScreen(
+                                store: widget.store, existingNodeId: p.id, personal: widget.personal),
+                          ));
+                        }),
                       if (personal != null)
                         _action('famn_album_btn', Icons.photo_library_outlined, context.tr('famn_album'), () {
                           Navigator.of(context).push(MaterialPageRoute<void>(
@@ -258,56 +259,66 @@ class _FamilyPersonScreenState extends State<FamilyPersonScreen> {
         onTap: onTap,
       );
 
-  /// «Оиласи»: турмуш ўртоқлари (авлод 0 даги `pairIds`) ва фарзандлари (авлод 1, `parentIds` да шу одам).
-  /// Ота-онаси ҚАТОРИ ЙЎҚ — `getFamilyView` Row'ида ота-она id'лари берилмайди (API gap, ҳисоботда).
-  Widget _familySection(FamilyView view, FamilyRow p) => FutureBuilder<List<FamilyGenRow>>(
-        future: _family,
-        builder: (context, snap) {
-          final gen = snap.data ?? const <FamilyGenRow>[];
-          FamilyGenRow? root;
-          for (final g in gen) {
-            if (g.id == p.id) root = g;
-          }
-          final spouses = [
-            for (final id in root?.pairIds ?? const <String>[])
-              if (view.byId(id) case final r? when r.visible) r,
-          ];
-          final kids = [
-            for (final g in gen)
-              if (g.gen == 1 && g.parentIds.contains(p.id))
-                if (view.byId(g.id) case final r? when r.visible) r,
-          ];
-          if (spouses.isEmpty && kids.isEmpty) return const SizedBox.shrink();
-          return Padding(
-            padding: const EdgeInsets.only(top: 16),
-            child: Column(
-              key: const ValueKey('famn_person_family'),
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-                  child: Text(context.tr('famn_their_family'),
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AvaLight.ink2)),
-                ),
-                Container(
-                  decoration: FamilyStyle.card(),
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Column(
+  void _open(FamilyRow r) => Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => FamilyPersonScreen(store: widget.store, personId: r.id, personal: widget.personal),
+      ));
+
+  /// «Оиласи» (макет): «Турмуш ўртоғи», «Фарзандлари», «Ота-онаси», «Ака-ука, опа-сингиллари» — номлар (босилса
+  /// карточкаси). Placeholder кўрсатилмайди; бўш қатор йўқ.
+  Widget _familySection(FamilyView view, FamilyRow p) {
+    final spouse = view.spouseOf(p);
+    final lines = <(String, List<FamilyRow>)>[
+      if (spouse != null) ('spouse', [spouse]),
+      ('children', view.childrenOf(p)),
+      ('parents', view.parentsOf(p)),
+      ('siblings', view.siblingsOf(p)),
+    ].where((l) => l.$2.isNotEmpty).toList();
+    if (lines.isEmpty) return const SizedBox.shrink();
+    final dead = context.tr('famn_fam_deceased');
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Container(
+        key: const ValueKey('famn_person_family'),
+        decoration: FamilyStyle.card(),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(context.tr('famn_their_family'),
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AvaLight.ink)),
+            for (final (kind, people) in lines) ...[
+              const SizedBox(height: 10),
+              Column(
+                key: ValueKey('famn_fam_$kind'),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(context.tr('famn_fam_$kind'), style: FamilyStyle.secondary),
+                  const SizedBox(height: 2),
+                  Wrap(
+                    spacing: 4,
+                    runSpacing: 2,
                     children: [
-                      for (final r in [...spouses, ...kids])
-                        FamilyPersonTile(
-                          row: r,
-                          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                            builder: (_) =>
-                                FamilyPersonScreen(store: widget.store, personId: r.id, personal: widget.personal),
-                          )),
+                      for (var i = 0; i < people.length; i++)
+                        InkWell(
+                          key: ValueKey('famn_famp_${people[i].id}'),
+                          onTap: () => _open(people[i]),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            child: Text(
+                              '${KinshipL10n.name(context, people[i])}'
+                              '${people[i].isDeceased ? ' $dead' : ''}${i < people.length - 1 ? ',' : ''}',
+                              style: const TextStyle(fontSize: 15, color: AvaLight.ink),
+                            ),
+                          ),
                         ),
                     ],
                   ),
-                ),
-              ],
-            ),
-          );
-        },
-      );
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }

@@ -7,6 +7,7 @@ import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/service_config_holder.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../models/relative_event.dart';
 import '../../../models/relative_person.dart';
 import '../../../models/tree_link_invite.dart';
 import '../../../repositories/relatives_repository.dart';
@@ -23,6 +24,7 @@ import '../data/pending_tree_invite.dart';
 import '../l10n/kinship_l10n.dart';
 import '../utils/relative_birthdays.dart';
 import '../widgets/family_errors.dart';
+import '../widgets/family_old_dates_sheet.dart';
 import '../widgets/family_widgets.dart';
 import '../widgets/relative_upcoming_birthdays.dart';
 import '../widgets/tree_link_invites_sheet.dart';
@@ -46,6 +48,8 @@ class RelativesScreen extends StatefulWidget {
     this.store,
     this.personal,
     this.incomingInvites,
+    this.oldDatesAdd,
+    this.oldEvents,
   });
 
   /// `ensureMyTree` (idempotent, server sinxroni: eski ro'yxat shajaraga ko'chadi, tugallanmagan claim davomi) —
@@ -77,6 +81,13 @@ class RelativesScreen extends StatefulWidget {
 
   /// Келган (AVA push) таклифлар — тест учун; бўлмаса [TreeRepository.watchIncomingInvites].
   final Stream<List<TreeLinkInvite>>? incomingInvites;
+
+  /// Эски «Саналар»дан танланганларни оилавий хабар қилиш (S5 `sendFamilyMessage` — ҳали ЙЎҚ). null — бир марталик
+  /// рўйхат кўрсатилмайди ([FamilyOldDates]); S5 чиққанда шу ерга уланади.
+  final Future<void> Function(List<RelativeEvent> picked)? oldDatesAdd;
+
+  /// Тест учун (бўлмаса [RelativesRepository.watchEvents] — фақат [oldDatesAdd] берилса ўқилади).
+  final Future<List<RelativeEvent>> Function()? oldEvents;
 
   @override
   State<RelativesScreen> createState() => _RelativesScreenState();
@@ -131,6 +142,14 @@ class _RelativesScreenState extends State<RelativesScreen> {
     if (widget.store == null) unawaited(_checkHoliday());
     _ensureTreeOnce(phone, store);
     if (widget.openTreeInvites) unawaited(_promptInvites());
+    final uid = phone;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(FamilyOldDates.maybeShow(context,
+          uid: uid,
+          load: widget.oldEvents ?? () => RelativesRepository().watchEvents(uid).first,
+          onAdd: widget.oldDatesAdd));
+    });
     if (widget.openAddForm && !_addOpened) {
       _addOpened = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {

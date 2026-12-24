@@ -42,6 +42,10 @@
           "function": "shopPage"
         },
         {
+          "source": "/i/**",
+          "function": "treeInvitePage"
+        },
+        {
           "source": "**",
           "destination": "/index.html"
         }

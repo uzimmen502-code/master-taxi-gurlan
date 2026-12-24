@@ -121,6 +121,9 @@ Map<String, dynamic> row(String id, String code, String side, String group,
         bool self = false,
         String half = '',
         List<String> alt = const [],
+        String fatherId = '',
+        String motherId = '',
+        String spouseId = '',
         int updatedAtMs = 1000}) =>
     {
       'id': id,
@@ -139,24 +142,32 @@ Map<String, dynamic> row(String id, String code, String side, String group,
       'isSelf': self,
       if (half.isNotEmpty) 'half': half,
       if (alt.isNotEmpty) 'alt': alt,
+      if (fatherId.isNotEmpty) 'fatherId': fatherId,
+      if (motherId.isNotEmpty) 'motherId': motherId,
+      if (spouseId.isNotEmpty) 'spouseId': spouseId,
+      if (spouseId.isNotEmpty) 'pairIds': [spouseId],
       'updatedAtMs': updatedAtMs,
     };
 
 /// Мен (эркак) + ота (вафот этган) + она (AVA'да) + хотин + ука (ота бир) + ўғил + амаки + placeholder.
+/// Боғланишлар (сервер `linksOf`): отанинг отаси — placeholder `gp` (амаки билан умумий), отанинг онаси йўқ.
 Map<String, dynamic> sampleView() => {
       'ok': true,
       'fp': 'fp1',
       'componentId': 'c1',
       'selfId': 'me',
       'rows': [
-        row('me', 'self', 'close', 'self', name: 'Алишер Каримов', gender: 'male', self: true),
-        row('f', 'father', 'close', 'parents', name: 'Карим Каримов', gender: 'male', deceased: true, birthYear: 1950, deathYear: 2019),
-        row('m', 'mother', 'close', 'parents', name: 'Гулнора Каримова', gender: 'female', claimed: true),
-        row('w', 'wife', 'close', 'spouse', name: 'Дилноза', gender: 'female'),
-        row('b', 'younger_brother', 'close', 'brothers', name: 'Бобур', gender: 'male', half: 'paternal'),
-        row('s', 'son', 'close', 'children', name: 'Жасур', gender: 'male'),
-        row('u', 'paternal_uncle', 'father', 'amaki', name: 'Рустам', gender: 'male'),
+        row('me', 'self', 'close', 'self', name: 'Алишер Каримов', gender: 'male', self: true,
+            fatherId: 'f', motherId: 'm', spouseId: 'w'),
+        row('f', 'father', 'close', 'parents', name: 'Карим Каримов', gender: 'male', deceased: true, birthYear: 1950,
+            deathYear: 2019, fatherId: 'gp', spouseId: 'm'),
+        row('m', 'mother', 'close', 'parents', name: 'Гулнора Каримова', gender: 'female', claimed: true, spouseId: 'f'),
+        row('w', 'wife', 'close', 'spouse', name: 'Дилноза', gender: 'female', spouseId: 'me'),
+        row('b', 'younger_brother', 'close', 'brothers', name: 'Бобур', gender: 'male', half: 'paternal', fatherId: 'f'),
+        row('s', 'son', 'close', 'children', name: 'Жасур', gender: 'male', fatherId: 'me', motherId: 'w'),
+        row('u', 'paternal_uncle', 'father', 'amaki', name: 'Рустам', gender: 'male', fatherId: 'gp'),
         row('ph', 'paternal_aunt', 'father', 'amma', placeholder: true),
+        row('gp', 'grandfather', 'father', 'grandparents', gender: 'male', placeholder: true),
       ],
     };
 

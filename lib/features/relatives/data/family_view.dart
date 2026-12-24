@@ -152,6 +152,10 @@ class FamilyRow extends FamilyPersonInfo {
     this.pairId = '',
     this.alsoMother = false,
     this.isSelf = false,
+    this.fatherId = '',
+    this.motherId = '',
+    this.spouseId = '',
+    this.pairIds = const [],
     super.name,
     super.photoUrl,
     super.gender,
@@ -181,6 +185,14 @@ class FamilyRow extends FamilyPersonInfo {
   final bool alsoMother;
   final bool isSelf;
 
+  /// Боғланишлар (tree_family.js `linksOf`, эга 12-24 Add v2): фақат тугун id'лари — uid/телефон ЭМАС. Ота/она
+  /// placeholder бўлиши мумкин (қатори `hidden`). `spouseId` — ҳозирги жуфт; `pairIds` — ажрашган/бева ҳам.
+  /// Эски кеш нусхада бўлмайди ('' / бўш).
+  final String fatherId;
+  final String motherId;
+  final String spouseId;
+  final List<String> pairIds;
+
   bool get isCurrentSpouse => kFamilySpouseCodes.contains(code);
 
   /// Таклиф юбориш мумкинми (§22-12; сервер ҳам текширади): исми бор, тирик, ҳисобга уланмаган, ўзи эмас.
@@ -200,6 +212,10 @@ class FamilyRow extends FamilyPersonInfo {
       pairId: _s(m['pairId']),
       alsoMother: _b(m['alsoMother']),
       isSelf: _b(m['isSelf']),
+      fatherId: _s(m['fatherId']),
+      motherId: _s(m['motherId']),
+      spouseId: _s(m['spouseId']),
+      pairIds: _ls(m['pairIds']),
       name: i.name,
       photoUrl: i.photoUrl,
       gender: i.gender,
@@ -227,6 +243,10 @@ class FamilyRow extends FamilyPersonInfo {
         if (pairId.isNotEmpty) 'pairId': pairId,
         if (alsoMother) 'alsoMother': true,
         'isSelf': isSelf,
+        if (fatherId.isNotEmpty) 'fatherId': fatherId,
+        if (motherId.isNotEmpty) 'motherId': motherId,
+        if (spouseId.isNotEmpty) 'spouseId': spouseId,
+        if (pairIds.isNotEmpty) 'pairIds': pairIds,
       };
 }
 
@@ -379,4 +399,31 @@ class FamilyView {
 
   /// [code]лардан бирига тегишли кўринадиган одамлар (қўшиш экранидаги «кимнинг …?» танлови учун).
   List<FamilyRow> withCodes(Set<String> codes) => [for (final r in people) if (codes.contains(r.code)) r];
+
+  /// Кўринадиган қатор (placeholder/hidden — null). «Мен» ҳам.
+  FamilyRow? visibleById(String id) {
+    if (id.isEmpty) return null;
+    final r = byId(id);
+    return r != null && r.visible ? r : null;
+  }
+
+  /// Ота-онаси (кўринадиганлари; ота биринчи).
+  List<FamilyRow> parentsOf(FamilyRow p) =>
+      [for (final id in [p.fatherId, p.motherId]) if (visibleById(id) case final r?) r];
+
+  /// Ҳозирги турмуш ўртоғи (кўринадиган).
+  FamilyRow? spouseOf(FamilyRow p) => visibleById(p.spouseId);
+
+  /// Фарзандлари (кўринадиганлари; сервер тартибида).
+  List<FamilyRow> childrenOf(FamilyRow p) => [
+        for (final r in rows)
+          if (r.visible && r.id != p.id && (r.fatherId == p.id || r.motherId == p.id)) r,
+      ];
+
+  /// Ака-ука/опа-сингиллари: камида битта ота ёки она умумий (placeholder ота-она ҳам — сервер шундай боғлайди).
+  List<FamilyRow> siblingsOf(FamilyRow p) {
+    bool shares(FamilyRow r) =>
+        (p.fatherId.isNotEmpty && r.fatherId == p.fatherId) || (p.motherId.isNotEmpty && r.motherId == p.motherId);
+    return [for (final r in rows) if (r.visible && r.id != p.id && shares(r)) r];
+  }
 }

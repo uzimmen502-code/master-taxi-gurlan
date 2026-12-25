@@ -325,6 +325,116 @@ function createAccountDeletion(deps) {
       },
     },
     {
+      name: 'detach_family',
+      /**
+       * M7 (REVIEW_pre_C 2026-12-25): «AVA оилавий тармоғи» — рақам қайта берилса янги эга эски оила, хабар, альбом ва робот
+       * эслатмаларини олмасин. Идемпотент (қайта юритилса — 0). Бошқа қариндошлар эгалик қилган шажара маълумоти ЎЧМАЙДИ:
+       *   tree_persons: claimedBy == рақам → claimedBy/claimLock олинади (тугун шажарада «AVA'сиз одам» бўлиб қолади);
+       *                 ownerUid == рақам ва ҳисобга уланмаган → treeCore.releaseOwnedNode (S1 §22а: бошқалар боғланган бўлса —
+       *                 фақат эгалик олинади, акс ҳолда ўчади — шахсий ёзув ўчиш триггери билан бир хил қоида); ўзининг «Мен»и —
+       *                 фақат эгалик олинади (ЎЧМАЙДИ: ота-она/фарзандлари шажарасида қолади); createdBy == рақам → олинади.
+       *   family_message_recipients (uid == рақам) → ЎЧИРИЛАДИ (рўйхат/альбом/«Тасдиқлайман» рухсати йўқолади);
+       *   муаллиф бўлган хабар: server/meta.authorUid олинади (`authorDeleted:true`) — ҳеч ким таҳрир/бекор қила олмайди,
+       *   хабарнинг ўзи ва олувчилари қолади (бекор push'и юборилмайди).
+       *   family_confirm_digest, family_robot_daily (uid == рақам), family_settings/{рақам} → ЎЧИРИЛАДИ.
+       *   deal_chats (source:'family', members ∋ рақам) → аъзоликдан олинади (members/names/nodeIds/unread); хабарлар қолади.
+       *   tree_link_invites (pending; fromUid/toUid/toPhone == рақам) → `cancelled` (account_deleted).
+       *   car_bonus_plates (оилавий бонус машина даъвоси) — family_bonus.releaseCarPlateClaimsForPerson (бўлса).
+       * users.treeComponentId/treePersonId — `user_shell` қадамида янги (бўш) компонентга ўтади (`cmp_<рақам>` эски оилада қолади).
+       */
+      async run({ identity }) {
+        const ids = identity.ids.filter(Boolean);
+        const ts = () => FV.serverTimestamp();
+        const c = { claimed: 0, released: 0, ownerStripped: 0, createdStripped: 0, recipients: 0, authored: 0, digests: 0,
+          robotDaily: 0, settings: 0, chats: 0, invites: 0, carPlates: 0 };
+        const treeCore = deps.treeCore || require('./tree_core').makeTreeCore({
+          db, admin, functions: require('firebase-functions/v1'), canonicalUid: (v) => String(v), isUserProfileReady: async () => true,
+          phoneGate: null,
+        });
+        const each = async (q, fn) => {
+          let last = null;
+          // eslint-disable-next-line no-constant-condition
+          while (true) {
+            let qq = q.orderBy(admin.firestore.FieldPath.documentId()).limit(300);
+            if (last) qq = qq.startAfter(last);
+            const snap = await qq.get();
+            for (const d of snap.docs) await fn(d);
+            if (snap.size < 300) break;
+            last = snap.docs[snap.docs.length - 1].id;
+          }
+        };
+        const TP = db.collection('tree_persons');
+        // 1) «Мен» ва claim қилинган тугунлар: claimedBy олинади; ўзи эгаси бўлса — эгалик ҳам (тугун ЎЧМАЙДИ).
+        await each(TP.where('claimedBy', 'in', ids), async (d) => {
+          const x = d.data() || {};
+          const patch = { claimedBy: FV.delete(), claimLock: FV.delete(), accountDeletedAt: ts(), updatedAt: ts() };
+          if (ids.includes(String(x.ownerUid || ''))) { patch.ownerUid = FV.delete(); c.ownerStripped += 1; }
+          if (ids.includes(String(x.createdBy || ''))) { patch.createdBy = FV.delete(); c.createdStripped += 1; }
+          await d.ref.update(patch);
+          c.claimed += 1;
+        });
+        // 2) Ўзи яратган/эгалик қилган бошқа тугунлар — S1 §22а қоидаси (releaseOwnedNode; тарих v2 ёзилади).
+        await each(TP.where('ownerUid', 'in', ids), async (d) => {
+          const r = await treeCore.releaseOwnedNode(String((d.data() || {}).ownerUid || ''), d.id, { action: 'account_deletion' });
+          if (r === 'deleted' || r === 'unowned') c.released += 1;
+          else if (r !== 'missing') {
+            await d.ref.update({ ownerUid: FV.delete(), updatedAt: ts() });
+            c.ownerStripped += 1;
+          }
+        });
+        await each(TP.where('createdBy', 'in', ids), async (d) => {
+          await d.ref.update({ createdBy: FV.delete() });
+          c.createdStripped += 1;
+        });
+        // 3) Оилавий хабарлар: олувчи ёзувлари ўчади; муаллифлик олинади.
+        await each(db.collection('family_message_recipients').where('uid', 'in', ids), async (d) => {
+          const x = d.data() || {};
+          if (x.role === 'author' && x.messageId) {
+            await db.collection('family_messages').doc(String(x.messageId)).collection('server').doc('meta')
+              .set({ authorUid: FV.delete(), authorDeleted: true, authorDeletedAt: ts() }, { merge: true });
+            c.authored += 1;
+          }
+          await d.ref.delete();
+          c.recipients += 1;
+        });
+        c.digests = await chunkedQueryDelete('family_confirm_digest', 'uid', ids);
+        c.robotDaily = await chunkedQueryDelete('family_robot_daily', 'uid', ids);
+        for (const id of ids) {
+          const ref = db.collection('family_settings').doc(id);
+          if ((await ref.get()).exists) { await ref.delete(); c.settings += 1; }
+        }
+        // 4) Оилавий чатлар: аъзоликдан чиқариш (қариндошнинг тарихи қолади).
+        await each(db.collection('deal_chats').where('members', 'array-contains-any', ids), async (d) => {
+          const x = d.data() || {};
+          if (x.source !== 'family') return;
+          const patch = { members: FV.arrayRemove(...ids), leftMembersCount: FV.increment(1), updatedAt: ts() };
+          for (const id of ids) {
+            if (x.names && id in x.names) patch[`names.${id}`] = FV.delete();
+            if (x.nodeIds && id in x.nodeIds) patch[`nodeIds.${id}`] = FV.delete();
+            if (x.unread && id in x.unread) patch[`unread.${id}`] = FV.delete();
+          }
+          await d.ref.update(patch);
+          c.chats += 1;
+        });
+        // 5) Кутаётган шажара таклифлари (ундан ёки унга) — бекор.
+        for (const f of ['fromUid', 'toUid', 'toPhone']) {
+          await each(db.collection('tree_link_invites').where(f, 'in', ids), async (d) => {
+            if ((d.data() || {}).status !== 'pending') return;
+            await d.ref.update({ status: 'cancelled', cancelledReason: 'account_deleted', cancelledAt: ts() });
+            c.invites += 1;
+          });
+        }
+        // 6) Оилавий бонус машина рақами даъвоси (family_bonus.js — бўлса).
+        const fb = require('./family_bonus');
+        if (typeof fb.releaseCarPlateClaimsForPerson === 'function') {
+          const r = await fb.releaseCarPlateClaimsForPerson(db, admin, identity.d12);
+          c.carPlates = (r && Number(r.released)) || 0;
+        }
+        log({ action: 'detach_family', result: 'ok', user: String(identity.d12 || '').slice(-4), ...c });
+        return c;
+      },
+    },
+    {
       name: 'delete_device_and_links',
       async run({ identity }) {
         let devices = 0;
@@ -449,6 +559,9 @@ function createAccountDeletion(deps) {
             role: 'user',
             bonusBalance: 0,
             balanceUpdatedAt: ts(),
+            // M7 (REVIEW_pre_C 2026-12-25): рақам қайта берилса — янги (бўш) шажара компоненти; сукут `cmp_<рақам>` эски оила
+            // тугунларида қолади (detach_family) ва янги эга уни кўрмаслиги керак. treePersonId йўқ — ensureMyTree янгисини яратади.
+            treeComponentId: `cmp_${id}_d${now()}`,
           });
           shells += 1;
         }

@@ -34,6 +34,9 @@ const MSG = 'family_messages';
 const REC = 'family_message_recipients';
 const JOBS = 'family_notify_jobs';
 const CONF = 'family_confirm_digest';
+/** §17в (эга 2026-12-25): юборувчининг Тошкент кунидаги янги хабарлари санағи `{day}_{uid}` (ёпиқ, фақат сервер). */
+const SENDS = 'family_msg_daily';
+const SENDS_KEEP_DAYS = 3;
 const SIDES = Object.freeze(['close', 'father', 'mother', 'spouse', 'other']);
 const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const FILE_RE = /^[A-Za-z0-9_-]{8,40}\.jpg$/;
@@ -43,6 +46,17 @@ const LEASE_MS = 6 * 60 * 1000;
 const JOB_ATTEMPTS_MAX = 5;
 const TMP_PREFIX = 'family_albums/_tmp/';
 const TMP_TTL_MS = 24 * 3600 * 1000;
+/** M8 (REVIEW_pre_C 2026-12-25): `_tmp` тозалаш саҳифалаб (200 дан ошса ҳам) — бир тикда ≤ шунча саҳифа; давоми
+ *  `family_sweep_state/tmp.pageToken` да (кейинги тик шу ердан, охирига етса — бошидан). */
+const TMP_PAGE = 200;
+const TMP_MAX_PAGES = 10;
+const SWEEP_STATE = 'family_sweep_state';
+/** M5 (эга 2026-12-25 CONFIRMED): тадбир ўзгариш push'и — хабарга соатига ≤ 1; соат ичидаги таҳрирлар битта кечиктирилган
+ *  push'га бирлашади (охирги қийматлар). Ҳолат `family_messages/{id}/server/meta` да (мижозга ёпиқ). */
+const CHANGE_PUSH_WINDOW_MS = 3600 * 1000;
+/** L2/L3: тугаган иш (done/failed/superseded) `expireAt` олади — family_robot.cleanup ўчиради (техник сақлаш, хабар тарихи
+ *  `family_messages/{id}/history` да қолади). */
+const JOB_KEEP_MS = 7 * 24 * 3600 * 1000;
 
 /** Йўлда телефон бўлмасин (§3.4): uid → 16 hex. Storage rules шу калитни текшира олмайди — сервер текширади. */
 const uploaderKeyOf = (uid) => crypto.createHash('sha256').update(String(uid)).digest('hex').slice(0, 16);
@@ -98,6 +112,7 @@ function attachFamilyMessages(exportsObj, deps) {
   const metaRef = (id) => msgRef(id).collection('server').doc('meta');
   const recRef = (mid, uid) => db.collection(REC).doc(`${mid}_${uid}`);
   const opRef = (uid, opId) => db.collection('tree_ops').doc(`${uid}_fm_${opId}`);
+  const jobExpireAt = () => TS.fromMillis(now() + JOB_KEEP_MS);
 
   // ── кириш текшируви ──
   const bad = (field) => fail('FAMILY_MSG_INVALID', { field });
@@ -262,6 +277,15 @@ function attachFamilyMessages(exportsObj, deps) {
     const [cfg, ctx] = await Promise.all([cfgApi.loadSettings(), callerOf(uid)]);
     await requireStage(cfg, 'messages', ctx);
     if (phoneGate) await phoneGate.assertVerifiedFor(uid, 'sendFamilyMessage');
+    // §17в: кунлик чегара — аввал арзон текширув (олувчилар ҳисобланмасин); ҳақиқий текширув транзакцияда.
+    const dayMax = cfg.limits.messagesPerDayMax;
+    const sendDay = C.dayKeyOf(now());
+    const sendsRef = db.collection(SENDS).doc(`${sendDay}_${uid}`);
+    const overLimit = () => {
+      log({ action: 'send', result: 'refused', errorCode: 'FAMILY_MSG_DAILY_LIMIT', user: uid.slice(-4), day: sendDay, limit: dayMax });
+      return fail('FAMILY_MSG_DAILY_LIMIT', { limit: dayMax });
+    };
+    if ((Number(((await sendsRef.get()).data() || {}).count) || 0) >= dayMax) throw overLimit();
     const r = await resolveRecipients(ctx, { sides, includeNodeIds, excludeNodeIds });
     if (!r.list.length) throw fail('FAMILY_MSG_NO_RECIPIENTS', { withoutAccount: r.withoutAccount });
     if (r.list.length > C.TECH.recipientsMax) {
@@ -293,6 +317,11 @@ function attachFamilyMessages(exportsObj, deps) {
     const out = await db.runTransaction(async (t) => {
       const os = await t.get(opRef(uid, opId));
       if (os.exists) return { replay: true, ...((os.data() || {}).result || {}) };
+      // §17в: санақ шу транзакцияда — икки параллел юбориш 50-ўринни бирга ололмайди; қайта юбориш (opId) санамайди.
+      const sent = Number(((await t.get(sendsRef)).data() || {}).count) || 0;
+      if (sent >= dayMax) throw overLimit();
+      t.set(sendsRef, { uid, day: sendDay, count: sent + 1, updatedAt: FV.serverTimestamp(),
+        expireAt: TS.fromMillis(holiday.startOfKeyMs(holiday.addDays(sendDay, SENDS_KEEP_DAYS))) }, { merge: true });
       const result = { ok: true, messageId: mid, recipientCount: r.list.length, withoutAccountCount: r.withoutAccount };
       t.create(msgRef(mid), msgDoc);
       t.create(metaRef(mid), { authorUid: uid, createdAt: FV.serverTimestamp() });
@@ -390,7 +419,10 @@ function attachFamilyMessages(exportsObj, deps) {
       if (!['queued', 'running'].includes(j.state)) return null;
       const lu = j.leaseUntil && typeof j.leaseUntil.toMillis === 'function' ? j.leaseUntil.toMillis() : 0;
       if (j.state === 'running' && lu > now()) return null;
-      if (Number(j.attempts || 0) >= JOB_ATTEMPTS_MAX) { t.update(jRef, { state: 'failed', updatedAt: FV.serverTimestamp() }); return null; }
+      // M5: кечиктирилган ўзгариш push'и — вақти келмагунча олинмайди (leaseUntil = notBefore; sweep кейин олади).
+      const nb = j.notBefore && typeof j.notBefore.toMillis === 'function' ? j.notBefore.toMillis() : 0;
+      if (nb > now()) return null;
+      if (Number(j.attempts || 0) >= JOB_ATTEMPTS_MAX) { t.update(jRef, { state: 'failed', expireAt: jobExpireAt(), updatedAt: FV.serverTimestamp() }); return null; }
       t.update(jRef, { state: 'running', attempts: FV.increment(1), leaseUntil: TS.fromMillis(now() + LEASE_MS), updatedAt: FV.serverTimestamp() });
       return j;
     });
@@ -400,10 +432,10 @@ function attachFamilyMessages(exportsObj, deps) {
     let cursor = job.cursor || 0;
     for (;;) {
       const ms = await msgRef(job.messageId).get();
-      if (!ms.exists) { await jRef.update({ state: 'failed', errorCode: 'FAMILY_MSG_NOT_FOUND' }); return { state: 'failed' }; }
+      if (!ms.exists) { await jRef.update({ state: 'failed', errorCode: 'FAMILY_MSG_NOT_FOUND', expireAt: jobExpireAt() }); return { state: 'failed' }; }
       const m = ms.data() || {};
-      if (job.push === 'none' && Number(m.version) > job.version) {
-        await jRef.update({ state: 'superseded', updatedAt: FV.serverTimestamp() });
+      if ((job.push === 'none' && Number(m.version) > job.version) || (job.kind === 'update' && m.status === 'cancelled')) {
+        await jRef.update({ state: 'superseded', expireAt: jobExpireAt(), updatedAt: FV.serverTimestamp() });
         log({ action: 'notifyJob', result: 'superseded', messageId: job.messageId, version: job.version });
         return { state: 'superseded' };
       }
@@ -438,7 +470,7 @@ function attachFamilyMessages(exportsObj, deps) {
       await jRef.update({ cursor, leaseUntil: TS.fromMillis(now() + LEASE_MS), updatedAt: FV.serverTimestamp() });
       if (targets.length < PAGE) break;
     }
-    await jRef.update({ state: 'done', stats, doneAt: FV.serverTimestamp() });
+    await jRef.update({ state: 'done', stats, doneAt: FV.serverTimestamp(), expireAt: jobExpireAt() });
     log({ action: 'notifyJob', result: 'done', messageId: job.messageId, version: job.version, kind: job.kind, ...stats, duration: Date.now() - started });
     return { state: 'done', stats };
   }
@@ -459,10 +491,21 @@ function attachFamilyMessages(exportsObj, deps) {
     }
     let tmpDeleted = 0;
     try {
-      const [files] = await bucket().getFiles({ prefix: TMP_PREFIX, maxResults: 200, autoPaginate: false });
-      for (const f of files) {
-        const created = Date.parse((f.metadata && f.metadata.timeCreated) || '');
-        if (Number.isFinite(created) && now() - created > TMP_TTL_MS) { await f.delete().catch(() => null); tmpDeleted += 1; }
+      const stRef = db.collection(SWEEP_STATE).doc('tmp');
+      const st = (await stRef.get()).data() || {};
+      const maxPages = Number.isInteger(deps.tmpSweepMaxPages) && deps.tmpSweepMaxPages > 0 ? deps.tmpSweepMaxPages : TMP_MAX_PAGES;
+      let pageToken = typeof st.pageToken === 'string' && st.pageToken ? st.pageToken : undefined;
+      for (let page = 0; page < maxPages; page++) {
+        const [files, next] = await bucket().getFiles({ prefix: TMP_PREFIX, maxResults: TMP_PAGE, autoPaginate: false, ...(pageToken ? { pageToken } : {}) });
+        for (const f of files) {
+          const created = Date.parse((f.metadata && f.metadata.timeCreated) || '');
+          if (Number.isFinite(created) && now() - created > TMP_TTL_MS) { await f.delete().catch(() => null); tmpDeleted += 1; }
+        }
+        pageToken = next && next.pageToken ? next.pageToken : undefined;
+        if (!pageToken) break;
+      }
+      if ((pageToken || null) !== (st.pageToken || null)) {
+        await stRef.set({ pageToken: pageToken || null, updatedAt: FV.serverTimestamp() }, { merge: true });
       }
     } catch (e) {
       log({ action: 'sweep', result: 'tmp_error', errorCode: 'FAMILY_TMP_SWEEP_FAILED' });
@@ -539,6 +582,9 @@ function attachFamilyMessages(exportsObj, deps) {
       const m = await loadForAuthor(t, mid, uid);
       if (m.status !== 'active') throw fail('FAMILY_MSG_CANCELLED');
       if (Number(m.version) !== d.expectedVersion) throw fail('FAMILY_MSG_STALE', { version: m.version });
+      const meta = (await t.get(metaRef(mid))).data() || {};
+      const deferredRef = meta.deferredJobId ? db.collection(JOBS).doc(String(meta.deferredJobId)) : null;
+      const deferredSnap = deferredRef ? await t.get(deferredRef) : null;
       const addSnaps = adds.length ? await t.getAll(...adds.map((a) => recRef(mid, a.uid))) : [];
       const newAdds = adds.filter((a, i) => !addSnaps[i].exists || (addSnaps[i].data() || {}).active !== true);
       const removeSnaps = removeRefs.length ? await t.getAll(...removeRefs) : [];
@@ -576,12 +622,32 @@ function attachFamilyMessages(exportsObj, deps) {
       t.update(msgRef(mid), patch);
       const after = { ...m, ...patch, recipientCount: Number(m.recipientCount || 0) + recipientDelta };
       t.update(recRef(mid, uid), { summary: summaryOf(after), summaryV: v });
+      let deferred = false;
       if (changes.length) {
         t.create(msgRef(mid).collection('history').doc(), { v, kind: 'update', actorNodeId: m.authorNodeId, changes: histChanges, push, at: FV.serverTimestamp() });
-        t.create(db.collection(JOBS).doc(`${mid}_v${v}`), {
-          messageId: mid, version: v, kind: 'update', push, state: 'queued', cursor: 0, attempts: 0, leaseUntil: TS.fromMillis(0),
-          createdAt: FV.serverTimestamp(),
-        });
+        const nowMs = now();
+        const lastAt = Number.isFinite(meta.changePushAtMs) ? meta.changePushAtMs : 0;
+        const dj = deferredSnap && deferredSnap.exists ? (deferredSnap.data() || {}) : null;
+        if (push !== 'none' && dj && dj.state === 'queued' && dj.kind === 'update') {
+          // M5: соат ичида кутаётган push бор — шу иш энг охирги версияга кўтарилади (битта push, охирги қийматлар).
+          t.update(deferredRef, { version: v, push: 'normal', updatedAt: FV.serverTimestamp() });
+          deferred = true;
+        } else if (push !== 'none' && nowMs < lastAt + CHANGE_PUSH_WINDOW_MS) {
+          // M5: охирги push'дан бир соат ўтмаган — push соат тугагач (sweep олади); кейинги таҳрирлар шунга бирлашади.
+          const nb = lastAt + CHANGE_PUSH_WINDOW_MS;
+          t.create(db.collection(JOBS).doc(`${mid}_v${v}`), {
+            messageId: mid, version: v, kind: 'update', push, state: 'queued', cursor: 0, attempts: 0,
+            notBefore: TS.fromMillis(nb), leaseUntil: TS.fromMillis(nb), createdAt: FV.serverTimestamp(),
+          });
+          t.set(metaRef(mid), { changePushAtMs: nb, deferredJobId: `${mid}_v${v}` }, { merge: true });
+          deferred = true;
+        } else {
+          t.create(db.collection(JOBS).doc(`${mid}_v${v}`), {
+            messageId: mid, version: v, kind: 'update', push, state: 'queued', cursor: 0, attempts: 0, leaseUntil: TS.fromMillis(0),
+            createdAt: FV.serverTimestamp(),
+          });
+          if (push !== 'none') t.set(metaRef(mid), { changePushAtMs: nowMs, deferredJobId: null }, { merge: true });
+        }
       }
       if (newAdds.length) {
         t.create(msgRef(mid).collection('history').doc(), {
@@ -600,7 +666,8 @@ function attachFamilyMessages(exportsObj, deps) {
           push: 'none', at: FV.serverTimestamp(),
         });
       }
-      const result = { ok: true, version: v, pushed: push !== 'none', added: newAdds.length, removed: removing.length };
+      const result = { ok: true, version: v, pushed: push !== 'none', added: newAdds.length, removed: removing.length,
+        ...(deferred ? { pushDeferred: true } : {}) };
       t.create(opRef(uid, opId), { kind: 'family_update', result, createdAt: FV.serverTimestamp() });
       return result;
     });
@@ -807,4 +874,4 @@ function attachFamilyMessages(exportsObj, deps) {
   return { processJob, runSweep, resolveRecipients, uploaderKeyOf };
 }
 
-module.exports = { attachFamilyMessages, uploaderKeyOf, whenText, summaryOf, pushTextFor, MSG, REC, JOBS, CONF, SIDES };
+module.exports = { attachFamilyMessages, uploaderKeyOf, whenText, summaryOf, pushTextFor, MSG, REC, JOBS, CONF, SENDS, SIDES };

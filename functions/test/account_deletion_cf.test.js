@@ -672,6 +672,70 @@ async function main() {
     assert.strictEqual(await exists(`shop_stats_total/${U}`), false, 'jami qayta yaratildi');
     assert.strictEqual(await exists(`shop_stats_total/${OTHER}`), true);
   });
+
+  await check(`F1 (M7) оилавий тармоқ: рақам қайта берилса эски оила/хабар/робот/чат мероси қолмайди; бошқаларнинг шажараси ЎЧМАЙДИ; 2× — идемпотент`, async () => {
+    await seedUser();
+    const FV = admin.firestore.FieldValue;
+    const tp = (id, d) => db.doc(`tree_persons/${id}`).set({ fullName: id, componentId: `cmp_${U}`, fatherId: null, motherId: null, spouseId: null, ...d });
+    await db.doc(`users/${U}`).set({ treeComponentId: `cmp_${U}`, treePersonId: 'nU' }, { merge: true });
+    await tp('nU', { claimedBy: U, ownerUid: U, createdBy: U, fatherId: 'nF' });           // «Мен»
+    await tp('nF', { claimedBy: OTHER, ownerUid: OTHER, createdBy: OTHER });               // отаси (бошқа одам)
+    await tp('nKidShared', { ownerUid: U, createdBy: U, fatherId: 'nU' });                 // ўзи қўшган, бошқа боғланган ↓
+    await tp('nGrand', { ownerUid: OTHER, fatherId: 'nKidShared' });
+    await tp('nPrivate', { ownerUid: U, createdBy: U, motherId: 'nU' });                   // фақат ўзиники
+    await tp('nClaimedOther', { claimedBy: U, ownerUid: OTHER, createdBy: OTHER });        // бошқа яратган, у claim қилган
+    await db.doc(`family_message_recipients/m1_${U}`).set({ messageId: 'm1', uid: U, role: 'author', active: true });
+    await db.doc(`family_message_recipients/m1_${OTHER}`).set({ messageId: 'm1', uid: OTHER, role: 'recipient', active: true });
+    await db.doc('family_messages/m1/server/meta').set({ authorUid: U });
+    await db.doc(`family_message_recipients/m2_${U}`).set({ messageId: 'm2', uid: U, role: 'recipient', active: true });
+    await db.doc(`family_settings/${U}`).set({ bdMode: 'all' });
+    await db.doc(`family_robot_daily/2026-12-25_${U}`).set({ uid: U, date: '2026-12-25', items: [] });
+    await db.doc(`family_confirm_digest/2026-12-25_${U}`).set({ uid: U, day: '2026-12-25', state: 'pending' });
+    const [lo, hi] = U < OTHER ? [U, OTHER] : [OTHER, U];
+    await db.doc(`deal_chats/fm-${lo}_${hi}`).set({ members: [U, OTHER], source: 'family', names: { [U]: 'Ali', [OTHER]: 'Vali' },
+      nodeIds: { [U]: 'nU', [OTHER]: 'nF' }, unread: { [U]: 0, [OTHER]: 1 } });
+    await db.doc('deal_chats/shop1').set({ members: [U, OTHER], source: 'market' });
+    await db.doc('tree_link_invites/i1').set({ fromUid: OTHER, toPhone: U, status: 'pending', fromNodeId: 'nF' });
+    await db.doc('tree_link_invites/i2').set({ fromUid: U, toUid: OTHER, status: 'accepted' });
+    const s = svc();
+    await requestAndDue(s);
+    const r = await s.execute(U);
+    assert.strictEqual(r.status, 'DONE', JSON.stringify(r));
+    const n = async (id) => ((await get(`tree_persons/${id}`)).exists ? (await get(`tree_persons/${id}`)).data() : null);
+    const self = await n('nU');
+    assert.ok(self, '«Мен» тугуни ўчди (отасининг шажарасидан)');
+    assert.ok(!('claimedBy' in self) && !('ownerUid' in self) && !('createdBy' in self), JSON.stringify(self));
+    assert.strictEqual(self.fatherId, 'nF');
+    assert.strictEqual((await n('nF')).claimedBy, OTHER);
+    const ks = await n('nKidShared');
+    assert.ok(ks && !('ownerUid' in ks) && !('createdBy' in ks), 'бошқа боғланган тугун қолиши керак');
+    assert.strictEqual(await n('nPrivate'), null, 'фақат ўзиники — ўчади (S1 §22а)');
+    const co = await n('nClaimedOther');
+    assert.ok(co && !('claimedBy' in co) && co.ownerUid === OTHER);
+    assert.strictEqual(await exists(`family_message_recipients/m1_${U}`), false);
+    assert.strictEqual(await exists(`family_message_recipients/m2_${U}`), false);
+    assert.strictEqual(await exists(`family_message_recipients/m1_${OTHER}`), true);
+    const meta = (await get('family_messages/m1/server/meta')).data();
+    assert.ok(!('authorUid' in meta) && meta.authorDeleted === true);
+    for (const pth of [`family_settings/${U}`, `family_robot_daily/2026-12-25_${U}`, `family_confirm_digest/2026-12-25_${U}`]) {
+      assert.strictEqual(await exists(pth), false, pth);
+    }
+    const ch = (await get(`deal_chats/fm-${lo}_${hi}`)).data();
+    assert.deepStrictEqual(ch.members, [OTHER]);
+    assert.ok(!(U in ch.names) && !(U in ch.nodeIds) && !(U in ch.unread));
+    assert.deepStrictEqual((await get('deal_chats/shop1')).data().members, [U, OTHER], 'бозор чати ўзгармасин');
+    assert.strictEqual((await get('tree_link_invites/i1')).data().status, 'cancelled');
+    assert.strictEqual((await get('tree_link_invites/i2')).data().status, 'accepted');
+    const sh = (await get(`users/${U}`)).data();
+    assert.ok(sh.deleted === true && sh.treeComponentId && sh.treeComponentId !== `cmp_${U}` && !('treePersonId' in sh), JSON.stringify(sh));
+    assert.strictEqual((await get(`account_deletions/${U}`)).data().steps.detach_family.done, true);
+    // Идемпотент: қадамни қайта юритиш — ҳеч нарса ўзгармайди.
+    const step = s.STEPS ? s.STEPS.find((x) => x.name === 'detach_family') : null;
+    if (step) {
+      const again = await step.run({ identity: (await get(`account_deletions/${U}`)).data().identity || { ids: [U, U9], d12: U }, uid: U });
+      assert.ok(Object.values(again).every((v) => v === 0), JSON.stringify(again));
+    }
+  });
 }
 
 main().then(() => {

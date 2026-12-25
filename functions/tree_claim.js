@@ -39,6 +39,12 @@ const TREE_CLAIM_LOCK_MS = 10 * 60 * 1000;
 const TREE_CLAIM_STALE_MS = 30 * 60 * 1000;
 /// Janitor бир тикда давом эттирадиган осилган claim'лар (ўтиш одатда сониялар — бир вақтда кўп бўлмайди).
 const TREE_CLAIM_JANITOR_LIMIT = 20;
+/// R1 (REVIEW 2026-12-25): janitor битта осилган claim'ни кўпи билан шунча марта давом эттиради (15 дақиқалик тик —
+/// ~2 соат). Ҳар уриниш `claim.resumeAttempts` ни транзакцияда +1 қилади (йўқ = 0; тик қайта юрса ёки икки тик устма-уст
+/// тушса ҳам ортиқча уриниш йўқ). Чегарада — [abortClaim] (`reopen`: оилалар қайтади, таклиф `pending`/`queued`,
+/// фойдаланувчи «Ҳа, бу менман»ни қайта босади). T2 ўтган бўлса (бекор қилиб бўлмайди) — `claim.gaveUp` белгиси, janitor
+/// уни бошқа давом эттирмайди (лог TREE_CLAIM_GAVE_UP — қўлда кўриш).
+const CLAIM_RESUME_ATTEMPTS_MAX = 8;
 /// Аудит 2 (fix2 2026-12-24): `claiming` таклифлар doc id тартибида саҳифалаб ўқилади (аввал биринчи 20 таси тартибсиз —
 /// 20 та янги claim эскисини абадий яширарди). Тикда кўпи билан SIZE × PAGES ҳужжат (одатда 0-1).
 const TREE_CLAIM_JANITOR_PAGE_SIZE = 50;
@@ -934,7 +940,7 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
   async function stuckClaims({ now = Date.now(), limit = TREE_CLAIM_JANITOR_LIMIT } = {}) {
     return pagedInvites(db.collection('tree_link_invites').where('status', '==', 'claiming'), (v) => {
       const at = msOf(v.claimStartedAt) || msOf((v.claim || {}).startedAt) || 0;
-      return !!(v.claim && v.claim.uid) && at > 0 && now - at > TREE_CLAIM_STALE_MS;
+      return !!(v.claim && v.claim.uid) && v.claim.gaveUp !== true && at > 0 && now - at > TREE_CLAIM_STALE_MS;
     }, { limit, label: 'treeClaimJanitor' });
   }
 
@@ -953,20 +959,55 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
     for (const d of await stuckClaims({ now, limit })) {
       const v = d.data() || {};
       const row = { inviteId: d.id, channel: String(v.channel || ''), pairKey: String(v.familyLinkPairKey || '') };
-      try {
-        const r = await claimCore({ uid: String(v.claim.uid), invRef: d.ref, allowStatuses: [], action: 'treeClaimJanitor',
-          bonus: v.channel !== 'familylinks' });
-        row.status = r.status;
-        row.fromUid = r.fromUid || '';
-        row.claimUid = String(v.claim.uid);
-      } catch (e) {
-        row.errorCode = (e && e.details && e.details.code) || 'TREE_CLAIM_RESUME_FAILED';
+      const uid = String(v.claim.uid);
+      // R1: уриниш санағи — транзакцияда (claim ҳали шуники ва `claiming` бўлса).
+      const attempts = await db.runTransaction(async (t) => {
+        const s = await t.get(d.ref);
+        const x = s.exists ? (s.data() || {}) : {};
+        const c = x.claim || {};
+        if (x.status !== 'claiming' || String(c.uid || '') !== uid || c.gaveUp === true) return null;
+        const n = (Number(c.resumeAttempts) || 0) + 1;
+        t.set(d.ref, { claim: { resumeAttempts: n } }, { merge: true });
+        return n;
+      });
+      if (attempts == null) continue;
+      if (attempts <= CLAIM_RESUME_ATTEMPTS_MAX) {
+        try {
+          const r = await claimCore({ uid, invRef: d.ref, allowStatuses: [], action: 'treeClaimJanitor',
+            bonus: v.channel !== 'familylinks' });
+          row.status = r.status;
+          row.fromUid = r.fromUid || '';
+          row.claimUid = uid;
+        } catch (e) {
+          row.errorCode = (e && e.details && e.details.code) || 'TREE_CLAIM_RESUME_FAILED';
+        }
       }
+      if (!row.status && attempts >= CLAIM_RESUME_ATTEMPTS_MAX) row.gaveUp = await giveUpClaim(d.ref, uid, attempts);
       log({ action: 'treeClaimJanitor', result: row.status || 'error', errorCode: row.errorCode, inviteId: d.id,
         user: String(v.claim.uid).slice(-4) });
       out.push(row);
     }
     return out;
+  }
+
+  /// R1: чегарага етган claim — бекор (reopen). T2 ўтган бўлса (abortClaim рад этади) — `claim.gaveUp`, janitor олмайди.
+  /// Бекор қилиш йиқилса — кейинги тикда қайта (abortClaim идемпотент). Логда телефон йўқ.
+  async function giveUpClaim(invRef, uid, attempts) {
+    const why = { code: 'TREE_CLAIM_GAVE_UP', reopen: true };
+    let result = 'aborted';
+    try {
+      const c = ((await invRef.get()).data() || {}).claim || {};
+      if (String(c.uid || '') !== uid) return 'skipped';
+      if (!(await abortClaim(invRef, { ...c, uid }, why, 'treeClaimJanitor.giveUp'))) {
+        await invRef.set({ claim: { gaveUp: true, gaveUpAt: ts() } }, { merge: true });
+        result = 'stuck_after_t2';
+      }
+    } catch (e) {
+      result = 'abort_failed';
+    }
+    console.warn(JSON.stringify({ module: 'tree', action: 'treeClaimJanitor', result: `gave_up_${result}`, errorCode: 'TREE_CLAIM_GAVE_UP',
+      inviteId: invRef.id, attempts }));
+    return result;
   }
 
   /// Таклиф юборувчи рақамини тасдиқлаганми (Q7). phoneGate йўқ (тест) — текширилмайди.
@@ -978,7 +1019,7 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
   return {
     TREE_INVITE_LINK_TTL_DAYS, TREE_INVITER_VERIFY_REQUIRED, TREE_CLAIM_LOCK_MS, CLAIM_STEP,
     newInviteToken, inviteTokenValid, inviteDocIdForToken, resolveChain, swapRefs, claimCore, undoClaim, moveRelativeDoc, inviterVerified,
-    undoRelativeMove, resumeStaleClaims, stuckClaims, TREE_CLAIM_STALE_MS,
+    undoRelativeMove, resumeStaleClaims, stuckClaims, TREE_CLAIM_STALE_MS, CLAIM_RESUME_ATTEMPTS_MAX,
     // Аудит 2 (fix2 2026-12-24): бекор қилиш, ижара текшируви, бонус қайта юритиш.
     claimLeaseBusy, claimBroken, abortClaim, pendingBonuses, TREE_BONUS_SWEEP_AGE_MS,
   };
@@ -987,5 +1028,5 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
 module.exports = {
   makeTreeClaim, newInviteToken, inviteTokenValid, inviteDocIdForToken,
   TREE_INVITE_LINK_TTL_DAYS, TREE_INVITER_VERIFY_REQUIRED, TREE_CLAIM_LOCK_MS, TREE_CLAIM_STALE_MS, CLAIM_STEP,
-  TREE_BONUS_SWEEP_AGE_MS,
+  TREE_BONUS_SWEEP_AGE_MS, CLAIM_RESUME_ATTEMPTS_MAX,
 };

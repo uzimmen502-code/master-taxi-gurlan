@@ -141,10 +141,21 @@ check('RW1 робот push ойнаси 09:00…11:59 (pushHour 9)', () => {
 check('ST1 созлама: ҳужжат йўқ = ҳамма OFF, сукут жадвали; бизнес-лимит (msgPerDay/maxRecipients) калити рад', () => {
   assert.deepStrictEqual(cfg.stages, { messages: 'off', albums: 'off', robotBirthdays: 'off', robotCeremonies: 'off' });
   assert.deepStrictEqual(cfg.levelOffsets, { 1: [7, 3, 1, 0], 2: [3, 0], 3: [1, 0], 4: [0] });
-  assert.deepStrictEqual(cfg.limits, { photosPerMessage: 300, photosPerPerson: 50 });
+  assert.deepStrictEqual(cfg.limits, { photosPerMessage: 300, photosPerPerson: 50, messagesPerDayMax: 50 }); // §17в — 50
   const base = { stages: { messages: 'public', albums: 'pilot', robotBirthdays: 'internal', robotCeremonies: 'off' }, internalPhones: ['998900000001'], pilotDistrictIds: ['gurlan'] };
   assert.strictEqual(F.validateSettings(base).ok, true);
   assert.strictEqual(F.validateSettings({ ...base, limits: { msgPerDay: 10 } }).ok, false);
+  // §17в (эга 2026-12-25): кунлик янги хабар чегараси — 1…1000, ихтиёрий (йўқ = 50).
+  const lim = (m) => ({ ...base, limits: { photosPerMessage: 300, photosPerPerson: 50, ...(m === undefined ? {} : { messagesPerDayMax: m }) } });
+  assert.strictEqual(F.validateSettings(lim(undefined)).ok, true);
+  assert.strictEqual(F.validateSettings(lim(1)).ok, true);
+  assert.strictEqual(F.validateSettings(lim(1000)).ok, true);
+  assert.strictEqual(F.validateSettings(lim(0)).ok, false);
+  assert.strictEqual(F.validateSettings(lim(1001)).ok, false);
+  assert.strictEqual(F.validateSettings(lim(2.5)).ok, false);
+  assert.strictEqual(F.normalizeSettings(lim(7)).limits.messagesPerDayMax, 7);
+  assert.strictEqual(F.normalizeSettings(lim(0)).limits.messagesPerDayMax, 50);
+  assert.ok(F.ERRORS.FAMILY_MSG_DAILY_LIMIT && F.messagesOf('FAMILY_MSG_DAILY_LIMIT').ru.length > 10);
   assert.strictEqual(F.validateSettings({ ...base, maxRecipients: 1000 }).ok, false);
   assert.strictEqual(F.validateSettings({ ...base, stages: { ...base.stages, messages: 'on' } }).ok, false);
   assert.strictEqual(F.validateSettings({ ...base, levelOffsets: { 1: [7, 7], 2: [3], 3: [1], 4: [0] } }).ok, false);

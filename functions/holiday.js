@@ -674,6 +674,8 @@ function grantView(d) {
     id: d.id, ref: d.ref, programId: x.programId, uid: x.uid, status: x.status,
     remaining: Number.isSafeInteger(x.remaining) ? x.remaining : 0, buckets,
     maxOrderSharePct: x.maxOrderSharePct, expiresAtMs: msOf(x.expiresAt),
+    // incentives.grantFromDoc билан бир хил: амалдаги муддат ҳисоби учун (incentives.effectiveExpiry, эга 2026-12-25).
+    createdAtMs: msOf(x.createdAt), expiresAtBaseMs: msOf(x.expiresAtBase),
   };
 }
 

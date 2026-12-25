@@ -1055,6 +1055,10 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady, 
       'Bu taklif boşqa raqam uçun yuborilgan.', 'Приглашение отправлено на другой номер.'],
     TREE_ALREADY_CLAIMED: ['failed-precondition', 'Бу ёзувни бошқа одам аллақачон олган.',
       'Bu yozuvni boşqa odam allaqaçon olgan.', 'Эту запись уже занял другой человек.'],
+    // Эга 2026-12-25/26: осилган claim чегарада бекор қилинди — одам шу пайтда қайта босган бўлса шу матнни кўради
+    // (push матни — index.js `TREE_LINK_NOTICE.claim_gave_up`; тугма номи илованинг `famn_claim_yes` калити билан бир хил).
+    TREE_CLAIM_GAVE_UP: ['aborted', 'Уланиш амалга ошмади. «Ҳа, бу менман»ни қайта босинг.',
+      'Ulaniş amalga oşmadi. «Ha, bu menman»ni qayta bosing.', 'Не удалось присоединиться. Нажмите «Да, это я» ещё раз.'],
     TREE_CLAIM_IN_PROGRESS: ['aborted', 'Ёзув ҳозир уланмоқда. Бироздан кейин қайта уриниб кўринг.',
       'Yozuv hozir ulanmoqda. Birozdan keyin qayta urinib köring.', 'Запись сейчас привязывается. Повторите позже.'],
     // Аудит (fixer, 2026-12-24): claim давомида чақирувчининг «Мен»и ўзгарган (бошқа claim уни олган) — T2 ёзмайди.

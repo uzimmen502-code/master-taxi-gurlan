@@ -59,6 +59,8 @@ const TREE_CLAIM_ABORT_CHECK = Object.freeze(['TREE_CLAIM_IN_PROGRESS', 'TREE_CL
   'TREE_NODE_DECEASED', 'TREE_PLACEHOLDER_INVITE']);
 /// Қайта белгилаш бўлаги (Firestore batch ≤ 500 ёзув; + таклиф ҳужжати).
 const TREE_RESTAMP_CHUNK = 400;
+/// Ёзув тўсиғи ([claimFence]): таклиф орада янгиланган бўлса (ва claim ҳали тирик) — тўплам шунча марта қайта юборилади.
+const TREE_CLAIM_FENCE_RETRIES = 5;
 /// Шахсий рўйхатлардаги S ҳаволалари (collectionGroup тенглик сўрови) — битта сўровда кўпи билан (аудит F3).
 const TREE_PERSONAL_REF_LIMIT = 2000;
 /// Ютилган компонентдаги шу турдаги тарих ёзувлари компонентга боғлиқ — қайта белгилангач `undoable:false` (§10.3-3).
@@ -150,6 +152,7 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
     const started = Date.now();
     let me = null;
     let plan = null;
+    let planSnap = null;
     let resumed = false;
     let wasReset = false;
     let channel = '';
@@ -187,7 +190,8 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
             continue;
           }
         }
-        plan = c;
+        plan = { ...c, startedAtMs: msOf(c.startedAt) || 0 };
+        planSnap = is;
         resumed = true;
         break;
       }
@@ -274,7 +278,7 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
           claim: { ...draft, step: CLAIM_STEP.RESTAMP, startedAt: TS.fromMillis(now), moved: [], users: [], hist: [], histLocked: [],
             refs: [], personalRefs: [], redirects: [] },
         }, { merge: true });
-        return { ok: true };
+        return { ok: true, startedAtMs: now };
       });
       if (t1.retry) continue;
       if (t1.alreadySelf) {
@@ -293,25 +297,31 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
       }
       // T1 ёзган claim'нинг ўзи (қайта ўқилмайди).
       plan = { ...draft, step: CLAIM_STEP.RESTAMP, moved: [], users: [], hist: [], histLocked: [], refs: [], personalRefs: [],
-        redirects: [], t1At: Date.now() };
+        redirects: [], t1At: Date.now(), startedAtMs: t1.startedAtMs };
     }
     if (!plan) throw treeError('TREE_STALE', {}, { action, uid, nodeId: invRef.id });
     // FamilyLinks жуфтлиги (миграция / hook) — бонус ҲЕЧ ҚАЧОН (ensureMyTree ёки janitor давом эттирса ҳам; аудит F6).
     const giveBonus = bonus && channel !== 'familylinks';
+    // Ёзув тўсиғи (эга 2026-12-25): T1…T2 орасидаги ҳар ёзув фақат ШУ claim ҳали тирик бўлса ўтади — `claiming`, шу
+    // одамники, шу уриниш (`startedAt`) ва бекор қилиш бошланмаган. Акс ҳолда ижрочи тўхтайди ([claimFence]).
+    const fence = claimFence(invRef, plan, (inv) => {
+      const c = inv.claim || {};
+      return inv.status === 'claiming' && c.uid === uid && !c.aborting && (msOf(c.startedAt) || 0) === (plan.startedAtMs || 0);
+    }, planSnap);
 
     let conflicts = plan.conflicts || [];
     try {
       // Давом (resume): қулф ҳали ўзимники бўлсин (T2'гача).
       if (resumed && plan.step < CLAIM_STEP.SELF) await touchLock(invRef, plan, { started: plan.step >= CLAIM_STEP.RESTAMP && plan.absorbed !== plan.target });
       if (plan.step <= CLAIM_STEP.RESTAMP) {
-        await restampStep(invRef, plan);
+        await restampStep(invRef, plan, fence);
         plan.step = CLAIM_STEP.REFS;
-        await invRef.set({ claim: { step: CLAIM_STEP.REFS } }, { merge: true });
+        await fence.step(CLAIM_STEP.REFS);
       }
       if (plan.step <= CLAIM_STEP.REFS) {
-        await refsStep(invRef, plan);
+        await refsStep(invRef, plan, fence);
         plan.step = CLAIM_STEP.T2;
-        await invRef.set({ claim: { step: CLAIM_STEP.T2 } }, { merge: true });
+        await fence.step(CLAIM_STEP.T2);
       }
       if (plan.step <= CLAIM_STEP.T2) {
         const r2 = await t2Step(invRef, plan);
@@ -362,6 +372,71 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
       fromUid: inv.fromUid || '', resumed };
   }
 
+  /// Ёзув тўсиғи (эга 2026-12-25 «шу версияда қил» — пойга: олдинга юриш ↔ бекор қилиш ↔ бекор қилиш).
+  /// Symptom: одам «Ҳа, бу менман»ни қайта босган пайтда janitor claim'ни бекор қилса, олдинга юраётган ижрочи бекордан
+  /// КЕЙИН ҳам ёзарди (тугун/ҳавола мақсад оилада қолар, ижара қайта пайдо бўлар, очиқ таклифда ортиқча `claim` қолар
+  /// эди); икки бекор қилувчидан ютқазгани эса шу орада бошланган ЯНГИ claim'ни «қайтариб» оилани бўлиб юборарди.
+  /// Root cause: T1…T2 орасидаги ва қайтариш ёзувлари таклиф ҳолатини текширмасдан (кўр-кўрона batch) юбориларди.
+  /// Fix: ҳар ёзув тўплами таклиф ҳужжатини ҳам ШУ batch'да `lastUpdateTime` шарти билан янгилайди. Таклифга бошқа ҳар
+  /// қандай ёзув (`claim.aborting` белгиси, якуний транзакция, бошқа ижрочининг бўлаги) уни янгилайди → эскирган шартли
+  /// batch БУТУНЛАЙ рад этилади (Firestore FAILED_PRECONDITION; ярим ёзув йўқ). Рад этилса таклиф қайта ўқилади: [live]
+  /// ҳали рост — тўплам қайта қурилиб юборилади (бошқа ижрочи шу йўналишда юрган, ёзувлар идемпотент; кўпи билан
+  /// [TREE_CLAIM_FENCE_RETRIES] марта); акс ҳолда ижрочи ТЎХТАЙДИ (TREE_CLAIM_IN_PROGRESS + `fenceStop`), ҳеч нарса ёзмайди.
+  /// `claim.step` фақат олдинга сурилади (шарт ўтса — таклиф ҳолати аниқ маълум). [known] — ижрочи ҳозиргина ўқиган
+  /// таклиф сурати ([live] бўлса ишлатилади; акс ҳолда биринчи ёзувдан олдин 1 ўқиш).
+  function claimFence(invRef, who, live, known = null) {
+    const fresh = !!(known && known.exists && live(known.data() || {}));
+    let at = fresh ? known.updateTime : null;
+    let step = fresh ? Number(((known.data() || {}).claim || {}).step) || 0 : 0;
+    const stop = () => Object.assign(
+      treeError('TREE_CLAIM_IN_PROGRESS', {}, { action: 'claim.fence', uid: who.uid, nodeId: who.survivorId }), { fenceStop: true });
+    async function refresh() {
+      const s = await invRef.get();
+      const inv = s.exists ? (s.data() || {}) : null;
+      if (!inv || !live(inv)) throw stop();
+      at = s.updateTime;
+      step = Number((inv.claim || {}).step) || 0;
+    }
+    /// [build](batch, { step }) ёзувларни batch'га қўяди ва таклиф патчини қайтаради (`update` учун нуқтали йўллар; `{}` —
+    /// фақат тўсиқ); `null` — ёзиладиган нарса йўқ. Қайта чақирилиши мумкин — соф бўлсин. Қайтаради: ёзилдими.
+    async function commit(build) {
+      for (let i = 0; ; i += 1) {
+        if (!at) await refresh();
+        const b = db.batch();
+        const patch = build(b, { step });
+        if (patch == null) return false;
+        b.update(invRef, { ...patch, 'claim.fenceAt': ts() }, { lastUpdateTime: at });
+        try {
+          const res = await b.commit();
+          at = res[res.length - 1].writeTime;
+          if (patch['claim.step'] != null) step = Number(patch['claim.step']);
+          return true;
+        } catch (e) {
+          if (!e || e.code !== 9) throw e; // 9 = FAILED_PRECONDITION: таклиф орада янгиланган
+          if (i >= TREE_CLAIM_FENCE_RETRIES) throw stop();
+          at = null;
+        }
+      }
+    }
+    return {
+      commit,
+      /// Қадамни фақат олдинга суради (бошқа ижрочи олдинроқ бўлса — ёзилмайди).
+      step: (n) => commit((b, k) => (k.step >= n ? null : { 'claim.step': n })),
+    };
+  }
+  /// Ижрочи режаси ([plan].startedAtMs) таклифдаги claim'нинг бошқа УРИНИШига тегишлими (бекор қилиниб қайта бошланган).
+  /// Режада вақт йўқ (эски чақирув) — текширилмайди.
+  function staleRun(plan, claim) {
+    return !!(plan && plan.startedAtMs) && (msOf((claim || {}).startedAt) || 0) !== plan.startedAtMs;
+  }
+  /// Тўсиқсиз ёзув (claim Undo — таклиф `accepted`, пойга йўқ): [claimFence].commit билан бир хил шакл.
+  async function plainCommit(build) {
+    const b = db.batch();
+    if (build(b, { step: 0 }) == null) return false;
+    await b.commit();
+    return true;
+  }
+
   /// Қулфни янгилаш (давом ва қайта белгилаш бошланиши): ўзимники бўлмаса — TREE_CLAIM_IN_PROGRESS.
   /// Компонент ижаралари ҳам (аудит F1): бошқа claim'ники банд бўлса — TREE_CLAIM_IN_PROGRESS; йўқ бўлса — олинади.
   async function touchLock(invRef, plan, { started = false } = {}) {
@@ -369,7 +444,8 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
     await db.runTransaction(async (t) => {
       const [is, xs, ...ls] = await t.getAll(invRef, tp(plan.survivorId), ...cids.map(leaseRef));
       // Аудит 2: бекор қилиш бошланган claim давом этмайди (параллел ижрочи ҳам кўчиришни қайта бошламасин).
-      if (((is.exists ? (is.data() || {}) : {}).claim || {}).aborting) {
+      const lc = (is.exists ? (is.data() || {}) : {}).claim || {};
+      if (lc.aborting || staleRun(plan, lc)) {
         throw treeError('TREE_CLAIM_IN_PROGRESS', {}, { action: 'claim.lock', uid: plan.uid, nodeId: plan.survivorId });
       }
       const x = xs.exists ? (xs.data() || {}) : null;
@@ -393,31 +469,33 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
   }
 
   /// 2-қадам: `absorbed → target` (тугунлар, users, тарих) бўлаклаб; ҳар бўлак id'лари таклифга (Undo учун) шу batch'да.
-  async function restampStep(invRef, plan) {
+  async function restampStep(invRef, plan, fence) {
     if (plan.absorbed === plan.target) return;
     if (plan.t1At && Date.now() - plan.t1At < TREE_CLAIM_LOCK_MS / 2) {
-      // Шу чақирувда T1 ҳозиргина ёзган қулф ва ижаралар (муддати TREE_CLAIM_LOCK_MS) — ҳали шуники: ўқишсиз «бошланди»
-      // белгиси (ўқиш бюджети, R4). Муддатнинг ярми ўтган бўлса — тўлиқ текширув (touchLock).
+      // Шу чақирувда T1 ҳозиргина ёзган қулф ва ижаралар (муддати TREE_CLAIM_LOCK_MS) — ҳали шуники: «бошланди» белгиси
+      // тўлиқ текширувсиз (ўқиш бюджети, R4; тўсиқ учун таклиф 1 марта ўқилади). Муддатнинг ярми ўтган бўлса — touchLock.
       const until = TS.fromMillis(Date.now() + TREE_CLAIM_LOCK_MS);
-      const b = db.batch();
-      // `update` (set эмас): X орада ўчган бўлса — фақат қулфли «арвоҳ» ҳужжат яратилмасин (batch йиқилади).
-      b.update(tp(plan.survivorId), { claimLock: { inviteId: invRef.id, uid: plan.uid, until, started: true } });
-      for (const cid of leaseIds(plan)) b.set(leaseRef(cid), { inviteId: invRef.id, uid: plan.uid, until, started: true, updatedAt: ts() });
-      await b.commit();
+      await fence.commit((b) => {
+        // `update` (set эмас): X орада ўчган бўлса — фақат қулфли «арвоҳ» ҳужжат яратилмасин (batch йиқилади).
+        b.update(tp(plan.survivorId), { claimLock: { inviteId: invRef.id, uid: plan.uid, until, started: true } });
+        for (const cid of leaseIds(plan)) b.set(leaseRef(cid), { inviteId: invRef.id, uid: plan.uid, until, started: true, updatedAt: ts() });
+        return {};
+      });
     } else {
       await touchLock(invRef, plan, { started: true });
     }
+    // Ҳар бўлак: кўчириш ВА унинг қайди (`claim.<field>`, Undo/бекор учун) БИР batch'да, тўсиқ остида.
     const loop = async (q, each, field) => {
       for (;;) {
         const s = await q.limit(TREE_RESTAMP_CHUNK).get();
         if (s.empty) return;
-        const b = db.batch();
-        const extra = { locked: [] };
-        for (const d of s.docs) each(b, d, extra);
-        const claim = { [field]: FV.arrayUnion(...s.docs.map((d) => d.id)) };
-        if (extra.locked.length) claim.histLocked = FV.arrayUnion(...extra.locked);
-        b.set(invRef, { claim }, { merge: true });
-        await b.commit();
+        await fence.commit((b) => {
+          const extra = { locked: [] };
+          for (const d of s.docs) each(b, d, extra);
+          const patch = { [`claim.${field}`]: FV.arrayUnion(...s.docs.map((d) => d.id)) };
+          if (extra.locked.length) patch['claim.histLocked'] = FV.arrayUnion(...extra.locked);
+          return patch;
+        });
       }
     };
     // Аудит F2: аввал users (одатда 1 бўлак), кейин тугунлар. Узилса аъзолар мақсад оилани кўради (ярим кўчган эски
@@ -436,7 +514,7 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
       }
       b.set(d.ref, patch, { merge: true });
     }, 'hist');
-    // Ютилган компонент кеш нусхаси (§4.3): meta + snap/* ўчади.
+    // Ютилган компонент кеш нусхаси (§4.3): meta + snap/* ўчади (кеш — қайта қурилади; тўсиқсиз).
     const meta = db.collection('tree_components').doc(plan.absorbed);
     const parts = await meta.collection('snap').get();
     const b = db.batch();
@@ -446,7 +524,7 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
   }
 
   /// S → X шахсий рўйхатларда (collectionGroup; ≤ [TREE_PERSONAL_REF_LIMIT] ҳар майдон). Қайтаради: [{ ownerUid, personId, fields }].
-  async function rewritePersonalRefs(S, X, cid) {
+  async function rewritePersonalRefs(S, X, cid, fence) {
     // Битта OR сўрови (ҳар майдонга collectionGroup single-field индекси — firestore.indexes.json fieldOverrides).
     const q = await db.collectionGroup('people')
       .where(Filter.or(...TREE_LINK_FIELDS.map((f) => Filter.where(f, '==', S))))
@@ -467,25 +545,29 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
     const owners = [...new Set([...byPath.values()].map((e) => e.ownerUid))];
     const us = await db.getAll(...owners.map(usersRef));
     const inFamily = new Set(us.filter((u) => compOf(u.id, u.exists ? u.data() : null) === cid).map((u) => u.id));
+    const todo = [...byPath.values()].filter((e) => inFamily.has(e.ownerUid));
     const changes = [];
-    let b = db.batch();
-    let n = 0;
-    for (const e of byPath.values()) {
-      if (!inFamily.has(e.ownerUid)) continue;
-      const upd = { updatedAt: ts() };
-      for (const f of e.fields) upd[f] = X;
-      b.set(e.ref, upd, { merge: true });
-      changes.push({ ownerUid: e.ownerUid, personId: e.personId, fields: e.fields });
-      n += 1;
-      if (n >= TREE_RESTAMP_CHUNK) { await b.commit(); b = db.batch(); n = 0; }
+    for (let i = 0; i < todo.length; i += TREE_RESTAMP_CHUNK) {
+      const part = todo.slice(i, i + TREE_RESTAMP_CHUNK);
+      const rec = part.map((e) => ({ ownerUid: e.ownerUid, personId: e.personId, fields: e.fields }));
+      // Ёзув ВА унинг қайди (`claim.personalRefs`) БИР batch'да (аввал қайд охирида алоҳида ёзиларди — орада узилса ёки
+      // бекор қилинса шахсий ҳаволалар қайтмай қоларди).
+      await fence.commit((b) => {
+        for (const e of part) {
+          const upd = { updatedAt: ts() };
+          for (const f of e.fields) upd[f] = X;
+          b.set(e.ref, upd, { merge: true });
+        }
+        return { 'claim.personalRefs': FV.arrayUnion(...rec) };
+      });
+      changes.push(...rec);
     }
-    if (n) await b.commit();
     return changes;
   }
 
   /// 3-қадам: S → X ҳаволалари (тугунлар: 5 тенглик сўрови + S.pastMarriages шериклари; шахсий рўйхатлар — cB аъзолари;
   /// redirect'лар). Ҳар ўзгариш таклифга ёзилади (Undo). Қайта юриш — ўзгариш йўқ.
-  async function refsStep(invRef, plan) {
+  async function refsStep(invRef, plan, fence) {
     const S = plan.victimId;
     const X = plan.survivorId;
     const col = db.collection('tree_persons');
@@ -499,41 +581,34 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
     const pm = ss.exists && Array.isArray((ss.data() || {}).pastMarriages) ? ss.data().pastMarriages : [];
     const partnerIds = pm.map((e) => e && e.spouseId).filter((id) => id && !docs.has(id) && id !== S);
     if (partnerIds.length) for (const d of await db.getAll(...partnerIds.map(tp))) if (d.exists) docs.set(d.id, d);
-    const changes = [];
-    let b = db.batch();
-    let n = 0;
+    const edits = [];
     for (const [id, d] of docs) {
       if (id === S) continue;
       const patch = swapRefs(d.data() || {}, id, S, X);
       const fields = Object.keys(patch);
-      if (!fields.length) continue;
-      b.set(d.ref, { ...patch, updatedAt: ts() }, { merge: true });
-      changes.push({ id, fields });
-      n += 1;
-      if (n >= TREE_RESTAMP_CHUNK) {
-        b.set(invRef, { claim: { refs: FV.arrayUnion(...changes.splice(0)) } }, { merge: true });
-        await b.commit();
-        b = db.batch();
-        n = 0;
-      }
+      if (fields.length) edits.push({ ref: d.ref, patch, change: { id, fields } });
     }
-    if (n || changes.length) {
-      if (changes.length) b.set(invRef, { claim: { refs: FV.arrayUnion(...changes) } }, { merge: true });
-      await b.commit();
+    // Ҳар бўлак: ҳаволалар ВА қайди (`claim.refs`) БИР batch'да, тўсиқ остида.
+    for (let i = 0; i < edits.length; i += TREE_RESTAMP_CHUNK) {
+      const part = edits.slice(i, i + TREE_RESTAMP_CHUNK);
+      await fence.commit((b) => {
+        for (const e of part) b.set(e.ref, { ...e.patch, updatedAt: ts() }, { merge: true });
+        return { 'claim.refs': FV.arrayUnion(...part.map((e) => e.change)) };
+      });
     }
     // Шахсий рўйхатлар (аудит F3): ҳар аъзонинг БУТУН рўйхати ўқилмайди — фақат S'га ишора қилувчи ёзувлар (3 та
     // collectionGroup тенглик сўрови; `people.fatherId/motherId/spouseId` COLLECTION_GROUP индекси — rules branch).
     // Фақат эгаси ҳозир шу (мақсад) оилада бўлган ёзувлар ўзгаради (бегона оила шахсий ёзувига ёзилмайди — S0).
-    const personal = await rewritePersonalRefs(S, X, plan.target);
+    await rewritePersonalRefs(S, X, plan.target, fence);
     // tree_redirects where to == S → X (занжир қисқаради).
     const rs = await db.collection('tree_redirects').where('to', '==', S).get();
-    const rb = db.batch();
-    for (const d of rs.docs) if (d.id !== X) rb.set(d.ref, { to: X }, { merge: true });
-    const claim = {};
-    if (personal.length) claim.personalRefs = FV.arrayUnion(...personal);
-    if (rs.size) claim.redirects = FV.arrayUnion(...rs.docs.map((d) => d.id).filter((id) => id !== X));
-    if (Object.keys(claim).length) rb.set(invRef, { claim }, { merge: true });
-    await rb.commit();
+    const ids = rs.docs.map((d) => d.id).filter((id) => id !== X);
+    if (ids.length) {
+      await fence.commit((b) => {
+        for (const id of ids) b.set(redirRef(id), { to: X }, { merge: true });
+        return { 'claim.redirects': FV.arrayUnion(...ids) };
+      });
+    }
   }
 
   /// 4-қадам (T2): X claim қилинади, S ўчади. X'нинг БЎШ боғланишлари S'дан; иккаласида ҳар хил — `conflicts` (ёзилмайди).
@@ -553,7 +628,7 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
       const c = inv.claim || {};
       if (inv.status !== 'claiming' || c.uid !== uid) throw treeError('TREE_INVITE_TAKEN', {}, { action: 'claim.t2', uid, nodeId: invRef.id });
       const x = xs.exists ? (xs.data() || {}) : null;
-      if (!x || !x.claimLock || x.claimLock.inviteId !== invRef.id || c.aborting) {
+      if (!x || !x.claimLock || x.claimLock.inviteId !== invRef.id || c.aborting || staleRun(plan, c)) {
         throw treeError('TREE_CLAIM_IN_PROGRESS', {}, { action: 'claim.t2', uid, nodeId: X });
       }
       // Аудит 2 (A2-2, A2-6): claim ойнасида X бошқа ҳисобга уланган (эски йўл / пойга), номаълум ёки вафот этган деб
@@ -714,21 +789,22 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
   /// Қайта белгилашни қайтариш (claim Undo ва бекор қилиш — аудит 2): `claim.moved/users/hist` (ҳали мақсадда бўлса)
   /// ютилган компонентга, қулфланган тарих `undoable` тикланади; claim'дан КЕЙИН ютилган томон одамлари яратган тугунлар
   /// ҳам (legacy link Undo каби, шарҳ 2026-12-24); мақсад томондаги одам ҳисобига уланган тугун — қолади. Идемпотент.
-  async function rollbackRestamp(c, { skipNodes = [], skipUsers = [] } = {}) {
+  async function rollbackRestamp(c, { skipNodes = [], skipUsers = [], fence = null } = {}) {
     if (!c || !c.absorbed || c.absorbed === c.target) return;
+    // [fence] — бекор қилишда (эга 2026-12-25): ҳар ёзув бекор қилиш ҳали ШУ claim'да давом этаётган бўлсагина ўтади;
+    // claim Undo (`accepted`) — тўсиқсиз.
+    const commit = fence ? fence.commit : plainCommit;
     const skip = new Set(skipNodes.filter(Boolean));
     const back = async (ids, ref, field, from, to, extra = () => ({})) => {
       const want = (ids || []).filter((id) => id && !skip.has(id));
       for (let i = 0; i < want.length; i += TREE_RESTAMP_CHUNK) {
         const snaps = await db.getAll(...want.slice(i, i + TREE_RESTAMP_CHUNK).map(ref));
-        const b = db.batch();
-        let n = 0;
-        for (const s of snaps) {
-          if (!s.exists || (s.data() || {})[field] !== from) continue;
-          b.set(s.ref, { [field]: to, ...extra(s) }, { merge: true });
-          n += 1;
-        }
-        if (n) await b.commit();
+        const todo = snaps.filter((s) => s.exists && (s.data() || {})[field] === from);
+        if (!todo.length) continue;
+        await commit((b) => {
+          for (const s of todo) b.set(s.ref, { [field]: to, ...extra(s) }, { merge: true });
+          return {};
+        });
       }
     };
     await back(c.moved, tp, 'componentId', c.target, c.absorbed, () => ({ updatedAt: ts() }));
@@ -740,39 +816,73 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
     const moved = new Set([...(c.moved || []), c.survivorId, c.victimId]);
     for (const owner of side) {
       const q = await db.collection('tree_persons').where('ownerUid', '==', owner).get();
-      const b = db.batch();
-      let n = 0;
-      for (const d of q.docs) {
+      const todo = q.docs.filter((d) => {
         const x = d.data() || {};
-        if (moved.has(d.id) || x.componentId !== c.target || (x.claimedBy && !side.has(x.claimedBy))) continue;
-        b.set(d.ref, { componentId: c.absorbed, updatedAt: ts() }, { merge: true });
-        n += 1;
+        return !(moved.has(d.id) || x.componentId !== c.target || (x.claimedBy && !side.has(x.claimedBy)));
+      });
+      for (let i = 0; i < todo.length; i += TREE_RESTAMP_CHUNK) {
+        const part = todo.slice(i, i + TREE_RESTAMP_CHUNK);
+        await commit((b) => {
+          for (const d of part) b.set(d.ref, { componentId: c.absorbed, updatedAt: ts() }, { merge: true });
+          return {};
+        });
       }
-      if (n) await b.commit();
     }
   }
 
   /// refs қадамини қайтариш: тугунлардаги X → [S] (фақат ҳали X бўлса), redirect'лар → [S], шахсий рўйхатлар X → [S].
-  async function rollbackRefs(c, X, S) {
+  async function rollbackRefs(c, X, S, { fence = null } = {}) {
+    const commit = fence ? fence.commit : plainCommit;
     const refs = c.refs || [];
     for (let i = 0; i < refs.length; i += TREE_RESTAMP_CHUNK) {
       const part = refs.slice(i, i + TREE_RESTAMP_CHUNK);
       const snaps = await db.getAll(...part.map((r) => tp(r.id)));
-      const b = db.batch();
-      let n = 0;
+      const todo = [];
       snaps.forEach((s) => {
         if (!s.exists) return;
         const patch = swapRefs(s.data() || {}, s.id, X, S);
-        if (Object.keys(patch).length) { b.set(s.ref, { ...patch, updatedAt: ts() }, { merge: true }); n += 1; }
+        if (Object.keys(patch).length) todo.push({ ref: s.ref, patch });
       });
-      if (n) await b.commit();
+      if (!todo.length) continue;
+      await commit((b) => {
+        for (const e of todo) b.set(e.ref, { ...e.patch, updatedAt: ts() }, { merge: true });
+        return {};
+      });
     }
-    if ((c.redirects || []).length) {
-      const b = db.batch();
-      for (const id of c.redirects) if (id !== S) b.set(redirRef(id), { to: S }, { merge: true });
-      await b.commit();
+    const reds = (c.redirects || []).filter((id) => id !== S);
+    if (reds.length) {
+      await commit((b) => {
+        for (const id of reds) b.set(redirRef(id), { to: S }, { merge: true });
+        return {};
+      });
     }
-    await core.undoRelativeRefChanges(c.personalRefs || [], X, S);
+    // Шахсий рўйхатлар. Undo — аввалгидек (tree_core). Бекор қилишда — тўсиқ остида ва ФАҚАТ ҳали X'га ишора қилаётган
+    // майдонлар (ёзув ўчган ёки эгаси орада ўзгартирган бўлса тегилмайди): ютқазган бекор қилувчи янги claim ёзганини бузмайди.
+    if (!fence) {
+      await core.undoRelativeRefChanges(c.personalRefs || [], X, S);
+      return;
+    }
+    const prs = (c.personalRefs || []).filter((r) => r && r.ownerUid && r.personId && Array.isArray(r.fields) && r.fields.length);
+    for (let i = 0; i < prs.length; i += TREE_RESTAMP_CHUNK) {
+      const part = prs.slice(i, i + TREE_RESTAMP_CHUNK);
+      const snaps = await db.getAll(...part.map((r) => db.collection('relatives').doc(r.ownerUid).collection('people').doc(r.personId)));
+      const todo = [];
+      snaps.forEach((sn, j) => {
+        if (!sn.exists) return;
+        const v = sn.data() || {};
+        const fields = part[j].fields.filter((f) => TREE_LINK_FIELDS.includes(f) && v[f] === X);
+        if (fields.length) todo.push({ ref: sn.ref, fields });
+      });
+      if (!todo.length) continue;
+      await commit((b) => {
+        for (const e of todo) {
+          const upd = { updatedAt: ts() };
+          for (const f of e.fields) upd[f] = S;
+          b.set(e.ref, upd, { merge: true });
+        }
+        return {};
+      });
+    }
   }
 
   /// Бошланган claim умуман тугай оладими (аудит 2, A2-1)? `null` — ҳа (ёки claim энди бошқа ҳолатда: T2 ўтган, бошқа
@@ -810,20 +920,36 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
       return true;
     });
     if (!marked) return false;
-    const inv0 = (await invRef.get()).data() || {};
+    const s0 = await invRef.get();
+    const inv0 = s0.data() || {};
     const c = inv0.claim || {};
     const X = String(c.survivorId || plan.survivorId || '');
     const S = String(c.victimId || plan.victimId || '');
     const sTo = S ? await resolveChain(S) : S;
-    await rollbackRestamp(c);
-    if (X && sTo) await rollbackRefs(c, X, sTo);
+    // Ёзув тўсиғи (эга 2026-12-25): қайтариш ёзувлари фақат бекор қилиш ҳали ШУ claim'да давом этаётган бўлса ўтади.
+    // Бошқа ижрочи бекорни тугатган (ва, эҳтимол, янги claim бошланган) бўлса — бу ижрочи тўхтайди: янги claim'ни
+    // «қайтариб» юбормайди.
+    const fence = claimFence(invRef, { uid: plan.uid, survivorId: X }, (inv) => {
+      const cc = inv.claim || {};
+      return inv.status === 'claiming' && cc.uid === plan.uid && !!cc.aborting && (msOf(cc.startedAt) || 0) === (msOf(c.startedAt) || 0);
+    }, s0);
+    try {
+      await rollbackRestamp(c, { fence });
+      if (X && sTo) await rollbackRefs(c, X, sTo, { fence });
+    } catch (e) {
+      if (!(e && e.fenceStop)) throw e;
+      console.warn(JSON.stringify({ module: 'tree', action, result: 'claim_abort_yielded', errorCode: why.code,
+        user: String(plan.uid || '').slice(-4), nodeId: treeLogId(X), inviteId: invRef.id }));
+      return true;
+    }
     const cids = leaseIds(c);
     const step = Number(c.step) || 0;
     const done = await db.runTransaction(async (t) => {
       const [is, xs, ...ls] = await t.getAll(invRef, tp(X || '-'), ...cids.map(leaseRef));
       const inv = is.exists ? (is.data() || {}) : {};
       const cc = inv.claim || {};
-      if (inv.status !== 'claiming' || cc.uid !== plan.uid || !cc.aborting) return false;
+      // Фақат ШУ уриниш (`startedAt`): кечиккан бекор қилувчи бошқа (янги) уринишнинг бекорини ёпиб қўймасин.
+      if (inv.status !== 'claiming' || cc.uid !== plan.uid || !cc.aborting || (msOf(cc.startedAt) || 0) !== (msOf(c.startedAt) || 0)) return false;
       ls.forEach((l, i) => { if (l.exists && (l.data() || {}).inviteId === invRef.id) t.delete(leaseRef(cids[i])); });
       const x = xs.exists ? (xs.data() || {}) : null;
       if (x && x.claimLock && x.claimLock.inviteId === invRef.id) t.update(tp(X), { claimLock: FV.delete() });
@@ -1009,8 +1135,18 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
       // claim бошқа юритишда бекор бўлган (ёки бошқа одамники) — бу ерда бекор қилинмайди; хабар ўрни текширилади.
       if (String(c.uid || '') !== uid) result = 'skipped';
       else if (!(await abortClaim(invRef, { ...c, uid }, why, 'treeClaimJanitor.giveUp'))) {
-        await invRef.set({ claim: { gaveUp: true, gaveUpAt: ts() } }, { merge: true });
-        result = 'stuck_after_t2';
+        // Белги ФАҚАТ ҳали `claiming` ва T2 ўтган claim'га (транзакцияда): орада claim тугаган ёки қайта очилган бўлса
+        // кўр-кўрона ёзув очиқ/қабул қилинган таклифда ортиқча `claim.gaveUp` қолдирарди (кейинги claim'ни janitor
+        // умуман олмай қўярди).
+        const flagged = await db.runTransaction(async (t) => {
+          const s = await t.get(invRef);
+          const x = s.exists ? (s.data() || {}) : {};
+          const cc = x.claim || {};
+          if (x.status !== 'claiming' || String(cc.uid || '') !== uid || Number(cc.step) < CLAIM_STEP.SELF) return false;
+          t.set(invRef, { claim: { gaveUp: true, gaveUpAt: ts() } }, { merge: true });
+          return true;
+        });
+        result = flagged ? 'stuck_after_t2' : 'skipped';
       }
       if (result !== 'stuck_after_t2') notify = await takeGaveUpNotice(invRef);
     } catch (e) {

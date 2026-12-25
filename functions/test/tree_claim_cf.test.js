@@ -51,6 +51,17 @@
  *   C33 шу таклифда иккинчи марта чегарага етса — янги ҳодиса, янги хабар (uz_Latn; тилсиз — uz_Cyrl)
  *   C34 хабар ўрни (`takeGaveUpNotice`) — ҳодисага битта: бир вақтда 3 чақирувдан фақат биттаси олади; такрор, бошқа
  *       сабаб, `queued`/`claiming` — олмайди
+ *   Ёзув тўсиғи (эга 2026-12-25 «шу версияда қил»; пойга: олдинга юриш ↔ бекор қилиш ↔ бекор қилиш):
+ *   C35 олдинга юриш ўртасида (ҳар batch олдидан) бошқа ижрочи claim'ни бекор қилса — олдинга юриш тўхтайди ва ҲЕЧ НАРСА
+ *       ёзмайди: оилалар, ҳаволалар, ижара/қулф аввалгидек, таклиф `pending` (ортиқча `claim` йўқ); қайта claim ўтади
+ *   C36 бекор қилувчи ўртасида бошқаси бекорни тугатиб, янги claim тўлиқ ўтса — эски бекор қилувчи тўхтайди (янги
+ *       claim'ни қайтариб юбормайди, оила бўлинмайди)
+ *   C37 таклифни зарарсиз бошқа ёзув янгиласа (масалан janitor санағи) — олдинга юриш қайта уриниб тугатади
+ *   C38 таклиф тинимсиз янгиланса — чекланган уриниш, TREE_CLAIM_IN_PROGRESS; claim давом эттирилади (кейин ўтади)
+ *   C39 чегарадаги `gaveUp` белгиси фақат ҳали `claiming` ва T2 ўтган claim'га қўйилади (очиқ таклифда ортиқча `claim` йўқ)
+ *   C40 эски ижрочи якуний қадам (T2) олдида турганда claim бекор қилиниб ЯНГИ уриниш бошланса — эски ижрочи янги
+ *       уринишни якунламайди (кўчириш тугамаган оила «қабул қилинди» бўлиб қолмайди)
+ *   C41 ютқазган бекор қилувчининг охирги ёзуви (шахсий рўйхат ҳаволалари) ҳам тўсиқ остида — янги claim ёзганини бузмайди
  */
 'use strict';
 const assert = require('assert');
@@ -1045,6 +1056,257 @@ async function main() {
     assert.strictEqual(await core.takeGaveUpNotice(db.doc('tree_link_invites/yoq_hujjat')), false, 'hujjat yo\'q');
     assert.strictEqual((await get('tree_link_invites/yoq_hujjat')), undefined, 'yo\'q hujjat yaratilmadi');
     assert.strictEqual((await gaveUpNews(N)).length, 1, 'xabar bitta');
+  });
+
+  // ── Ёзув тўсиғи (эга 2026-12-25 «шу версияда қил») ──
+  /// Оила ҳолати сурати: тугунлар (оила, ҳаволалар, эга, қулф), users, шахсий рўйхат ҳаволалари, redirect'лар, ижаралар.
+  async function treeState() {
+    const pick = (d, ks) => Object.fromEntries(ks.map((k) => [k, d[k] === undefined ? null : d[k]]));
+    const out = {};
+    for (const d of (await db.collection('tree_persons').get()).docs) {
+      const x = d.data();
+      out[`p/${d.id}`] = { ...pick(x, ['componentId', 'fatherId', 'motherId', 'spouseId', 'claimedBy']), lock: !!x.claimLock };
+    }
+    for (const u of [V, M, N, R]) out[`u/${u}`] = pick((await get(`users/${u}`)) || {}, ['treeComponentId', 'treePersonId']);
+    for (const d of (await db.collectionGroup('people').get()).docs) out[`r/${d.ref.path}`] = pick(d.data(), ['fatherId', 'motherId', 'spouseId', 'isSelf']);
+    for (const d of (await db.collection('tree_redirects').get()).docs) out[`rd/${d.id}`] = d.data().to;
+    out.leases = (await db.collection('tree_claim_leases').get()).size;
+    return out;
+  }
+  /// claim юраётганда (`claiming`, [when] шарти) ҳар ёзув юборилишидан ОЛДИН [onCommit](k) чақирилади (k = 1, 2, …);
+  /// [onCommit] ичидаги ёзувлар тўғридан-тўғри ўтади (қайта кирмайди).
+  async function withCommitHook(iRef, when, onCommit, fn) {
+    const proto = admin.firestore.WriteBatch.prototype;
+    const orig = proto.commit;
+    let k = 0;
+    let busy = false;
+    proto.commit = async function commit(...a) {
+      if (!busy) {
+        const v = (await iRef.get()).data() || {};
+        if (v.status === 'claiming' && when(v.claim || {})) {
+          k += 1;
+          busy = true;
+          try { await onCommit(k); } finally { busy = false; }
+        }
+      }
+      return orig.apply(this, a);
+    };
+    try { return await fn(); } finally { proto.commit = orig; }
+  }
+  const respondRaw = (p, inviteId) => fns.respondTreeLinkInvite.run({ inviteId, accept: true, phoneVerifyAware: true }, ctxOf(p));
+  const codeOf = (e) => (e && e.details && e.details.code) || (e && e.message) || '';
+
+  await check('C35 (ega 2026-12-25) oldinga yurish o\'rtasida boshqa ijrochi claim\'ni bekor qilsa — oldinga yurish to\'xtaydi va hech narsa yozmaydi: oilalar/havolalar/ijara avvalgidek, taklif pending (ortiqcha claim yo\'q), qayta claim o\'tadi', async () => {
+    let stopped = 0;
+    for (let nth = 1; nth <= 12; nth += 1) {
+      await seed();
+      const s = await send(V, { nodeId: 'nN', toPhone: N });
+      const iRef = db.doc(`tree_link_invites/${s.inviteId}`);
+      const before = await treeState();
+      let fired = false;
+      let err = null;
+      try {
+        await withCommitHook(iRef, (c) => !c.aborting, async (k) => {
+          if (k !== nth) return;
+          fired = true;
+          // «Бошқа ижрочи»: janitor чегараси — claimCore'сиз тўлиқ бекор қилади (оилалар қайтади, таклиф қайта очилади).
+          await iRef.set({ claimStartedAt: TS.fromMillis(Date.now() - 40 * 60000), claim: { resumeAttempts: MAX } }, { merge: true });
+          await fns.treeClaimJanitor.run({});
+        }, () => pump(() => run(() => respondRaw(N, s.inviteId))));
+      } catch (e) { err = e; }
+      const inv = await get(`tree_link_invites/${s.inviteId}`);
+      if (!fired || inv.status === 'accepted') {
+        // Олдинга юриш шу нуқтагача тугаган ёки T2'дан ўтган (бекор қилиб бўлмайди) — claim тўлиқ ўтган бўлиши шарт.
+        assert.strictEqual(err, null, `nth ${nth}: ${codeOf(err)}`);
+        assert.strictEqual(inv.status, 'accepted', `nth ${nth}`);
+        await assertNoSplit([V, M, N], `C35/${nth}/accepted`);
+        continue;
+      }
+      stopped += 1;
+      assert.strictEqual(codeOf(err), 'TREE_CLAIM_IN_PROGRESS', `nth ${nth}: ${codeOf(err)}`);
+      assert.deepStrictEqual([inv.status, inv.claim, (inv.claimAbort || {}).code], ['pending', undefined, 'TREE_CLAIM_GAVE_UP'], `nth ${nth}: ${JSON.stringify(inv)}`);
+      assert.deepStrictEqual(await treeState(), before, `nth ${nth}: holat avvalgidek emas`);
+      assert.strictEqual((await gaveUpNews(N)).length, 1, `nth ${nth}: xabar`);
+      assert.strictEqual((await respond(N, { inviteId: s.inviteId })).personId, 'nN', `nth ${nth}: qayta claim`);
+      await assertNoSplit([V, M, N], `C35/${nth}`);
+    }
+    assert.ok(stopped >= 6, `kamida 6 nuqtada to'xtatildi: ${stopped}`);
+  });
+
+  await check('C36 (ega 2026-12-25) bekor qiluvchi o\'rtasida boshqasi bekorni tugatib, yangi claim to\'liq o\'tsa — eski bekor qiluvchi to\'xtaydi: yangi claim qaytarilmaydi, oila bo\'linmaydi', async () => {
+    for (const nth of [2, 3]) {
+      await seed();
+      const s = await send(V, { nodeId: 'nN', toPhone: N });
+      const iRef = db.doc(`tree_link_invites/${s.inviteId}`);
+      await crashClaim(s.inviteId, N, nth); // 2 — users кўчган; 3 — тугунлар ҳам
+      await iRef.set({ claimStartedAt: TS.fromMillis(Date.now() - 40 * 60000), claim: { resumeAttempts: MAX } }, { merge: true });
+      let joined = '';
+      let again = null;
+      await pump(() => withCommitHook(iRef, (c) => !!c.aborting, async (k) => {
+        if (k !== 1) return;
+        // Эски бекор қилувчининг (janitor) биринчи қайтариш ёзувидан олдин: фойдаланувчи қайта босади — бекорни тугатади
+        // (хато кўради), яна босади — янги claim тўлиқ ўтади.
+        try { await respondRaw(N, s.inviteId); } catch (e) { joined = codeOf(e); }
+        again = await respondRaw(N, s.inviteId);
+      }, () => run(() => fns.treeClaimJanitor.run({}))));
+      assert.strictEqual(joined, 'TREE_CLAIM_GAVE_UP', `nth ${nth}: ${joined}`);
+      assert.deepStrictEqual([again && again.status, again && again.personId], ['accepted', 'nN'], `nth ${nth}`);
+      const inv = await get(`tree_link_invites/${s.inviteId}`);
+      assert.strictEqual(inv.status, 'accepted', `nth ${nth}: ${JSON.stringify(inv)}`);
+      assert.strictEqual((await get(`users/${N}`)).treeComponentId, 'cmp_V', `nth ${nth}: N users qaytarib yuborildi`);
+      for (const id of ['nN', 'nNf', 'nNs']) assert.strictEqual((await get(`tree_persons/${id}`)).componentId, 'cmp_V', `nth ${nth}: ${id}`);
+      assert.strictEqual((await get('tree_persons/nNs')).fatherId, 'nN', `nth ${nth}: nNs.fatherId`);
+      assert.strictEqual((await db.collection('tree_claim_leases').get()).size, 0, `nth ${nth}: ijara`);
+      await assertNoSplit([V, M, N], `C36/${nth}`);
+    }
+  });
+
+  await check('C37 taklifni zararsiz boshqa yozuv yangilasa (janitor sanog\'i kabi) — oldinga yurish qayta urinib tugatadi', async () => {
+    for (const nth of [1, 2, 3, 4, 6, 7, 8]) {
+      await seed();
+      const s = await send(V, { nodeId: 'nN', toPhone: N });
+      const iRef = db.doc(`tree_link_invites/${s.inviteId}`);
+      const r = await withCommitHook(iRef, (c) => !c.aborting, async (k) => {
+        if (k === nth) await iRef.set({ claim: { resumeAttempts: 1 } }, { merge: true });
+      }, () => pump(() => run(() => respondRaw(N, s.inviteId))));
+      assert.deepStrictEqual([r.status, r.personId], ['accepted', 'nN'], `nth ${nth}`);
+      const inv = await get(`tree_link_invites/${s.inviteId}`);
+      assert.deepStrictEqual([inv.status, inv.claim.step], ['accepted', 6], `nth ${nth}`);
+      assert.strictEqual((await db.collection('tree_claim_leases').get()).size, 0, `nth ${nth}`);
+      await assertNoSplit([V, M, N], `C37/${nth}`);
+    }
+  });
+
+  await check('C38 taklif tinimsiz yangilansa — cheklangan urinish, TREE_CLAIM_IN_PROGRESS (3 tilda); claim davom ettiriladi va keyin o\'tadi', async () => {
+    await seed();
+    const s = await send(V, { nodeId: 'nN', toPhone: N });
+    const iRef = db.doc(`tree_link_invites/${s.inviteId}`);
+    let bumps = 0;
+    await expectCode(withCommitHook(iRef, (c) => !c.aborting, async () => {
+      bumps += 1;
+      await iRef.set({ claim: { resumeAttempts: bumps } }, { merge: true });
+    }, () => run(() => respondRaw(N, s.inviteId))), 'TREE_CLAIM_IN_PROGRESS');
+    assert.ok(bumps >= 2 && bumps <= 8, `urinishlar cheklangan: ${bumps}`);
+    const mid = await get(`tree_link_invites/${s.inviteId}`);
+    assert.deepStrictEqual([mid.status, mid.claim.uid, mid.claim.aborting], ['claiming', N, undefined], JSON.stringify(mid));
+    assert.strictEqual((await get(`users/${N}`)).treeComponentId, 'cmp_N', 'hech narsa ko\'chmagan');
+    assert.strictEqual((await respond(N, { inviteId: s.inviteId })).personId, 'nN');
+    await assertNoSplit([V, M, N], 'C38');
+  });
+
+  await check('C39 chegaradagi gaveUp belgisi faqat hali claiming va T2 o\'tgan claim\'ga qo\'yiladi — ochiq taklifda ortiqcha claim paydo bo\'lmaydi', async () => {
+    await seed();
+    const s = await send(V, { nodeId: 'nN', toPhone: N });
+    const iRef = db.doc(`tree_link_invites/${s.inviteId}`);
+    await crashClaim(s.inviteId, N, 1);
+    await iRef.set({ claimStartedAt: TS.fromMillis(Date.now() - 40 * 60000), claim: { resumeAttempts: MAX } }, { merge: true });
+    // Janitor claim'ни ўқигандан кейин, бекор қилиш белгисидан ОЛДИН фойдаланувчи claim'ни ўзи тугатади (accepted).
+    const tp = admin.firestore.Firestore.prototype;
+    const origTx = tp.runTransaction;
+    let n = 0;
+    let done = null;
+    tp.runTransaction = async function rt(...a) {
+      n += 1;
+      // 1 — уриниш санағи; 2 — бекор қилиш белгиси (шу транзакциядан олдин claim якунланади).
+      if (n === 2) { tp.runTransaction = origTx; done = await respondRaw(N, s.inviteId); }
+      return origTx.apply(this, a);
+    };
+    try { await pump(() => run(() => fns.treeClaimJanitor.run({}))); } finally { tp.runTransaction = origTx; }
+    assert.deepStrictEqual([done && done.status, done && done.personId], ['accepted', 'nN']);
+    const inv = await get(`tree_link_invites/${s.inviteId}`);
+    assert.deepStrictEqual([inv.status, inv.claim.step, inv.claim.gaveUp], ['accepted', 6, undefined], JSON.stringify(inv.claim));
+    assert.strictEqual((await gaveUpNews(N)).length, 0, 'muvaffaqiyatli claim\'ga «qayta bosing» xabari yo\'q');
+    await assertNoSplit([V, M, N], 'C39');
+  });
+
+  /// Транзакция ҳуки: claim `claiming` ва қадам T2 (4) бўлган биринчи транзакциядан ОЛДИН [onT2] бир марта чақирилади
+  /// ([onT2] ичидаги транзакциялар тўғридан-тўғри ўтади).
+  async function withT2Hook(iRef, onT2, fn) {
+    const proto = admin.firestore.Firestore.prototype;
+    const orig = proto.runTransaction;
+    let fired = false;
+    let busy = false;
+    proto.runTransaction = async function rt(...a) {
+      if (!busy && !fired) {
+        const v = (await iRef.get()).data() || {};
+        if (v.status === 'claiming' && (v.claim || {}).step === 4 && !(v.claim || {}).aborting) {
+          fired = true;
+          busy = true;
+          try { await onT2(); } finally { busy = false; }
+        }
+      }
+      return orig.apply(this, a);
+    };
+    try { return await fn(); } finally { proto.runTransaction = orig; }
+  }
+
+  await check('C40 eski ijrochi yakuniy qadam (T2) oldida turganda claim bekor qilinib YANGI urinish boshlansa — eski ijrochi yangi urinishni yakunlamaydi (ko\'chirish tugamagan oila «qabul qilindi» bo\'lmaydi)', async () => {
+    await seed();
+    const s = await send(V, { nodeId: 'nN', toPhone: N });
+    const iRef = db.doc(`tree_link_invites/${s.inviteId}`);
+    let fired = false;
+    let err = null;
+    try {
+      await withT2Hook(iRef, async () => {
+        fired = true;
+        // Эски ижрочи T2 транзакциясини бошлашидан олдин: janitor чегараси claim'ни бекор қилади, фойдаланувчи қайта
+        // босади — ЯНГИ уриниш T1'дан ўтиб, биринчи кўчириш бўлагида узилади (ҳеч нарса кўчмаган, `claiming`).
+        await iRef.set({ claimStartedAt: TS.fromMillis(Date.now() - 40 * 60000), claim: { resumeAttempts: MAX } }, { merge: true });
+        await fns.treeClaimJanitor.run({});
+        assert.strictEqual((await get(`tree_link_invites/${s.inviteId}`)).status, 'pending', 'bekor qilindi');
+        await crashClaim(s.inviteId, N, 1);
+      }, () => pump(() => run(() => respondRaw(N, s.inviteId))));
+    } catch (e) { err = e; }
+    assert.ok(fired, 'T2 nuqtasi');
+    assert.strictEqual(codeOf(err), 'TREE_CLAIM_IN_PROGRESS', `eski ijrochi to'xtashi kerak edi: ${codeOf(err) || 'xato yo\'q'}`);
+    const mid = await get(`tree_link_invites/${s.inviteId}`);
+    assert.deepStrictEqual([mid.status, mid.claim.step, mid.claim.aborting], ['claiming', 2, undefined], JSON.stringify(mid.claim));
+    assert.strictEqual((await get('tree_persons/nN')).claimedBy || null, null, 'yangi urinish hali yakunlanmagan');
+    assert.strictEqual((await get(`users/${N}`)).treeComponentId, 'cmp_N');
+    assert.strictEqual((await respond(N, { inviteId: s.inviteId })).personId, 'nN');
+    await assertNoSplit([V, M, N], 'C40');
+  });
+
+  await check('C41 yutqazgan bekor qiluvchining oxirgi yozuvi (shaxsiy ro\'yxat havolalari) ham to\'siq ostida — yangi claim yozganini buzmaydi', async () => {
+    /// Claim ҳамма ҳаволаларни ёзиб бўлгач (T2 олдида) узилади; janitor чегараси бекор қилади. [onCommit](k) — бекор
+    /// қилувчининг k-ёзувидан олдин. Қайтаради: бекор қилувчи ёзувлари сони ва таклиф id.
+    const scenario = async (onCommit) => {
+      await seed();
+      const s = await send(V, { nodeId: 'nN', toPhone: N });
+      const iRef = db.doc(`tree_link_invites/${s.inviteId}`);
+      let crashed = false;
+      try {
+        await withT2Hook(iRef, async () => { throw new Error('crash'); }, () => run(() => respondRaw(N, s.inviteId)));
+      } catch (e) { crashed = e.message === 'crash'; }
+      assert.ok(crashed, 'T2 oldida uzilish');
+      const c = (await get(`tree_link_invites/${s.inviteId}`)).claim;
+      assert.deepStrictEqual(c.personalRefs, [{ ownerUid: N, personId: 'nNs', fields: ['fatherId'] }], JSON.stringify(c.personalRefs));
+      assert.strictEqual((await get(`relatives/${N}/people/nNs`)).fatherId, 'nN', 'shaxsiy havola yozilgan');
+      await iRef.set({ claimStartedAt: TS.fromMillis(Date.now() - 40 * 60000), claim: { resumeAttempts: MAX } }, { merge: true });
+      let total = 0;
+      await pump(() => withCommitHook(iRef, (cc) => !!cc.aborting, async (k) => { total = k; await onCommit(k, s.inviteId); },
+        () => run(() => fns.treeClaimJanitor.run({}))));
+      return { total, inviteId: s.inviteId };
+    };
+    // 1) Ўлчов: аралашувсиз бекор — ёзувлар сони; ҳамма нарса (шахсий ҳавола ҳам) қайтган.
+    const dry = await scenario(async () => {});
+    assert.ok(dry.total >= 3, `bekor qiluvchi yozuvlari: ${dry.total}`);
+    assert.strictEqual((await get(`tree_link_invites/${dry.inviteId}`)).status, 'pending');
+    assert.strictEqual((await get(`relatives/${N}/people/nNs`)).fatherId, 'selfN', 'shaxsiy havola qaytgan');
+    // 2) Бекор қилувчининг ОХИРГИ ёзувидан олдин: фойдаланувчи бекорни тугатади (хато), яна босади — янги claim тўлиқ ўтади.
+    let joined = '';
+    let again = null;
+    const real = await scenario(async (k, inviteId) => {
+      if (k !== dry.total) return;
+      try { await respondRaw(N, inviteId); } catch (e) { joined = codeOf(e); }
+      again = await respondRaw(N, inviteId);
+    });
+    assert.strictEqual(joined, 'TREE_CLAIM_GAVE_UP', joined);
+    assert.deepStrictEqual([again && again.status, again && again.personId], ['accepted', 'nN']);
+    assert.strictEqual((await get(`tree_link_invites/${real.inviteId}`)).status, 'accepted');
+    assert.strictEqual((await get(`relatives/${N}/people/nNs`)).fatherId, 'nN', 'yangi claim yozgan shaxsiy havola buzildi');
+    assert.strictEqual((await get('tree_persons/nNs')).fatherId, 'nN');
+    await assertNoSplit([V, M, N], 'C41');
   });
 
   const passed = results.filter(Boolean).length;

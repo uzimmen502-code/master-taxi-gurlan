@@ -87,10 +87,19 @@ function nestIncrements(incs, FieldValue) {
   return out;
 }
 /**
+ * Кунлик ҳисоблагич (эга 2026-12-25 «рўйхат ва ҳисоботлар»): `incentive_program_counters/{programId}_d{YYYYMMDD}_s{shard}`
+ * (Тошкент куни; shard — асосий ҳисоблагич билан бир хил, hotspot йўқ). Фақат SHARDED дастурлар. Сервер-only (rules match
+ * йўқ = ёпиқ). [readProgramCounters] бу ҳужжатларни ЎҚИМАЙДИ (id бўйича getAll) — умумий сонлар икки марта саналмайди.
+ */
+function dayCounterDocId(programId, dayKey, shard) {
+  return `${programId}_d${dayKey}_s${shard}`;
+}
+/**
  * Дастур ҳисоблагичини ошириш (транзакция ичида, ЁЗИШ босқичи; ўқиш йўқ). [incs] — { 'spentAmount': n, 'car.grantedCount': 1 }.
  * [extra] — фақат эски (ҳужжат) йўлида қўшимча майдонлар (масалан updatedAt) — аввалги хулқ ўзгармасин.
+ * [dayIncs] — кунлик ҳужжатга ёзиладиганлар (берилмаса — [incs]нинг ўзи; `null` — кунлик ёзилмайди); [nowMs] — кун калити учун.
  */
-function programCounterIncInTx(t, db, FieldValue, programId, incs, { seed = '', extra = null } = {}) {
+function programCounterIncInTx(t, db, FieldValue, programId, incs, { seed = '', extra = null, nowMs = null, dayIncs = undefined } = {}) {
   const id = String(programId || '');
   if (!id) return;
   if (SHARDED_COUNTER_PROGRAMS.includes(id)) {
@@ -98,6 +107,13 @@ function programCounterIncInTx(t, db, FieldValue, programId, incs, { seed = '', 
     t.set(db.collection(PROGRAM_COUNTERS).doc(`${id}_s${shard}`), {
       programId: id, shard, counters: nestIncrements(incs, FieldValue), updatedAt: FieldValue.serverTimestamp(),
     }, { merge: true });
+    const perDay = dayIncs === undefined ? incs : dayIncs;
+    if (perDay && Object.keys(perDay).length) {
+      const day = tashkentDayKey(Number.isFinite(nowMs) ? nowMs : Date.now());
+      t.set(db.collection(PROGRAM_COUNTERS).doc(dayCounterDocId(id, day, shard)), {
+        programId: id, scope: 'day', day, shard, counters: nestIncrements(perDay, FieldValue), updatedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+    }
     return;
   }
   const upd = {};
@@ -119,6 +135,140 @@ async function readProgramCounters(db, programId, programDoc) {
   const refs = Array.from({ length: COUNTER_SHARDS }, (_, i) => db.collection(PROGRAM_COUNTERS).doc(`${id}_s${i}`));
   for (const s of await db.getAll(...refs)) if (s.exists) addCounters(base, (s.data() || {}).counters || {});
   return base;
+}
+
+/**
+ * Кунлик ҳисоблагичлар: [dayKeys] ('YYYYMMDD') → { day: counters } (shard'лар йиғиндиси; йўқ кун — {}). Ўқиш ЧЕКЛАНГАН:
+ * кунлар × COUNTER_SHARDS та ҳужжат id бўйича (скан/сўров йўқ). Фақат SHARDED дастурлар.
+ */
+async function readProgramDayCounters(db, programId, dayKeys) {
+  const id = String(programId || '');
+  const out = {};
+  const days = [...new Set(dayKeys || [])];
+  for (const d of days) out[d] = {};
+  if (!SHARDED_COUNTER_PROGRAMS.includes(id) || !days.length) return out;
+  const refs = [];
+  for (const d of days) for (let i = 0; i < COUNTER_SHARDS; i++) refs.push({ day: d, ref: db.collection(PROGRAM_COUNTERS).doc(dayCounterDocId(id, d, i)) });
+  for (let i = 0; i < refs.length; i += 100) {
+    const part = refs.slice(i, i + 100);
+    const snaps = await db.getAll(...part.map((x) => x.ref));
+    snaps.forEach((sn, j) => { if (sn.exists) addCounters(out[part[j].day], (sn.data() || {}).counters || {}); });
+  }
+  return out;
+}
+
+// ── Сарф тўхтаган кунлар грант муддатига ҚАЙТАРИЛАДИ (эга 2026-12-25: «тўхтатилган кунлар қайтарилсин») ──
+// Мисол (эга): бонус 1-январда, 365 кун; сарф 1-мартда тўхтади, 1-апрелда давом этди (31 кун) → бонус 31 кун кеч куяди.
+// Қоида: фақат [SPEND_PAUSE_PROGRAMS] грантлари; фақат грант ҳаётига тўғри келган қисм (тўхташ ўртасида берилган грант —
+// яратилганидан кейинги қисми; амалдаги муддати ўтгандан кейин бошланган тўхташ — ҳеч нарса; бир нечта тўхташ қўшилади);
+// ҳозир тўхтаб турган бўлса грант КУЙМАЙДИ (муддат сурилиб боради).
+// Яхлитлаш — PROPOSED (координатор қўшимчаси, ЭГА ҲАЛИ ТАСДИҚЛАМАГАН): ҳар бир тўхташ тўлиқ КУНларга ЮҚОРИГА
+// (фойдаланувчи фойдасига) — шунда давом этгандан кейинги қолган муддат тўхташ пайтидагидан кам бўлмайди. Эга «айнан
+// тўхтаган вақт» деса — ягона жой: [ceilDaysMs] (қолган код ўзгармайди).
+// Оммавий янгилаш ЙЎҚ: оралиқлар дастур ҳужжатида (`spendPaused`, `spendPausedAtMs`, `spendPauses[{startMs,endMs}]` — фақат
+// админ тугмаси ёзади), амалдаги муддат ЎҚИШ пайтида [effectiveExpiry] билан ҳисобланади — ЯГОНА ёрдамчи (сарф режаси,
+// қайтариш, expiry sweep, фойдаланувчи/админ кўриниши). Грант ҳужжати фақат sweep кўрганда материаллашади: `expiresAt`
+// сурилади, асл қиймат `expiresAtBase`да қолади; ҳисоб ДОИМ асл қийматдан — қайта ишласа ҳам икки марта қўшилмайди.
+const DAY_MS = 86400000;
+const SPEND_PAUSE_PROGRAMS = Object.freeze([FAMILY_BONUS_ID]);
+/**
+ * Оралиқлар рўйхати чегараси (конфиг ҳужжати ҳар буюртма транзакциясида ўқилади — кичик қолсин; 200 × ~40 байт ≈ 8 KB).
+ * Тўлса — орасидаги бўшлиғи ЭНГ КИЧИК икки қўшни оралиқ бирлаштирилади (ўша бўшлиқ ҳам тўхтаган деб олинади — фойдаланувчи
+ * фойдасига; error-лог `FAMILY_BONUS_SPEND_PAUSE_INTERVALS_MERGED`) — family_bonus.js adminSetFamilyBonusSpendPaused.
+ */
+const SPEND_PAUSE_INTERVALS_MAX = 200;
+const ceilDaysMs = (ms) => Math.ceil(ms / DAY_MS) * DAY_MS;
+
+/** Дастур ҳужжати → тўхташ ҳолати (соф). Майдонлар йўқ (эски ҳужжат) — тўхташ бўлмаган. */
+function spendPauseOf(programDoc) {
+  const d = programDoc || {};
+  const intervals = (Array.isArray(d.spendPauses) ? d.spendPauses : [])
+    .map((x) => ({ startMs: x && x.startMs, endMs: x && x.endMs }))
+    .filter((x) => Number.isSafeInteger(x.startMs) && Number.isSafeInteger(x.endMs) && x.endMs > x.startMs)
+    .sort((a, b) => a.startMs - b.startMs);
+  const paused = d.spendPaused === true;
+  return { paused, sinceMs: paused && Number.isSafeInteger(d.spendPausedAtMs) ? d.spendPausedAtMs : null, intervals };
+}
+
+/** Грант ҳужжати маълумоти → [effectiveExpiry] кириши (соф). */
+function grantExpiryInput(x) {
+  const g = x || {};
+  return { programId: g.programId, expiresAtMs: toMs(g.expiresAt), expiresAtBaseMs: toMs(g.expiresAtBase), createdAtMs: toMs(g.createdAt) };
+}
+
+/**
+ * АМАЛДАГИ муддат (соф, ЯГОНА ёрдамчи). g: { programId, expiresAtMs (сақланган), expiresAtBaseMs? (асл — материаллашган
+ * бўлса), createdAtMs? }; pause — [spendPauseOf] натижаси. → { ms, baseMs, extraMs, frozen }.
+ *  - бошқа дастур / тўхташ маълумоти йўқ → сақланган қиймат (аввалги хулқ айнан);
+ *  - ёпилган оралиқлар (тартиб билан): оралиқ амалдаги муддатдан ОЛДИН бошланган бўлса, грант яратилганидан кейинги қисми
+ *    тўлиқ кунларга юқорига яхлитланиб қўшилади; муддат ўтган лаҳзада (start == муддат) бошланган — қўшилмайди;
+ *  - ҳозир тўхтаб турган ва тўхташ муддатдан олдин бошланган → `frozen` (куймайди), ms — шу пайтгача сурилган қиймат (> now).
+ *  createdAtMs йўқ (эски/қўлда ёзилган ҳужжат) — 0 деб олинади (фойдаланувчи фойдасига).
+ */
+function effectiveExpiry(g, pause, nowMs) {
+  const x = g || {};
+  const stored = Number.isFinite(x.expiresAtMs) ? x.expiresAtMs : null;
+  const base = Number.isFinite(x.expiresAtBaseMs) ? x.expiresAtBaseMs : stored;
+  if (base == null || !pause || !SPEND_PAUSE_PROGRAMS.includes(String(x.programId || ''))) {
+    return { ms: stored, baseMs: stored, extraMs: 0, frozen: false };
+  }
+  const created = Number.isFinite(x.createdAtMs) ? x.createdAtMs : 0;
+  let ms = base;
+  for (const iv of pause.intervals || []) {
+    if (iv.startMs >= ms) break; // муддат ўтгандан кейин бошланган тўхташ — ҳеч нарса (кейингилари ҳам)
+    const from = Math.max(iv.startMs, created);
+    if (iv.endMs > from) ms += ceilDaysMs(iv.endMs - from);
+  }
+  let frozen = false;
+  if (pause.paused) {
+    const since = Number.isFinite(pause.sinceMs) ? pause.sinceMs : nowMs;
+    if (since < ms) {
+      frozen = true;
+      const from = Math.max(since, created);
+      if (nowMs > from) ms += ceilDaysMs(nowMs - from);
+    }
+  }
+  return { ms, baseMs: base, extraMs: ms - base, frozen };
+}
+/** Грант шу лаҳзада яроқлими (муддати ўтмаган ёки тўхташ сабабли музлаган). */
+function expiryAlive(eff, nowMs) {
+  return !!eff && eff.ms != null && (eff.frozen || eff.ms > nowMs);
+}
+
+/** Транзакция ичида ёки ташқарида: [get] — `(ref) => t.get(ref)` ёки `(ref) => ref.get()`. → { programId: pause }. */
+async function readSpendPauses(get, db, programIds) {
+  const out = {};
+  for (const id of [...new Set(programIds || [])].map((v) => String(v || '')).filter((v) => SPEND_PAUSE_PROGRAMS.includes(v))) {
+    const s = await get(db.collection(PROGRAMS).doc(id));
+    out[id] = spendPauseOf(s.exists ? s.data() : null);
+  }
+  return out;
+}
+
+/**
+ * Фойдаланувчининг муддати тўхташга боғлиқ грантлари (фойдаланувчи `getMyIncentiveExpiry` ва админ қидируви учун ЯГОНА
+ * йўл). [uidDocIds] — users ҳужжати id шакллари (998… ва эски 9 хонали). Ўқиш: ҳар id учун битта сўров + дастур ҳужжати.
+ * → { paused: {programId: bool}, grants: [{grantId, programId, bonusKind, status, expiresAtMs, baseExpiresAtMs, extraDays, frozen}] }.
+ */
+async function readGrantExpiryView(db, uidDocIds, nowMs, { activeOnly = false } = {}) {
+  const docs = [];
+  for (const id of [...new Set(uidDocIds || [])].filter(Boolean)) {
+    let q = db.collection(GRANTS).where('uid', '==', String(id));
+    if (activeOnly) q = q.where('status', '==', 'active');
+    for (const d of (await q.get()).docs) if (SPEND_PAUSE_PROGRAMS.includes(String((d.data() || {}).programId || ''))) docs.push(d);
+  }
+  const pauses = await readSpendPauses((ref) => ref.get(), db, docs.map((d) => d.data().programId));
+  const paused = {};
+  Object.entries(pauses).forEach(([k, v]) => { paused[k] = v.paused; });
+  const grants = docs.map((d) => {
+    const x = d.data() || {};
+    const eff = effectiveExpiry(grantExpiryInput(x), pauses[x.programId], nowMs);
+    return {
+      grantId: d.id, programId: x.programId, bonusKind: x.bonusKind || '', status: x.status || '', expiresAtMs: eff.ms,
+      baseExpiresAtMs: eff.baseMs, extraDays: Math.round(eff.extraMs / DAY_MS), frozen: eff.frozen && x.status === 'active',
+    };
+  });
+  return { paused, grants };
 }
 
 // ── «AVA бонус» — вилоят бюджети (эга 2026-11-30: аёллар, машина эгалари, қариндош ва турмуш ўртоғи бонуслари битта
@@ -455,6 +605,8 @@ function grantFromDoc(d) {
     id: d.id, ref: d.ref, programId: x.programId, uid: x.uid, status: x.status,
     remaining: Number.isSafeInteger(x.remaining) ? x.remaining : 0, buckets,
     maxOrderSharePct: x.maxOrderSharePct, expiresAtMs: toMs(x.expiresAt),
+    // Амалдаги муддат ҳисоби учун ([effectiveExpiry]): яратилган вақт ва (материаллашган бўлса) асл муддат.
+    createdAtMs: toMs(x.createdAt), expiresAtBaseMs: toMs(x.expiresAtBase),
   };
 }
 
@@ -501,7 +653,9 @@ async function prepareIncentiveRefundInTx(t, db, orderId, od) {
     const [snap, ledgerSnap] = await Promise.all([t.get(ref), t.get(ledgerRef)]);
     entries.push({ pg, ref, snap, ledgerRef, done: ledgerSnap.exists });
   }
-  return { uid, orderId, entries };
+  // Амалдаги муддат учун тўхташ ҳолати (фақат муддати тўхташга боғлиқ дастурлар; ЎҚИШ босқичи — шу транзакцияда).
+  const pauses = await readSpendPauses((r) => t.get(r), db, entries.map((e) => e.pg.programId));
+  return { uid, orderId, entries, pauses };
 }
 
 /**
@@ -516,8 +670,10 @@ function commitIncentiveRefundInTx(t, db, admin, ctx, { actor, nowMs }) {
   for (const e of ctx.entries) {
     if (e.done) continue;
     const g = e.snap.exists ? e.snap.data() : null;
-    const exp = g ? toMs(g.expiresAt) : null;
-    const ok = g && (g.status === 'active' || g.status === 'spent') && exp != null && exp > nowMs;
+    // Амалдаги муддат (сарф тўхтаган кунлар қайтарилади; тўхтаб турганда грант куймайди) — [effectiveExpiry].
+    const pid = String((g && g.programId) || e.pg.programId || '');
+    const exp = g ? effectiveExpiry({ ...grantExpiryInput(g), programId: pid }, (ctx.pauses || {})[pid], nowMs) : null;
+    const ok = g && (g.status === 'active' || g.status === 'spent') && expiryAlive(exp, nowMs);
     if (ok) {
       const buckets = { ...(g.buckets || {}) };
       Object.entries(e.pg.byBucket || {}).forEach(([k, v]) => {
@@ -527,12 +683,14 @@ function commitIncentiveRefundInTx(t, db, admin, ctx, { actor, nowMs }) {
         remaining: (Number.isSafeInteger(g.remaining) ? g.remaining : 0) + e.pg.amount,
         buckets, status: 'active', updatedAt: FieldValue.serverTimestamp(),
       });
-      programCounterIncInTx(t, db, FieldValue, e.pg.programId, { spentAmount: -e.pg.amount }, { seed: e.pg.grantId });
+      programCounterIncInTx(t, db, FieldValue, e.pg.programId, { spentAmount: -e.pg.amount },
+        { seed: e.pg.grantId, nowMs, dayIncs: { refundedAmount: e.pg.amount } });
       restored += e.pg.amount;
     } else if (g) {
       // L13: ҳисоб ўчиб куйган грант — forfeitedAmount; муддати ўтган/бекор қилинган — expiredAmount (аввалгидек).
       const lostKey = g.status === 'forfeited' ? 'forfeitedAmount' : 'expiredAmount';
-      programCounterIncInTx(t, db, FieldValue, e.pg.programId, { spentAmount: -e.pg.amount, [lostKey]: e.pg.amount }, { seed: e.pg.grantId });
+      programCounterIncInTx(t, db, FieldValue, e.pg.programId, { spentAmount: -e.pg.amount, [lostKey]: e.pg.amount },
+        { seed: e.pg.grantId, nowMs, dayIncs: { [lostKey]: e.pg.amount } });
     }
     t.create(e.ledgerRef, {
       type: ok ? 'refund' : 'refund_forfeit', uid: ctx.uid, programId: e.pg.programId, grantId: e.pg.grantId,
@@ -889,31 +1047,49 @@ function attachIncentives(exportsObj, deps) {
     return { ok: true, ...out };
   });
 
-  /** Бир грантнинг муддатини ёпиш (транзакция; қайта чақирилса — ўзгармайди). */
-  async function expireGrant(grantRef, nowMs) {
+  /**
+   * Бир грантнинг муддатини ёпиш (транзакция; қайта чақирилса — ўзгармайди). → { state: 'expired'|'deferred'|'skip', rem }.
+   * Муддати тўхташга боғлиқ дастур ([SPEND_PAUSE_PROGRAMS]) — АМАЛДАГИ муддат бўйича ([effectiveExpiry]; дастур ҳужжати шу
+   * транзакцияда ўқилади): ҳали яроқли бўлса грант КУЙМАЙДИ, сақланган `expiresAt` амалдаги қийматга сурилади (`deferred`;
+   * асл қиймат `expiresAtBase`да) — sweep сўрови шу грантда тўхтаб қолмайди.
+   */
+  async function expireGrantDetailed(grantRef, nowMs) {
     return db.runTransaction(async (t) => {
       const g = await t.get(grantRef);
-      if (!g.exists) return 0;
+      if (!g.exists) return { state: 'skip', rem: 0 };
       const gd = g.data();
-      const exp = toMs(gd.expiresAt);
-      if (gd.status !== 'active' || exp == null || exp > nowMs) return 0;
+      const stored = toMs(gd.expiresAt);
+      if (gd.status !== 'active' || stored == null) return { state: 'skip', rem: 0 };
+      const pauses = await readSpendPauses((r) => t.get(r), db, [gd.programId]);
+      const eff = effectiveExpiry(grantExpiryInput(gd), pauses[String(gd.programId || '')], nowMs);
+      if (expiryAlive(eff, nowMs)) {
+        if (stored <= nowMs && eff.ms > stored) {
+          t.update(grantRef, { expiresAt: Timestamp.fromMillis(eff.ms), expiresAtBase: gd.expiresAtBase || gd.expiresAt, updatedAt: ts() });
+          return { state: 'deferred', rem: 0 };
+        }
+        return { state: 'skip', rem: 0 };
+      }
       const rem = Number.isSafeInteger(gd.remaining) ? gd.remaining : 0;
       const zero = {};
       Object.keys(gd.buckets || {}).forEach((k) => { zero[k] = 0; });
       t.update(grantRef, { status: 'expired', remaining: 0, buckets: zero, updatedAt: ts() });
       if (rem > 0) {
         t.update(db.collection('users').doc(gd.uid), { incentiveBalance: FieldValue.increment(-rem), incentiveUpdatedAt: ts() });
-        programCounterIncInTx(t, db, FieldValue, gd.programId, { expiredAmount: rem }, { seed: grantRef.id, extra: { updatedAt: ts() } });
+        programCounterIncInTx(t, db, FieldValue, gd.programId, { expiredAmount: rem }, { seed: grantRef.id, nowMs, extra: { updatedAt: ts() } });
       }
       t.create(db.collection(LEDGER).doc(`expire_${grantRef.id}`), {
         type: 'expire', uid: gd.uid, programId: gd.programId, grantId: grantRef.id, amount: rem, actor: 'system', at: ts(),
       });
-      return rem;
+      return { state: 'expired', rem };
     });
+  }
+  /** Аввалги имзо: → куйган қолдиқ (куймаган бўлса 0). */
+  async function expireGrant(grantRef, nowMs) {
+    return (await expireGrantDetailed(grantRef, nowMs)).rem;
   }
 
   async function runExpirySweep(nowMs, maxBatches = 20) {
-    let expired = 0; let amount = 0;
+    let expired = 0; let amount = 0; let deferred = 0;
     for (let i = 0; i < maxBatches; i++) {
       const snap = await db.collection(GRANTS)
         .where('status', '==', 'active')
@@ -923,13 +1099,26 @@ function attachIncentives(exportsObj, deps) {
         .get();
       if (snap.empty) break;
       for (const d of snap.docs) {
-        const rem = await expireGrant(d.ref, nowMs);
-        expired += 1; amount += rem;
+        const r = await expireGrantDetailed(d.ref, nowMs);
+        if (r.state === 'deferred') deferred += 1;
+        else { expired += 1; amount += r.rem; }
       }
       if (snap.size < 100) break;
     }
-    return { expired, amount };
+    return { expired, amount, deferred };
   }
+
+  /**
+   * Ўз грантларимнинг АМАЛДАГИ муддати (эга 2026-12-25: сарф тўхтаган кунлар қайтарилади). Фақат муддати тўхташга боғлиқ
+   * дастур (`ava_family_bonus`) ФАОЛ грантлари — илова шулар учун сақланган `expiresAt` ўрнига шуни кўрсатади.
+   * → { ok, grants: [{grantId, expiresAtMs, frozen}] }. Ёзув йўқ; ўқиш: ≤ 2 сўров + 1 ҳужжат.
+   */
+  exportsObj.getMyIncentiveExpiry = functions.https.onCall(async (data, context) => {
+    const uid = requireUser(context);
+    const ids = [uid, ...(uid.length === 12 && uid.startsWith('998') ? [uid.slice(3)] : [])];
+    const v = await readGrantExpiryView(db, ids, Date.now(), { activeOnly: true });
+    return { ok: true, grants: v.grants.map((g) => ({ grantId: g.grantId, expiresAtMs: g.expiresAtMs, frozen: g.frozen })) };
+  });
 
   /**
    * Саватча учун олдиндан ҳисоб (ёзув йўқ): data { items:[{productId, qty}], pricingVersion } →
@@ -974,4 +1163,7 @@ module.exports = {
   REGION_BUDGETS, DEFAULT_REGION_BUDGET, MAX_REGION_BUDGET, NO_REGION_KEY, regionKeyOf, regionBudgetOf, regionAllows,
   readRegionBudgetInTx, applyRegionGrantInTx, isComboBucket, comboBucketOf,
   prepareIncentiveRefundInTx, commitIncentiveRefundInTx,
+  grantFromDoc, readProgramDayCounters, dayCounterDocId,
+  SPEND_PAUSE_PROGRAMS, SPEND_PAUSE_INTERVALS_MAX, spendPauseOf, grantExpiryInput, effectiveExpiry, expiryAlive, readSpendPauses,
+  readGrantExpiryView,
 };

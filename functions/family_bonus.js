@@ -22,6 +22,10 @@
  *   family_bonus_retries/{rel_<pairKey>|reg_<personKey>} — йиқилган грант қайта уринишлари (M9, сервер; match йўқ = ёпиқ)
  *   incentive_program_versions/ava_family_bonus_v{n} — ўзгармас нусхалар (rules match йўқ = ёпиқ)
  *   car_bonus_plates/{plateKey}                    — машина рақамини биринчи киритган (match йўқ = ёпиқ)
+ *   incentive_program_counters/ava_family_bonus_d{YYYYMMDD}_s{0..15} — КУНЛИК ҳисоблагич (ҳисобот; сервер, match йўқ = ёпиқ)
+ *   family_bonus_flags/{id}                        — «шубҳали» белгилар (ФАҚАТ маълумот — грантни тўхтатмайди; сервер,
+ *                                                    match йўқ = ёпиқ)
+ *   incentive_profiles/{personKey}.familyBonus     — бир кишига берилган жами (тур бўйича) — «энг кўп олганлар» рўйхати
  *   incentive_grants / incentive_ledger / incentive_device_claims / incentive_profiles — мавжуд (incentives.js)
  *
  * Пул — бутун сўм (§8). Логда телефон тўлиқ чиқмайди (§24, §40).
@@ -66,12 +70,36 @@ const MAX_AMOUNT = 10000000;
 const MAX_BUDGET_REF = 10000000000000;
 const DAY_MS = 86400000;
 const TZ_OFFSET_MS = 5 * 3600000;
+/**
+ * Админ бошқарувлари (эга 2026-12-25): «шубҳали» белгилар — PROPOSED сигналлар, ФАҚАТ админга маълумот. Ҳеч бири грантни
+ * тўхтатмайди/ўзгартирмайди; ёзув грант транзакциясидан КЕЙИН (хатоси — фақат лог). Чегаралар — шу константалар.
+ *   DEVICE_SHARED    — қурилма бошқа шахснинг шу турдаги бонусига боғланган (грант рад: DEVICE_TAKEN); жуфтликнинг иккинчи
+ *                      томони бўлса `detail.samePair`
+ *   FRESH_PAIR       — жуфтликнинг ИККАЛА ҳисоби ҳам [FRESH_PAIR_WINDOW_HOURS] соат ичида рўйхатдан ўтган
+ *   RELATIVE_BURST   — бир кишига бир Тошкент кунида ≥ [RELATIVE_BURST_PER_DAY] та қариндош бонуси
+ *   AGE_GAP_REJECTED — жуфтлик ёш фарқи текширувидан ўтмади (бонус берилмади)
+ *   PLATE_CONTESTED  — машина рақами бошқа шахс томонидан банд (иккинчи шахс ҳам шу рақамни киритди)
+ */
+const FLAGS = 'family_bonus_flags';
+const FLAG_SIGNALS = Object.freeze(['DEVICE_SHARED', 'FRESH_PAIR', 'RELATIVE_BURST', 'AGE_GAP_REJECTED', 'PLATE_CONTESTED']);
+const RELATIVE_BURST_PER_DAY = 5;
+const FRESH_PAIR_WINDOW_HOURS = 24;
+const REPORT_PARTS = Object.freeze(['top', 'daily', 'flags', 'expiry']);
+const REPORT_TOP_LIMIT = 50;
+const REPORT_DAYS = 30;
+const REPORT_FLAGS_LIMIT_DEFAULT = 50;
+const REPORT_FLAGS_LIMIT_MAX = 100;
+const FLAG_ID_RE = /^[A-Za-z0-9_]{1,200}$/;
 const REG_PREFIX = 'ava_reg';
 const CAR_PREFIX = 'ava_car';
 const REL_PROGRAM = 'relative_link';
 const SPOUSE_PROGRAM = 'spouse_link';
 const WOMEN_PROGRAM = 'women_100k';
 const FP_RE = /^[a-f0-9]{64}$/;
+/** Ёш фарқи СУКУТ қийматлари (M3). Амалдаги қиймат — конфигда `relative.ageGap` (йўқ бўлса шу сукут). */
+const AGE_GAP_YEARS = Object.freeze({ parent: 15, grandparent: 30 });
+const AGE_GAP_MIN = 1;
+const AGE_GAP_MAX = 100;
 
 // ══════════════════════ СОФ ФУНКЦИЯЛАР ══════════════════════
 
@@ -98,8 +126,11 @@ function defaultConfig(nowMs) {
     relative: {
       enabled: true, tiers: [{ count: 5, amount: 10000 }], restAmount: 5000, unlimited: true, maxCount: null,
       relations: [...ALL_RELATIONS], retryDays: 30,
+      // Ёш фарқи (M3; эга 2026-12-25: админ ўзгартиради): ота/она ва бобо/буви камида шунча йил катта.
+      ageGap: { parentYears: AGE_GAP_YEARS.parent, grandparentYears: AGE_GAP_YEARS.grandparent },
     },
-    car: { enabled: true, amount: 20000, categories: [...CAR_CATEGORIES] },
+    // onePerPerson (M1; эга 2026-12-25: ўчириб-ёқиладиган): true — бир кишига умрда битта машина бонуси.
+    car: { enabled: true, amount: 20000, categories: [...CAR_CATEGORIES], onePerPerson: true },
     spend: { validityDays: 365, minOrderAmount: 0, maxOrderSharePct: 50 },
     budgetReference: 200000000000,
   };
@@ -147,7 +178,16 @@ function validateFamilyBonusConfig(input) {
   };
 
   const q = c.relative;
-  onlyKeys(q, ['enabled', 'tiers', 'restAmount', 'unlimited', 'maxCount', 'relations', 'retryDays'], 'relative');
+  onlyKeys(q, ['enabled', 'tiers', 'restAmount', 'unlimited', 'maxCount', 'relations', 'retryDays', 'ageGap'], 'relative');
+  // Ихтиёрий (эски админ бандли юбормайди): йўқ — сукут 15/30. Берилса — иккаласи ҳам бутун 1…100.
+  let ageGap = { parentYears: AGE_GAP_YEARS.parent, grandparentYears: AGE_GAP_YEARS.grandparent };
+  if (q.ageGap !== undefined) {
+    onlyKeys(q.ageGap, ['parentYears', 'grandparentYears'], 'relative.ageGap');
+    ageGap = {
+      parentYears: int(q.ageGap.parentYears, AGE_GAP_MIN, AGE_GAP_MAX, 'relative.ageGap.parentYears'),
+      grandparentYears: int(q.ageGap.grandparentYears, AGE_GAP_MIN, AGE_GAP_MAX, 'relative.ageGap.grandparentYears'),
+    };
+  }
   if (!Array.isArray(q.tiers) || q.tiers.length < 1 || q.tiers.length > 10) throw vErr('relative.tiers');
   let prev = 0;
   const tiers = q.tiers.map((t) => {
@@ -165,14 +205,15 @@ function validateFamilyBonusConfig(input) {
     enabled: bool(q.enabled, 'relative.enabled'), tiers,
     restAmount: int(q.restAmount, 0, MAX_AMOUNT, 'relative.restAmount'), unlimited, maxCount,
     relations: subset(q.relations, ALL_RELATIONS, 'relative.relations'),
-    retryDays: int(q.retryDays, 1, 365, 'relative.retryDays'),
+    retryDays: int(q.retryDays, 1, 365, 'relative.retryDays'), ageGap,
   };
 
   const k = c.car;
-  onlyKeys(k, ['enabled', 'amount', 'categories'], 'car');
+  onlyKeys(k, ['enabled', 'amount', 'categories', 'onePerPerson'], 'car');
   const car = {
     enabled: bool(k.enabled, 'car.enabled'), amount: int(k.amount, 1, MAX_AMOUNT, 'car.amount'),
     categories: subset(k.categories, CAR_CATEGORIES, 'car.categories'),
+    onePerPerson: k.onePerPerson === undefined ? true : bool(k.onePerPerson, 'car.onePerPerson'),
   };
 
   const s = c.spend;
@@ -198,11 +239,32 @@ function editableOf(doc, nowMs) {
     ageMin: isInt(d.ageMin, 0, 120) ? d.ageMin : def.ageMin,
     ageMax: isInt(d.ageMax, 0, 120) ? d.ageMax : def.ageMax,
     registration: { ...def.registration, ...pick(rs, ['enabled', 'amount']), registeredSinceMs: sinceMs },
-    relative: { ...def.relative, ...pick(d.relative, ['enabled', 'tiers', 'restAmount', 'unlimited', 'maxCount', 'relations', 'retryDays']) },
-    car: { ...def.car, ...pick(d.car, ['enabled', 'amount', 'categories']) },
+    relative: { ...def.relative, ...pick(d.relative, ['enabled', 'tiers', 'restAmount', 'unlimited', 'maxCount', 'relations', 'retryDays']),
+      ageGap: ageGapOf(d.relative) },
+    // onePerPerson: эски ҳужжатда йўқ — true (M1 хулқи); фақат аниқ `false` ўчиради.
+    car: { ...def.car, ...pick(d.car, ['enabled', 'amount', 'categories']), onePerPerson: !(isObj(d.car) && d.car.onePerPerson === false) },
     spend: { ...def.spend, ...pick(d.spend, ['validityDays', 'minOrderAmount', 'maxOrderSharePct']) },
     budgetReference: isInt(d.budgetReference, 0, MAX_BUDGET_REF) ? d.budgetReference : def.budgetReference,
   };
+}
+/** Сақланган `relative.ageGap` → {parentYears, grandparentYears}; йўқ/бузуқ майдон — сукут 15/30 (эски ҳужжат ва версиялар). */
+function ageGapOf(rel) {
+  const g = isObj(rel) && isObj(rel.ageGap) ? rel.ageGap : {};
+  return {
+    parentYears: isInt(g.parentYears, AGE_GAP_MIN, AGE_GAP_MAX) ? g.parentYears : AGE_GAP_YEARS.parent,
+    grandparentYears: isInt(g.grandparentYears, AGE_GAP_MIN, AGE_GAP_MAX) ? g.grandparentYears : AGE_GAP_YEARS.grandparent,
+  };
+}
+/**
+ * Эски админ бандли (янги майдонларни билмайди) сақласа — жорий қиймат сукутга ҚАЙТМАСИН: киришда `relative.ageGap` /
+ * `car.onePerPerson` йўқ бўлса, жорий сақланган қиймат қўйилади (соф; кириш ўзгартирилмайди). [before] — editableOf натижаси.
+ */
+function keepOptional(input, before) {
+  if (!isObj(input) || !before) return input;
+  const out = { ...input };
+  if (isObj(input.relative) && input.relative.ageGap === undefined) out.relative = { ...input.relative, ageGap: { ...before.relative.ageGap } };
+  if (isObj(input.car) && input.car.onePerPerson === undefined) out.car = { ...input.car, onePerPerson: before.car.onePerPerson };
+  return out;
 }
 function pick(o, keys) {
   const out = {};
@@ -259,11 +321,13 @@ function ageCheck(birthRaw, atMs, cfg) {
  * M3 (эга 2026-12-25): ёш фарқи — ота/она фарзандидан камида 15 йил, бобо/буви набирасидан камида 30 йил катта бўлиши
  * керак (жуфтликнинг иккала йўналиши). Бўлмаса — бонус йўқ (боғланиш қолади). Ака-ука, опа-сингил, турмуш ўртоғи —
  * текширилмайди. [rel] — [selfBirthRaw] эгаси учун иккинчи одам ким. Сана йўқ — `AGE_UNKNOWN` (17–58 текширувидагидек кутилади).
+ * [gapYears] — конфигдан (`relative.ageGap`: {parentYears, grandparentYears}; эга 2026-12-25 — админ ўзгартиради); берилмаса
+ * ёки бузуқ бўлса — сукут 15/30. Аввал берилган грантлар қайта баҳоланмайди.
  */
-const AGE_GAP_YEARS = Object.freeze({ parent: 15, grandparent: 30 });
 const OLDER_REL = Object.freeze({ father: 'parent', mother: 'parent', grandfather: 'grandparent', grandmother: 'grandparent' });
 const YOUNGER_REL = Object.freeze({ son: 'parent', daughter: 'parent', grandson: 'grandparent', granddaughter: 'grandparent' });
-function ageGapCheck(rel, selfBirthRaw, otherBirthRaw) {
+function ageGapCheck(rel, selfBirthRaw, otherBirthRaw, gapYears) {
+  const need = ageGapOf({ ageGap: gapYears });
   const kind = OLDER_REL[rel] || YOUNGER_REL[rel];
   if (!kind) return { ok: true };
   const self = inc.parseBirthDate(selfBirthRaw);
@@ -272,7 +336,8 @@ function ageGapCheck(rel, selfBirthRaw, otherBirthRaw) {
   const [older, younger] = OLDER_REL[rel] ? [other, self] : [self, other];
   const youngerBornMs = Date.UTC(younger.y, younger.m - 1, younger.d) - TZ_OFFSET_MS; // Тошкент куни боши
   const gap = inc.ageAt(older, youngerBornMs);
-  if (gap < AGE_GAP_YEARS[kind]) return { ok: false, code: 'AGE_GAP_IMPLAUSIBLE', gap };
+  const needYears = kind === 'parent' ? need.parentYears : need.grandparentYears;
+  if (gap < needYears) return { ok: false, code: 'AGE_GAP_IMPLAUSIBLE', gap, needYears };
   return { ok: true, gap };
 }
 
@@ -295,28 +360,46 @@ function personKeyOf(id) {
 }
 
 /**
- * Буюртма сарф қоидаси (соф): конфиг ёқилган ва фойдаланувчи босқичда бўлса — { pct, minOrderAmount }, акс ҳолда null
- * (эски хулқ — ҳар грант ўз чегараси билан).
+ * Буюртма сарф қоидаси (соф) — сарфнинг ЯГОНА дарвозаси (SM, AVA дўкони, олдиндан ҳисоб шу орқали):
+ *   • конфиг ёқилган → { pct, minOrderAmount }; ўчиқ → null (эски хулқ — ҳар грант ўз чегараси билан);
+ *   • сарф тўхтатилган (`spendPaused`, эга 2026-12-25 «тўхтатиш тугмаси») ёки тўхташ тарихи бор → қоидага
+ *     `spendPaused` ва `pause` (incentives.spendPauseOf) қўшилади — дастур ўчиқ бўлса ҳам (`pct: null` — эски улуш қолади).
+ * Тўхташ майдонлари йўқ (эски ҳужжат) — натижа аввалгидек айнан { pct, minOrderAmount }.
  */
 function spendRulesOf(cfg, personKey, districtId) {
-  if (!stageAllows(cfg, personKey, districtId)) return null;
+  const pause = cfg && cfg.kind === CONFIG_ID ? inc.spendPauseOf(cfg) : null;
+  const withPause = (r) => (pause && (pause.paused || pause.intervals.length) ? { ...r, spendPaused: pause.paused, pause } : r);
+  if (!stageAllows(cfg, personKey, districtId)) {
+    const r = withPause(null);
+    return r ? { pct: null, minOrderAmount: 0, ...r } : null;
+  }
   const s = editableOf(cfg, 0).spend;
-  return { pct: s.maxOrderSharePct, minOrderAmount: s.minOrderAmount };
+  return withPause({ pct: s.maxOrderSharePct, minOrderAmount: s.minOrderAmount });
 }
 /**
  * Грантларни буюртма қоидасига мослаш (соф): оилавий бонус грантлари энг кам буюртмадан паст бўлса — чиқарилади; ҳар
  * грантининг улуши 100% деб олинади (чегара — буюртма бўйича [orderCapOf], админ ўзгартирса дарҳол — Q6); эски грантлар
  * ўз чегараси билан қолади. rules == null — ўзгаришсиз.
+ * Сарф тўхтатилган (`rules.spendPaused`) — оилавий бонус грантлари (3 тур ҳам) режага КИРМАЙДИ: буюртма фойдаланувчининг ўз
+ * пули билан ўтади; олдиндан ҳисоб ҳам шу функциядан — кўрсатилган ва ечилган сумма бир хил. `rules.pause` бўлса — оилавий
+ * грант муддати АМАЛДАГИ қийматга келтирилади (тўхтаган кунлар қайтарилган; incentives.effectiveExpiry).
  */
-function applySpendRules(grants, rules, goods) {
+function applySpendRules(grants, rules, goods, nowMs) {
   if (!rules) return grants;
+  const on = rules.pct != null;
+  const at = Number.isFinite(nowMs) ? nowMs : Date.now();
   return (grants || [])
-    .filter((g) => g.programId !== CONFIG_ID || goods >= rules.minOrderAmount)
-    .map((g) => (g.programId === CONFIG_ID ? { ...g, maxOrderSharePct: 100 } : g));
+    .filter((g) => g.programId !== CONFIG_ID || (rules.spendPaused !== true && (!on || goods >= rules.minOrderAmount)))
+    .map((g) => {
+      if (g.programId !== CONFIG_ID) return g;
+      const out = on ? { ...g, maxOrderSharePct: 100 } : { ...g };
+      if (rules.pause) out.expiresAtMs = inc.effectiveExpiry(g, rules.pause, at).ms;
+      return out;
+    });
 }
-/** Буюртма бўйича умумий чегара: floor(товарлар × pct / 100). rules == null → undefined (чегарасиз — эскидек). */
+/** Буюртма бўйича умумий чегара: floor(товарлар × pct / 100). rules == null ёки дастур ўчиқ (pct йўқ) → undefined (эскидек). */
 function orderCapOf(goods, rules) {
-  if (!rules) return undefined;
+  if (!rules || rules.pct == null) return undefined;
   const g = Math.max(0, Math.trunc(Number(goods) || 0));
   return Math.floor((g * rules.pct) / 100);
 }
@@ -331,7 +414,7 @@ async function readSpendRules(get, db, userDocId, userData) {
 }
 /** Режа (сарф қоидаси билан): ягона йўл — SM, AVA дўкони, олдиндан ҳисоб. */
 function planWithRules(grants, lines, nowMs, rules, goods) {
-  return inc.computeIncentivePlan(applySpendRules(grants, rules, goods), lines, nowMs, { orderCapAmount: orderCapOf(goods, rules) });
+  return inc.computeIncentivePlan(applySpendRules(grants, rules, goods, nowMs), lines, nowMs, { orderCapAmount: orderCapOf(goods, rules) });
 }
 
 /** Бакет калити: туркумлардан (incentives.comboBucketOf — саралланган, '+'). */
@@ -356,9 +439,15 @@ const ERROR_TEXT = Object.freeze({
   CONFIG_VERSION_CONFLICT: ['Созламалар бошқа админ томонидан ўзгартирилди. Қайта юкланг.', "Sozlamalar boşqa admin tomonidan özgartirildi. Qayta yuklang.", 'Настройки изменены другим админом. Обновите страницу.'],
   CONFIG_NOT_FOUND: ['Аввал созламаларни сақланг.', "Avval sozlamalarni saqlang.", 'Сначала сохраните настройки.'],
   VALIDATION: ['Маълумот нотўғри.', "Ma'lumot notöğri.", 'Неверные данные.'],
+  'VALIDATION_relative.ageGap': ['Ёш фарқи нотўғри киритилган.', "Yoş farqi notöğri kiritilgan.", 'Разница в возрасте указана неверно.'],
+  'VALIDATION_relative.ageGap.parentYears': ['Ота-она учун ёш фарқи 1 дан 100 гача бутун сон бўлсин.', "Ota-ona uçun yoş farqi 1 dan 100 gaça butun son bölsin.", 'Разница в возрасте для родителей — целое число от 1 до 100.'],
+  'VALIDATION_relative.ageGap.grandparentYears': ['Бобо-буви учун ёш фарқи 1 дан 100 гача бутун сон бўлсин.', "Bobo-buvi uçun yoş farqi 1 dan 100 gaça butun son bölsin.", 'Разница в возрасте для бабушек и дедушек — целое число от 1 до 100.'],
+  'VALIDATION_car.onePerPerson': ['«Бир кишига битта машина бонуси» созламаси нотўғри.', "«Bir kişiga bitta maşina bonusi» sozlamasi notöğri.", 'Неверная настройка «один бонус за машину на человека».'],
+  VALIDATION_reason: ['Сабабни ёзинг (3–300 белги).', "Sababni yozing (3–300 belgi).", 'Укажите причину (3–300 символов).'],
 });
 function errorMessages(code) {
-  const t = ERROR_TEXT[code] || ERROR_TEXT[String(code || '').startsWith('VALIDATION') ? 'VALIDATION' : 'PERMISSION_DENIED'];
+  const t = (Object.prototype.hasOwnProperty.call(ERROR_TEXT, code) && ERROR_TEXT[code])
+    || ERROR_TEXT[String(code || '').startsWith('VALIDATION') ? 'VALIDATION' : 'PERMISSION_DENIED'];
   return { uz_Cyrl: t[0], uz_Latn: t[1], ru: t[2] };
 }
 const fill = (s, p) => String(s).replace(/\{(\w+)\}/g, (m, k) => (p[k] == null ? m : String(p[k])));
@@ -503,7 +592,8 @@ function attachFamilyBonus(exportsObj, deps) {
     const ref = db.collection(DEVICE_CLAIMS).doc(`${prefix}_${devRef.key}`);
     const snaps = [await t.get(ref)];
     if (devRef.legacy) snaps.push(await t.get(db.collection(DEVICE_CLAIMS).doc(`${prefix}_${String(ad.deviceFingerprintHash).trim().toLowerCase()}`)));
-    if (snaps.some((s) => s.exists && (s.data() || {}).personKey !== personKey)) return { code: 'DEVICE_TAKEN' };
+    const other = snaps.find((s) => s.exists && (s.data() || {}).personKey !== personKey);
+    if (other) return { code: 'DEVICE_TAKEN', takenBy: String((other.data() || {}).personKey || '') };
     return { ref };
   }
   /** Ягона грант ёзиши (транзакция ичида, барча ЎҚИШлардан КЕЙИН). */
@@ -518,15 +608,48 @@ function attachFamilyBonus(exportsObj, deps) {
       configVersion: Number.isSafeInteger(cfg.version) ? cfg.version : 0, ...extra, createdAt: ts(), updatedAt: ts(),
     });
     t.update(user.ref, { incentiveBalance: FV.increment(amount), incentiveUpdatedAt: ts() });
-    // M2: ҳисоблагич — shard'да (конфиг ҳужжати буюртма транзакцияларида ўқилади — уни ёзмаймиз).
+    // M2: ҳисоблагич — shard'да (конфиг ҳужжати буюртма транзакцияларида ўқилади — уни ёзмаймиз). Кунлик ҳисоблагич ҳам
+    // шу ерда (Тошкент куни; ҳисобот «кунлик ўсиш»).
+    const at = now();
     inc.programCounterIncInTx(t, db, FV, CONFIG_ID, {
       grantedAmount: amount, grantedCount: 1, [`${kind}.grantedAmount`]: amount, [`${kind}.grantedCount`]: 1,
-    }, { seed: grantRef.id });
+    }, { seed: grantRef.id, nowMs: at });
+    // Бир кишига берилган жами (ҳисобот «энг кўп олганлар» — скансиз, индексли сўров): мавжуд сервер-only профил ҳужжати.
+    // Берилган сумма (брутто) — бекор қилиш/куйиш бу сонни камайтирмайди. registeredAtMs — FRESH_PAIR белгиси учун.
+    t.set(db.collection(PROFILES).doc(personKey), {
+      uid: personKey,
+      familyBonus: {
+        grantedAmount: FV.increment(amount), grantedCount: FV.increment(1), lastGrantAtMs: at,
+        [kind]: { grantedAmount: FV.increment(amount), grantedCount: FV.increment(1) },
+        ...(kind === 'registration' && extra && Number.isSafeInteger(extra.registeredAtMs) ? { registeredAtMs: extra.registeredAtMs } : {}),
+      },
+      updatedAt: ts(),
+    }, { merge: true });
     t.create(db.collection(LEDGER).doc(`grant_${grantRef.id}`), {
       type: 'grant', uid: user.id, programId: CONFIG_ID, bonusKind: kind, grantId: grantRef.id, amount, buckets,
       configVersion: Number.isSafeInteger(cfg.version) ? cfg.version : 0, actor, at: ts(),
     });
     return { validityDays };
+  }
+  /**
+   * «Шубҳали» белги (ФАҚАТ маълумот; грантдан КЕЙИН, грантга таъсир қилмайди — хатоси фақат лог). Детерминистик id: бир
+   * ҳодиса қайта баҳоланса янги ҳужжат эмас — `count`+1 ва `lastAtMs`. Логда телефон тўлиқ чиқмайди.
+   */
+  async function flag(id, signal, data) {
+    try {
+      const ref = db.collection(FLAGS).doc(id);
+      const at = now();
+      const base = { personKey: '', otherKey: '', pairKey: '', plateKey: '', bonusKind: '', detail: {}, ...data };
+      try {
+        await ref.create({ signal, ...base, count: 1, firstAtMs: at, lastAtMs: at, createdAt: ts(), updatedAt: ts() });
+      } catch (e) {
+        if (!(e && (e.code === 6 || /ALREADY_EXISTS/i.test(String(e.message))))) throw e;
+        await ref.update({ count: FV.increment(1), lastAtMs: at, detail: base.detail, updatedAt: ts() });
+      }
+      log({ action: 'flag', result: 'ok', signal, bonusKind: base.bonusKind, userId: tail(base.personKey) });
+    } catch (e) {
+      log({ action: 'flag', result: 'error', errorCode: 'FAMILY_BONUS_FLAG_WRITE_FAILED', signal });
+    }
   }
   /** Умумий рад: конфиг, тур, тўхтатиш. */
   function commonGate(cfg, kind) {
@@ -638,7 +761,7 @@ function attachFamilyBonus(exportsObj, deps) {
       const rb = await inc.readRegionBudgetInTx(t, db, ud);
       if (Object.keys(patch).length) t.set(profRef, { uid: personKey, ...patch, updatedAt: ts() }, { merge: true });
       if (!age.ok) return { result: 'skip', code: age.code };
-      if (dev.code) return { result: 'skip', code: dev.code };
+      if (dev.code) return { result: 'skip', code: dev.code, takenBy: dev.takenBy };
       t.set(dev.ref, { programId: REG_PREFIX, personKey, keyVersion: deviceKeys.KEY_VERSION, updatedAt: ts() }, { merge: true });
       const amount = c.registration.amount;
       const w = writeGrantInTx(t, {
@@ -654,6 +777,10 @@ function attachFamilyBonus(exportsObj, deps) {
       await recordRetry(`reg_${personKey}`, { kind: 'registration', userDocId: String(userDocId), personKey }, errCodeOf(e));
       throw e;
     }
+    if (out.code === 'DEVICE_TAKEN') {
+      await flag(`dev_registration_${personKey}`, 'DEVICE_SHARED', { personKey, otherKey: out.takenBy || '', bonusKind: 'registration' });
+    }
+    delete out.takenBy; // ички маълумот (бошқа шахс рақами) — чақирувчига қайтмайди
     if (out.result === 'granted') {
       await notify({ id: String(userDocId), data: (await userRef.get()).data() || {} }, 'granted', { amount: money(out.amount), days: out.validityDays });
     }
@@ -697,6 +824,7 @@ function attachFamilyBonus(exportsObj, deps) {
     }
     const hard = [];
     const soft = [];
+    let gapFail = null;
     for (const v of views) {
       if (!v.user) { hard.push('NOT_ON_AVA'); continue; }
       if (!c.relative.relations.includes(v.rel)) hard.push('RELATION_NOT_ELIGIBLE');
@@ -708,8 +836,20 @@ function attachFamilyBonus(exportsObj, deps) {
     // M3: ёш фарқи (иккала томон санаси маълум бўлса; йўқ бўлса — юқоридаги AGE_UNKNOWN кутиш).
     if (!hard.length && !soft.length && views.length === 2) {
       for (const [self, other] of [[views[0], views[1]], [views[1], views[0]]]) {
-        const g = ageGapCheck(self.rel, self.birthDate, other.birthDate);
-        if (!g.ok && g.code === 'AGE_GAP_IMPLAUSIBLE') { hard.push(g.code); break; }
+        const g = ageGapCheck(self.rel, self.birthDate, other.birthDate, c.relative.ageGap);
+        if (!g.ok && g.code === 'AGE_GAP_IMPLAUSIBLE') {
+          hard.push(g.code);
+          gapFail = { personKey: self.key, otherKey: other.key, relation: self.rel, gapYears: g.gap, needYears: g.needYears };
+          break;
+        }
+      }
+    }
+    if (gapFail && hard[0] === 'AGE_GAP_IMPLAUSIBLE') {
+      // Аввал (олдинги чегара билан) бонус олган жуфтлик қайта баҳоланса — белги ёзилмайди (берилган грант ўзгармайди).
+      const had = await db.collection(GRANTS).doc(inc.grantIdOf(REL_PROGRAM, `${gapFail.personKey}_${pairKey}`)).get();
+      if (!had.exists) {
+        await flag(`gap_${pairKey}`, 'AGE_GAP_REJECTED', { personKey: gapFail.personKey, otherKey: gapFail.otherKey, pairKey, bonusKind: 'relative',
+          detail: { relation: gapFail.relation, gapYears: gapFail.gapYears, needYears: gapFail.needYears } });
       }
     }
     if (hard.length) return finish(all('skip', hard[0]));
@@ -723,6 +863,20 @@ function attachFamilyBonus(exportsObj, deps) {
         res.results[v.key] = 'error';
         res.errorCode = errCodeOf(e);
         log({ action: 'grantRelativeSide', result: 'error', errorCode: 'GRANT_FAILED', userId: tail(v.key), msg: String((e && e.message) || e).slice(0, 160) });
+      }
+    }
+    // FRESH_PAIR (фақат маълумот): бонус берилди ва ИККАЛА ҳисоб ҳам яқинда рўйхатдан ўтган (рўйхат бонуси пайтида
+    // профилга ёзилган registeredAtMs — қўшимча ўқишсиз, юқорида ўқилган профиллардан).
+    if (views.length === 2 && Object.values(res.results).includes('granted')) {
+      const regMs = views.map((v) => {
+        const f = v.prof && v.prof.exists ? ((v.prof.data() || {}).familyBonus || {}) : {};
+        return Number.isSafeInteger(f.registeredAtMs) ? f.registeredAtMs : null;
+      });
+      const at = now();
+      const windowMs = FRESH_PAIR_WINDOW_HOURS * 3600000;
+      if (regMs.every((m) => m != null && at - m >= 0 && at - m <= windowMs)) {
+        await flag(`fresh_${pairKey}`, 'FRESH_PAIR', { personKey: views[0].key, otherKey: views[1].key, pairKey, bonusKind: 'relative',
+          detail: { hoursSinceRegistration: regMs.map((m) => Math.floor((at - m) / 3600000)), windowHours: FRESH_PAIR_WINDOW_HOURS } });
       }
     }
     // M9: бир томон хатоси — қайта уриниш (иккала томон қайта юритилади: олган томон — duplicate, иккинчи грант йўқ).
@@ -759,16 +913,30 @@ function attachFamilyBonus(exportsObj, deps) {
       const { patch } = frozenView(ud, ps);
       if (Object.keys(patch).length) t.set(profRef, { uid: personKey, ...patch, updatedAt: ts() }, { merge: true });
       if (amount <= 0) return { result: 'skip', code: 'COUNT_CAP' };
-      if (dev.code) return { result: 'skip', code: dev.code };
-      t.set(stateRef, { relBonusCount: FV.increment(1), updatedAt: ts() }, { merge: true });
+      if (dev.code) return { result: 'skip', code: dev.code, takenBy: dev.takenBy };
+      // Бир Тошкент кунидаги қариндош бонуслари сони (RELATIVE_BURST белгиси учун; шу транзакцияда ўқилган ҳужжат).
+      const day = inc.tashkentDayKey(now());
+      const sd = ss.exists ? (ss.data() || {}) : {};
+      const dayCount = (sd.relBonusDay === day && Number.isInteger(sd.relBonusDayCount) ? sd.relBonusDayCount : 0) + 1;
+      t.set(stateRef, { relBonusCount: FV.increment(1), relBonusDay: day, relBonusDayCount: dayCount, updatedAt: ts() }, { merge: true });
       t.set(dev.ref, { programId: REL_PROGRAM, personKey, keyVersion: deviceKeys.KEY_VERSION, updatedAt: ts() }, { merge: true });
       const w = writeGrantInTx(t, {
         cfg, rb, grantRef, user: { ref: v.user.ref, id: us.id }, personKey, kind: 'relative', amount,
         buckets: { [BUCKET_SM]: amount }, extra: { ordinal: n, pairKey, relation: v.rel }, actor: 'system:family_bonus',
       });
-      return { result: 'granted', amount, validityDays: w.validityDays };
+      return { result: 'granted', amount, validityDays: w.validityDays, day, dayCount };
     });
     if (out.result === 'granted') await notify(v.user, 'granted', { amount: money(out.amount), days: out.validityDays });
+    if (out.code === 'DEVICE_TAKEN') {
+      const otherSide = String(pairKey || '').split('_').find((k) => k && k !== personKey) || '';
+      await flag(`dev_relative_${personKey}`, 'DEVICE_SHARED', { personKey, otherKey: out.takenBy || '', pairKey, bonusKind: 'relative',
+        detail: { samePair: !!out.takenBy && out.takenBy === otherSide } });
+    }
+    if (out.result === 'granted' && out.dayCount >= RELATIVE_BURST_PER_DAY) {
+      await flag(`burst_${personKey}_${out.day}`, 'RELATIVE_BURST', { personKey, bonusKind: 'relative',
+        detail: { day: out.day, dayCount: out.dayCount, threshold: RELATIVE_BURST_PER_DAY } });
+    }
+    delete out.takenBy;
     return out;
   }
 
@@ -776,6 +944,14 @@ function attachFamilyBonus(exportsObj, deps) {
   // M1 (эга 2026-12-25): бир кишига умрда БИТТА машина бонуси (грант id `ava_car_<personKey>`); бир машинага ҳам битта
   // (`car_bonus_plates/{plateKey}.status = activated`). Пул фақат мавжуд оқимда — AVA сервис ходими
   // (insuranceSubmitServiceReport: admin/superadmin ёки reporterPhones'даги staff/finance) ҳисоботида рақам келганда.
+  // `car.onePerPerson` (эга 2026-12-25: «ўчириб ёқиш қўй»; сукут true = юқоридаги M1 хулқи). ЎЧИҚ (false) бўлганда:
+  //   • фақат «бир машинага битта» қоидаси қолади (даъво `activated` — транзакцияда); бир одам бир нечта тасдиқланган
+  //     машинаси учун бир нечта бонус олиши мумкин;
+  //   • «эски даъво бўшайди» ИККАЛА режимда бир хил: бир киши бир вақтда битта ФАОЛЛАШМАГАН рақамни банд қилади (рақам
+  //     алмашса олдингиси `released`); фаоллашган даъво тегилмайди;
+  //   • грант id: одамнинг БИРИНЧИ машина гранти доим `ava_car_<personKey>`; кейингилари `ava_car_<plateKey>_<personKey>`.
+  //     Шунинг учун қайта ЁҚИЛГАНДА ўчиқ даврда олганлар ҳам «олган» ҳисобланади (ava_car_<personKey> бор) — янги бонус йўқ;
+  //     берилган грантлар ўзгармайди.
   /**
    * Машина рақами даъвоси: биринчи киритган ютади. Шу одамнинг олдинги ФАОЛЛАШМАГАН даъволари бўшатилади (`released`) —
    * бир киши бир вақтда битта рақамни банд қилади. Машина бонусини олган одам — янги даъво йўқ. Пул ҳали берилмайди.
@@ -786,15 +962,16 @@ function attachFamilyBonus(exportsObj, deps) {
     if (!personKey || !plateKey) return { result: 'skip', code: 'NO_PLATE' };
     const cfg = await readConfig();
     if (!engineActive(cfg) || !editableOf(cfg, 0).car.enabled) return { result: 'skip', code: 'PROGRAM_OFF' };
+    const onePerPerson = editableOf(cfg, 0).car.onePerPerson;
     const ref = db.collection(CAR_PLATES).doc(plateKey);
     const personGrantRef = db.collection(GRANTS).doc(`${CAR_PREFIX}_${personKey}`);
     const mineQ = db.collection(CAR_PLATES).where('personKey', '==', personKey).where('status', '==', 'claimed').limit(10);
     const r = await db.runTransaction(async (t) => {
       const [s, pg, mine] = await Promise.all([t.get(ref), t.get(personGrantRef), t.get(mineQ)]);
-      if (pg.exists) return { result: 'skip', code: 'ALREADY_HAD_CAR_BONUS' };
+      if (onePerPerson && pg.exists) return { result: 'skip', code: 'ALREADY_HAD_CAR_BONUS' };
       const x = s.exists ? (s.data() || {}) : null;
       const free = !x || x.status === 'released';
-      if (!free && x.personKey !== personKey) return { result: 'taken' };
+      if (!free && x.personKey !== personKey) return { result: 'taken', takenBy: String(x.personKey || '') };
       let released = 0;
       for (const d of mine.docs) {
         if (d.id === plateKey) continue;
@@ -807,6 +984,10 @@ function attachFamilyBonus(exportsObj, deps) {
       return { result: 'claimed', released };
     });
     log({ action: 'claimCarPlate', bonusKind: 'car', result: r.result, errorCode: r.code, released: r.released || 0, userId: tail(personKey) });
+    if (r.result === 'taken') {
+      await flag(`plate_${plateKey}_${personKey}`, 'PLATE_CONTESTED', { personKey, otherKey: r.takenBy || '', plateKey, bonusKind: 'car' });
+    }
+    delete r.takenBy;
     return r;
   }
 
@@ -834,14 +1015,21 @@ function attachFamilyBonus(exportsObj, deps) {
     const personKey = String(c0.personKey || '');
     const user = personKeyOf(personKey) ? await userDocByKey(personKey) : null;
     if (!user) return done({ result: 'not_eligible', code: 'NOT_ON_AVA' });
-    const grantRef = db.collection(GRANTS).doc(`${CAR_PREFIX}_${personKey}`);
+    const personGrantRef = db.collection(GRANTS).doc(`${CAR_PREFIX}_${personKey}`);
+    const plateGrantRef = db.collection(GRANTS).doc(`${CAR_PREFIX}_${plateKey}_${personKey}`);
     const profRef = db.collection(PROFILES).doc(personKey);
     const out = await db.runTransaction(async (t) => {
-      const [cs, gs, cl, us, ps] = await Promise.all([t.get(cfgRef), t.get(grantRef), t.get(claimRef), t.get(user.ref), t.get(profRef)]);
+      const [cs, gs, cl, us, ps, pgs] = await Promise.all([t.get(cfgRef), t.get(personGrantRef), t.get(claimRef), t.get(user.ref), t.get(profRef),
+        t.get(plateGrantRef)]);
       const cd = cl.exists ? (cl.data() || {}) : {};
       if (cd.status === 'activated') return { result: 'duplicate' };
-      if (gs.exists) return { result: 'not_eligible', code: 'ALREADY_HAD_CAR_BONUS' }; // M1: умрда битта
       const cfg = cs.exists ? (cs.data() || {}) : null;
+      // M1: умрда битта — фақат `car.onePerPerson` ёқиқ бўлса (сукут; конфиг ўқилмаса ҳам ёқиқ деб олинади).
+      const onePerPerson = !cfg || editableOf(cfg, 0).car.onePerPerson;
+      if (gs.exists && onePerPerson) return { result: 'not_eligible', code: 'ALREADY_HAD_CAR_BONUS' };
+      if (gs.exists && pgs.exists) return { result: 'duplicate' };
+      // Ўчиқ: одамнинг биринчи машина гранти — ava_car_<personKey>; кейингилари — ava_car_<plateKey>_<personKey>.
+      const grantRef = gs.exists ? plateGrantRef : personGrantRef;
       const gate = commonGate(cfg, 'car');
       if (gate) return { result: 'skip', code: gate };
       if (!cl.exists || cd.status !== 'claimed' || cd.personKey !== personKey || !us.exists) return { result: 'no_claim' };
@@ -895,6 +1083,12 @@ function attachFamilyBonus(exportsObj, deps) {
       registeredSince: TS.fromMillis(registration.registeredSinceMs) } };
   };
 
+  /** Сарф тўхташи ҳолати (админ кўриниши): ҳозирги ҳолат, қачондан, ёпилган оралиқлар (эскидан янгига, ≤ 200). */
+  const pauseViewOf = (d) => {
+    const p = inc.spendPauseOf(d && d.kind === CONFIG_ID ? d : null);
+    return { spendPaused: p.paused, spendPausedAtMs: p.sinceMs, spendPauses: p.intervals };
+  };
+
   exportsObj.adminGetFamilyBonusConfig = functions.https.onCall(async (data, context) => {
     const who = await requireRole(context, ['admin', 'superadmin']);
     const d = await readConfig();
@@ -902,7 +1096,7 @@ function attachFamilyBonus(exportsObj, deps) {
     const active = Math.max(0, counters.grantedAmount - counters.spentAmount - counters.expiredAmount - counters.revokedAmount - counters.forfeitedAmount);
     return {
       ok: true, exists: !!d, canEdit: who.role === 'superadmin', version: d && Number.isSafeInteger(d.version) ? d.version : 0,
-      grantsPaused: !!(d && d.grantsPaused === true), config: editableOf(d, now()), defaults: defaultConfig(now()), counters,
+      grantsPaused: !!(d && d.grantsPaused === true), ...pauseViewOf(d), config: editableOf(d, now()), defaults: defaultConfig(now()), counters,
       activeAmount: active, updatedAtMs: d && d.updatedAt && d.updatedAt.toMillis ? d.updatedAt.toMillis() : null,
       updatedBy: d && d.updatedBy ? tail(d.updatedBy) : '',
     };
@@ -922,12 +1116,14 @@ function attachFamilyBonus(exportsObj, deps) {
 
   exportsObj.adminSetFamilyBonusConfig = functions.https.onCall(async (data, context) => {
     const who = await requireRole(context, ['superadmin']);
-    let clean;
-    try {
-      clean = validateFamilyBonusConfig(data && data.config);
-    } catch (e) {
-      throw fail('invalid-argument', e.code || 'VALIDATION');
-    }
+    const validated = (input) => {
+      try {
+        return validateFamilyBonusConfig(input);
+      } catch (e) {
+        throw fail('invalid-argument', e.code || 'VALIDATION');
+      }
+    };
+    validated(data && data.config); // хато кириш — транзакциясиз рад
     const reason = reasonOf(data);
     const out = await db.runTransaction(async (t) => {
       const s = await t.get(cfgRef);
@@ -935,6 +1131,9 @@ function attachFamilyBonus(exportsObj, deps) {
       if (cur && cur.kind !== CONFIG_ID) throw fail('failed-precondition', 'CONFIG_NOT_FOUND');
       baseVersionOk(data, cur);
       const before = cur ? editableOf(cur, now()) : null;
+      // Ихтиёрий майдонлар (relative.ageGap, car.onePerPerson) юборилмаса — жорий сақланган қиймат қолади (эски админ
+      // бандли уларни сукутга қайтариб юбормасин).
+      const clean = validated(keepOptional(data.config, before));
       if (before && stable(before) === stable(clean)) return { changed: false, version: cur.version || 0 };
       const version = (cur && Number.isSafeInteger(cur.version) ? cur.version : 0) + 1;
       const keys = changedKeys(before, clean);
@@ -945,7 +1144,8 @@ function attachFamilyBonus(exportsObj, deps) {
         ...(cur ? {} : { createdAt: ts(), createdBy: who.uid, counters: { grantedAmount: 0, grantedCount: 0, spentAmount: 0, expiredAmount: 0, revokedAmount: 0, forfeitedAmount: 0 } }),
       }, { merge: true });
       t.create(db.collection(VERSIONS).doc(`${CONFIG_ID}_v${version}`), {
-        key: CONFIG_ID, version, kind: 'config', config: stored, grantsPaused, reason, changedKeys: keys, actor: who.uid, at: ts(),
+        key: CONFIG_ID, version, kind: 'config', config: stored, grantsPaused, spendPaused: !!(cur && cur.spendPaused === true),
+        reason, changedKeys: keys, actor: who.uid, at: ts(),
       });
       t.create(db.collection(ADMIN_AUDIT).doc(), {
         kind: 'family_bonus_config', action: 'familyBonusConfig', actor: who.uid, target: `${PROGRAMS}/${CONFIG_ID}`, version,
@@ -972,7 +1172,7 @@ function attachFamilyBonus(exportsObj, deps) {
       t.update(cfgRef, { grantsPaused: paused, version, updatedAt: ts(), updatedBy: who.uid });
       t.create(db.collection(VERSIONS).doc(`${CONFIG_ID}_v${version}`), {
         key: CONFIG_ID, version, kind: 'pause', config: toStored(editableOf(cur, now())),
-        grantsPaused: paused, reason, changedKeys: ['grantsPaused'], actor: who.uid, at: ts(),
+        grantsPaused: paused, spendPaused: cur.spendPaused === true, reason, changedKeys: ['grantsPaused'], actor: who.uid, at: ts(),
       });
       t.create(db.collection(ADMIN_AUDIT).doc(), {
         kind: 'family_bonus_pause', action: 'familyBonusPause', actor: who.uid, target: `${PROGRAMS}/${CONFIG_ID}`, version,
@@ -982,6 +1182,165 @@ function attachFamilyBonus(exportsObj, deps) {
     });
     log({ action: 'adminSetFamilyBonusPaused', actor: tail(who.uid), paused, result: out.changed ? 'changed' : 'unchanged', version: out.version });
     return { ok: true, changed: out.changed, version: out.version };
+  });
+
+  /**
+   * САРФНИ тўхтатиш / давом эттириш (эга 2026-12-25 «тўхтатиш тугмаси»; янги бонус беришни тўхтатиш — алоҳида
+   * adminSetFamilyBonusPaused). data: { paused: bool, reason: 3…300, baseVersion?: int } → { ok, changed, version }.
+   * Фақат superadmin. Тўхтаганда оилавий бонус (3 тур) буюртмаларга қўлланмайди (ягона дарвоза — spendRulesOf); берилган
+   * грантлар, қайтариш/бекор қилиш — ўзгармайди. «Тўхтатилган кунлар қайтарилсин»: давом эттирилганда оралиқ
+   * `spendPauses`га ёзилади — грант муддати ўқиш пайтида шунча сурилади (incentives.effectiveExpiry); грантлар оммавий
+   * ЯНГИЛАНМАЙДИ. Икки марта босиш — ўзгаришсиз (changed:false). Конфиг ҳужжатига ёзув — фақат шу тугма (hotspot эмас).
+   * Оралиқлар ≤ SPEND_PAUSE_INTERVALS_MAX: ошса энг яқин икки қўшни оралиқ бирлаштирилади (орасидаги вақт ҳам тўхтаган
+   * деб олинади — фойдаланувчи фойдасига; error даражасида лог).
+   */
+  exportsObj.adminSetFamilyBonusSpendPaused = functions.https.onCall(async (data, context) => {
+    const who = await requireRole(context, ['superadmin']);
+    if (typeof (data && data.paused) !== 'boolean') throw fail('invalid-argument', 'VALIDATION_paused');
+    const paused = data.paused;
+    const reason = reasonOf(data);
+    const out = await db.runTransaction(async (t) => {
+      const s = await t.get(cfgRef);
+      const cur = s.exists ? (s.data() || {}) : null;
+      if (!cur || cur.kind !== CONFIG_ID) throw fail('failed-precondition', 'CONFIG_NOT_FOUND');
+      baseVersionOk(data, cur);
+      if ((cur.spendPaused === true) === paused) return { changed: false, version: cur.version || 0 };
+      const version = (Number.isSafeInteger(cur.version) ? cur.version : 0) + 1;
+      const at = now();
+      const patch = { spendPaused: paused, version, updatedAt: ts(), updatedBy: who.uid };
+      let interval = null;
+      let merged = 0;
+      if (paused) {
+        patch.spendPausedAtMs = at;
+      } else {
+        patch.spendPausedAtMs = null;
+        const startMs = Number.isSafeInteger(cur.spendPausedAtMs) ? cur.spendPausedAtMs : null; // йўқ (қўлда бузилган) — оралиқ ёзилмайди
+        if (startMs != null) {
+          interval = { startMs, endMs: Math.max(at, startMs + 1) };
+          const list = [...inc.spendPauseOf(cur).intervals, interval].sort((a, b) => a.startMs - b.startMs);
+          while (list.length > inc.SPEND_PAUSE_INTERVALS_MAX) {
+            let k = 0;
+            for (let i = 1; i < list.length - 1; i++) {
+              if (list[i + 1].startMs - list[i].endMs < list[k + 1].startMs - list[k].endMs) k = i;
+            }
+            list.splice(k, 2, { startMs: list[k].startMs, endMs: Math.max(list[k].endMs, list[k + 1].endMs) });
+            merged += 1;
+          }
+          patch.spendPauses = list;
+        }
+      }
+      t.update(cfgRef, patch);
+      t.create(db.collection(VERSIONS).doc(`${CONFIG_ID}_v${version}`), {
+        key: CONFIG_ID, version, kind: 'spend_pause', config: toStored(editableOf(cur, now())),
+        grantsPaused: cur.grantsPaused === true, spendPaused: paused, reason, changedKeys: ['spendPaused'], actor: who.uid, at: ts(),
+        atMs: at, ...(interval ? { interval, pausedMs: interval.endMs - interval.startMs } : {}),
+      });
+      t.create(db.collection(ADMIN_AUDIT).doc(), {
+        kind: 'family_bonus_spend_pause', action: 'familyBonusSpendPause', actor: who.uid, target: `${PROGRAMS}/${CONFIG_ID}`, version,
+        before: { spendPaused: cur.spendPaused === true }, after: { spendPaused: paused }, changedKeys: ['spendPaused'], reason,
+        ...(interval ? { interval } : {}), at: ts(),
+      });
+      return { changed: true, version, merged, pausedMs: interval ? interval.endMs - interval.startMs : null };
+    });
+    log({ action: 'adminSetFamilyBonusSpendPaused', actor: tail(who.uid), paused, result: out.changed ? 'changed' : 'unchanged',
+      version: out.version, pausedMs: out.pausedMs });
+    if (out.merged) {
+      console.error(JSON.stringify({ module: 'family_bonus', action: 'adminSetFamilyBonusSpendPaused', result: 'intervals_merged',
+        errorCode: 'FAMILY_BONUS_SPEND_PAUSE_INTERVALS_MERGED', merged: out.merged }));
+    }
+    return { ok: true, changed: out.changed, version: out.version };
+  });
+
+  /**
+   * Рўйхат ва ҳисоботлар (эга 2026-12-25). Ўқиш ЧЕКЛАНГАН — скан/N+1 йўқ (1 000 000 фойдаланувчи):
+   *   top    — `incentive_profiles` битта индексли сўров (familyBonus.grantedAmount desc, limit 50); берилган сумма (брутто);
+   *   daily  — охирги 30 Тошкент куни: кунлик ҳисоблагич ҳужжатлари id бўйича (30 × 16);
+   *   flags  — «шубҳали» белгилар (ФАҚАТ маълумот), lastAtMs desc, саҳифалаб (limit ≤ 100, cursor {atMs,id});
+   *   expiry — битта фойдаланувчининг оилавий бонус грантлари АМАЛДАГИ муддати билан (тўхтаган кунлар қайтарилган).
+   * admin + superadmin (ўқиш). Йиғмалар ёзилган пайтдан бошланади (backfill йўқ).
+   */
+  const numOf = (v) => (Number.isSafeInteger(v) ? v : 0);
+  const kindSums = (o) => {
+    const x = isObj(o) ? o : {};
+    return { grantedAmount: numOf(x.grantedAmount), grantedCount: numOf(x.grantedCount) };
+  };
+  async function reportTop() {
+    const snap = await db.collection(PROFILES).orderBy('familyBonus.grantedAmount', 'desc').limit(REPORT_TOP_LIMIT).get();
+    return snap.docs.map((d) => {
+      const f = (d.data() || {}).familyBonus || {};
+      return {
+        phone: d.id, ...kindSums(f), registration: kindSums(f.registration), relative: kindSums(f.relative), car: kindSums(f.car),
+        lastGrantAtMs: Number.isSafeInteger(f.lastGrantAtMs) ? f.lastGrantAtMs : null,
+      };
+    }).filter((r) => r.grantedAmount > 0);
+  }
+  async function reportDaily() {
+    const at = now();
+    const days = Array.from({ length: REPORT_DAYS }, (_, i) => inc.tashkentDayKey(at - i * DAY_MS));
+    const by = await inc.readProgramDayCounters(db, CONFIG_ID, days);
+    return days.map((day) => {
+      const c = by[day] || {};
+      return {
+        day, ...kindSums(c), registration: kindSums(c.registration), relative: kindSums(c.relative), car: kindSums(c.car),
+        spentAmount: numOf(c.spentAmount), refundedAmount: numOf(c.refundedAmount), expiredAmount: numOf(c.expiredAmount),
+      };
+    });
+  }
+  async function reportFlags(data) {
+    const limit = data.limit === undefined || data.limit === null ? REPORT_FLAGS_LIMIT_DEFAULT : data.limit;
+    if (!isInt(limit, 1, REPORT_FLAGS_LIMIT_MAX)) throw fail('invalid-argument', 'VALIDATION_limit');
+    let q = db.collection(FLAGS);
+    if (data.signal !== undefined && data.signal !== null) {
+      if (!FLAG_SIGNALS.includes(data.signal)) throw fail('invalid-argument', 'VALIDATION_signal');
+      q = q.where('signal', '==', data.signal);
+    }
+    q = q.orderBy('lastAtMs', 'desc').orderBy(admin.firestore.FieldPath.documentId(), 'desc');
+    if (data.cursor !== undefined && data.cursor !== null) {
+      const c = data.cursor;
+      if (!isObj(c) || !Number.isSafeInteger(c.atMs) || typeof c.id !== 'string' || !FLAG_ID_RE.test(c.id)) throw fail('invalid-argument', 'VALIDATION_cursor');
+      q = q.startAfter(c.atMs, c.id);
+    }
+    const docs = (await q.limit(limit + 1).get()).docs;
+    const page = docs.slice(0, limit);
+    const flags = page.map((d) => {
+      const x = d.data() || {};
+      return {
+        id: d.id, signal: String(x.signal || ''), phone: String(x.personKey || ''), otherPhone: String(x.otherKey || ''),
+        plateKey: String(x.plateKey || ''), pairKey: String(x.pairKey || ''), bonusKind: String(x.bonusKind || ''),
+        count: numOf(x.count), firstAtMs: Number.isSafeInteger(x.firstAtMs) ? x.firstAtMs : null,
+        lastAtMs: Number.isSafeInteger(x.lastAtMs) ? x.lastAtMs : null, detail: isObj(x.detail) ? x.detail : {},
+      };
+    });
+    const last = page[page.length - 1];
+    const nextCursor = docs.length > limit && last ? { atMs: numOf((last.data() || {}).lastAtMs), id: last.id } : null;
+    return { flags, nextCursor, signals: [...FLAG_SIGNALS] };
+  }
+  async function reportExpiry(data) {
+    const key = personKeyOf(data.phone);
+    if (!key) throw fail('invalid-argument', 'VALIDATION_phone');
+    const [cfg, view] = await Promise.all([readConfig(), inc.readGrantExpiryView(db, [key, key.slice(3)], now())]);
+    return {
+      spendPaused: pauseViewOf(cfg).spendPaused,
+      grants: view.grants.filter((g) => g.programId === CONFIG_ID).map((g) => ({
+        grantId: g.grantId, bonusKind: g.bonusKind, status: g.status, expiresAtMs: g.expiresAtMs, baseExpiresAtMs: g.baseExpiresAtMs,
+        extraDays: g.extraDays, frozen: g.frozen,
+      })),
+    };
+  }
+  exportsObj.adminGetFamilyBonusReport = functions.https.onCall(async (data, context) => {
+    const who = await requireRole(context, ['admin', 'superadmin']);
+    const started = now();
+    const input = isObj(data) ? data : {};
+    const part = input.part;
+    if (!REPORT_PARTS.includes(part)) throw fail('invalid-argument', 'VALIDATION_part');
+    let out;
+    if (part === 'top') out = { top: await reportTop() };
+    else if (part === 'daily') out = { days: await reportDaily() };
+    else if (part === 'flags') out = await reportFlags(input);
+    else out = await reportExpiry(input);
+    const rows = (out.top || out.days || out.flags || out.grants || []).length;
+    log({ action: 'adminGetFamilyBonusReport', actor: tail(who.uid), part, result: 'ok', rows, durationMs: now() - started });
+    return { ok: true, part, ...out };
   });
 
   exportsObj.adminListFamilyBonusVersions = functions.https.onCall(async (data, context) => {
@@ -996,8 +1355,9 @@ function attachFamilyBonus(exportsObj, deps) {
       const x = s.data() || {};
       return {
         version: x.version, atMs: x.at && x.at.toMillis ? x.at.toMillis() : null, by: tail(x.actor), reason: x.reason || '',
-        changedKeys: Array.isArray(x.changedKeys) ? x.changedKeys : [], kind: x.kind === 'pause' ? 'pause' : 'config',
+        changedKeys: Array.isArray(x.changedKeys) ? x.changedKeys : [], kind: ['pause', 'spend_pause'].includes(x.kind) ? x.kind : 'config',
         stage: (x.config && x.config.stage) || (d && d.stage) || 'off', grantsPaused: x.grantsPaused === true,
+        spendPaused: x.spendPaused === true,
       };
     });
     return { ok: true, versions };
@@ -1008,7 +1368,10 @@ function attachFamilyBonus(exportsObj, deps) {
 
 module.exports = {
   attachFamilyBonus, forfeitActiveIncentiveGrants, readFamilyBonusCounters, releaseCarPlateClaimsForPerson,
-  validateFamilyBonusConfig, defaultConfig, editableOf, changedKeys, tierAmount, ageCheck, ageGapCheck, AGE_GAP_YEARS, engineActive, stageAllows,
+  validateFamilyBonusConfig, defaultConfig, editableOf, ageGapOf, keepOptional, changedKeys, tierAmount, ageCheck, ageGapCheck, AGE_GAP_YEARS,
+  AGE_GAP_MIN, AGE_GAP_MAX, engineActive, stageAllows,
+  FLAGS, FLAG_SIGNALS, RELATIVE_BURST_PER_DAY, FRESH_PAIR_WINDOW_HOURS, REPORT_PARTS, REPORT_TOP_LIMIT, REPORT_DAYS,
+  REPORT_FLAGS_LIMIT_DEFAULT, REPORT_FLAGS_LIMIT_MAX,
   spendRulesOf, applySpendRules, orderCapOf, readSpendRules, planWithRules, carBucketOf, personKeyOf, tashkentDayStartMs, errorMessages,
   CONFIG_ID, VERSIONS, CAR_PLATES, STAGES, KINDS, RETRIES, FAMILY_BONUS_RETRY_MAX, ALL_RELATIONS, CAR_CATEGORIES, WAIT_CODES, REG_PREFIX, CAR_PREFIX, NOTICE,
 };

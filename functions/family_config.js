@@ -67,6 +67,11 @@ const DEFAULTS = Object.freeze({
   replaceHolidayBirthdayPush: true,
 });
 
+/** `limits` чегаралари [энг кам, энг кўп] — ЯГОНА манба: текширув, нормаллаш ва админ экрани (adminGetFamilyNetworkSettings). */
+const LIMIT_BOUNDS = Object.freeze({
+  photosPerMessage: Object.freeze([1, 2000]), photosPerPerson: Object.freeze([1, 2000]), messagesPerDayMax: Object.freeze([1, 1000]),
+});
+
 const USER_DEFAULTS = Object.freeze({ bdMode: 'auto', bdDayOf: true, ceremonyMode: 'auto', msgPush: true, pinnedNodeIds: Object.freeze([]) });
 const BD_MODES = Object.freeze(['auto', 'close', 'all', 'off']);
 const CEREMONY_MODES = Object.freeze(['auto', 'off']);
@@ -149,6 +154,8 @@ function offsetsList(v, max) {
   return s.length === v.length ? s : null;
 }
 
+const limitOk = (key, v) => isInt(v, LIMIT_BOUNDS[key][0], LIMIT_BOUNDS[key][1]);
+
 /** Админ киритган созламани текшириш (бутун ҳужжат; номаълум калит — хато). */
 function validateSettings(s) {
   const errors = [];
@@ -165,9 +172,9 @@ function validateSettings(s) {
   if (!list(s.internalPhones, PHONE_RE)) errors.push('INTERNAL_PHONES_INVALID internalPhones');
   if (!list(s.pilotDistrictIds, DISTRICT_RE)) errors.push('PILOT_DISTRICTS_INVALID pilotDistrictIds');
   if (s.limits !== undefined) {
-    if (!isObj(s.limits) || !isInt(s.limits.photosPerMessage, 1, 2000) || !isInt(s.limits.photosPerPerson, 1, 2000)
-      || (s.limits.messagesPerDayMax !== undefined && !isInt(s.limits.messagesPerDayMax, 1, 1000))
-      || Object.keys(s.limits).some((k) => !['photosPerMessage', 'photosPerPerson', 'messagesPerDayMax'].includes(k))) errors.push('LIMITS_INVALID limits');
+    if (!isObj(s.limits) || !limitOk('photosPerMessage', s.limits.photosPerMessage) || !limitOk('photosPerPerson', s.limits.photosPerPerson)
+      || (s.limits.messagesPerDayMax !== undefined && !limitOk('messagesPerDayMax', s.limits.messagesPerDayMax))
+      || Object.keys(s.limits).some((k) => !Object.keys(LIMIT_BOUNDS).includes(k))) errors.push('LIMITS_INVALID limits');
   }
   if (s.levelOffsets !== undefined) {
     if (!isObj(s.levelOffsets) || !['1', '2', '3', '4'].every((k) => offsetsList(s.levelOffsets[k], 30))
@@ -197,9 +204,9 @@ function normalizeSettings(raw) {
     internalPhones: list(r.internalPhones, PHONE_RE),
     pilotDistrictIds: list(r.pilotDistrictIds, DISTRICT_RE),
     limits: {
-      photosPerMessage: isInt(lim.photosPerMessage, 1, 2000) ? lim.photosPerMessage : DEFAULTS.limits.photosPerMessage,
-      photosPerPerson: isInt(lim.photosPerPerson, 1, 2000) ? lim.photosPerPerson : DEFAULTS.limits.photosPerPerson,
-      messagesPerDayMax: isInt(lim.messagesPerDayMax, 1, 1000) ? lim.messagesPerDayMax : DEFAULTS.limits.messagesPerDayMax,
+      photosPerMessage: limitOk('photosPerMessage', lim.photosPerMessage) ? lim.photosPerMessage : DEFAULTS.limits.photosPerMessage,
+      photosPerPerson: limitOk('photosPerPerson', lim.photosPerPerson) ? lim.photosPerPerson : DEFAULTS.limits.photosPerPerson,
+      messagesPerDayMax: limitOk('messagesPerDayMax', lim.messagesPerDayMax) ? lim.messagesPerDayMax : DEFAULTS.limits.messagesPerDayMax,
     },
     levelOffsets: lo,
     level4Push: r.level4Push === true,
@@ -371,6 +378,26 @@ function attachFamilyConfig(exportsObj, deps) {
   };
   const pickClean = (raw) => { const n = { ...normalizeSettings(raw) }; delete n.version; return n; };
 
+  /**
+   * Админ: жорий созлама (ЎҚИШ; админ экрани «Оила тармоғи: чегаралар» — эга 2026-12-25). 1 ўқиш, ёзув йўқ.
+   * → { ok, exists, version, settings (нормалланган, `version`сиз — айнан `adminSetFamilyNetworkSettings` қабул қиладиган
+   * шакл: экран фақат `limits`ни алмаштириб, қолганини шу ҳолича қайтаради), defaults{limits}, bounds, updatedAtMs, updatedBy }.
+   */
+  exportsObj.adminGetFamilyNetworkSettings = functions.https.onCall(async (data, context) => {
+    const actor = await requireAdmin(context);
+    const snap = await settingsRef().get();
+    const raw = snap.exists ? (snap.data() || {}) : null;
+    const version = raw && Number.isInteger(raw.version) ? raw.version : 0;
+    log({ action: 'adminGetFamilyNetworkSettings', result: 'ok', user: String(actor).slice(-4), version });
+    return {
+      ok: true, exists: snap.exists, version, settings: pickClean(raw),
+      defaults: { limits: { ...DEFAULTS.limits } },
+      bounds: Object.fromEntries(Object.entries(LIMIT_BOUNDS).map(([k, b]) => [k, [...b]])),
+      updatedAtMs: raw && raw.updatedAt && typeof raw.updatedAt.toMillis === 'function' ? raw.updatedAt.toMillis() : null,
+      updatedBy: raw && raw.updatedBy ? `***${String(raw.updatedBy).slice(-4)}` : '',
+    };
+  });
+
   /** Админ: бутун созлама (ЯГОНА ёзиш йўли), версия CAS, admin_audit (§41). */
   exportsObj.adminSetFamilyNetworkSettings = functions.https.onCall(async (data, context) => {
     const actor = await requireAdmin(context);
@@ -433,5 +460,5 @@ module.exports = {
   levelOf, stageAllows, validateSettings, normalizeSettings, normalizeUserSettings, validateUserPatch, birthdayDecision,
   ceremonyDecision, remindOf, editPushClass, notifyKindFor, pushAllowed, summaryDayFor, inRobotPushWindow, inSummaryWindow,
   minuteOfDay, dayKeyOf,
-  SETTINGS_DOC, USER_SETTINGS, STAGE_KEYS, MESSAGE_TYPES, REMIND_TYPES, CALM_TYPES, TECH, DEFAULTS, USER_DEFAULTS, ERRORS, DAY_MS,
+  SETTINGS_DOC, USER_SETTINGS, STAGE_KEYS, MESSAGE_TYPES, REMIND_TYPES, CALM_TYPES, TECH, DEFAULTS, LIMIT_BOUNDS, USER_DEFAULTS, ERRORS, DAY_MS,
 };

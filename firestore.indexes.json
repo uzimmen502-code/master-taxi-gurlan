@@ -2926,6 +2926,14 @@
       ]
     },
     {
+      "collectionGroup": "family_bonus_flags",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "signal", "order": "ASCENDING" },
+        { "fieldPath": "lastAtMs", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "incentive_grants",
       "queryScope": "COLLECTION",
       "fields": [

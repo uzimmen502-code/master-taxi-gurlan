@@ -22,7 +22,11 @@ const Set<String> kOpsReportOwnerPhones = {'998912778777'};
 const String kOpsReportNewsSource = 'ops_cost_report';
 
 /// Сервер ёзадиган детерминистик admin_news ҳужжати (`NEWS_DOC_ID`): Профил қаторидаги «янги ҳисобот» белгиси
-/// учун манба (`reportDate`). Rules: admin_news `read: true` — 1 ўқиш, фақат эга рақамида.
+/// учун манба (`reportDate`). 1 ўқиш, фақат эга рақамида. Rules (firestore.rules — манба rel/*-srv, 2026-12-25):
+/// `allow read: if isAdmin() || (isAuth() && targetUserId == '') || adminNewsIsMine(targetUserId)` — ҳужжат
+/// `targetUserId` = эга рақами, шунинг учун эга (ва admin/superadmin) ўқийди; ҳужжат ҳали йўқ бўлса get →
+/// permission-denied (resource null) — catch, белги йўқ. Бу коллекция ҲАММАГА ОЧИҚ ЭМАС (эски rules нусхасида
+/// `read: true` ёзилгани адаштирмасин).
 const String kOpsReportNewsDocId = 'ops_cost_report_daily';
 
 bool opsCostReportPushOpens({String type = '', String screen = '', String source = ''}) =>

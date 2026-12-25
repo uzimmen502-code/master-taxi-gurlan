@@ -13,8 +13,8 @@
  *  - Fayldan oldin u ishlatadigan barcha demo-* loyihalarning ma'lumoti
  *    tozalanadi (emulator REST DELETE) — oldingi fayl qoldig'i ta'sir qilmaydi.
  *  - FIREBASE_AUTH_EMULATOR_HOST faqat `--only firestore,auth` talab qilgan testlarga.
- *  - FIREBASE_STORAGE_EMULATOR_HOST faqat storage_* testlariga beriladi
- *    (qolganlari o'z «yo'q» standartini kutadi).
+ *  - FIREBASE_STORAGE_EMULATOR_HOST faqat storage_* testlariga va STORAGE_EXTRA ro'yxatidagi
+ *    fayllarga beriladi (qolganlari o'z «yo'q» standartini kutadi).
  *  - Har faylga emulator_tx_retry_preload.js yuklanadi (emulator «Transaction is invalid or
  *    closed» artefakti ishlab chiqarish SDK kabi qayta uriladi; biznes xatolar o'zgarmaydi).
  *  - Natija: har fayl PASS/FAIL, jami, va --json <fayl> bo'lsa JSON.
@@ -55,6 +55,11 @@ const AUTH_HOST = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 // emulators:exec --project qiymati. Storage emulatorining cross-service `firestore.get()`
 // qoidalari Firestore'ni SHU loyihada o'qiydi — storage testlari shu loyihada ishlashi shart.
 const EXEC_PROJECT = process.env.GCLOUD_PROJECT;
+// Nomi storage_ bilan boshlanmaydi, lekin Storage emulatorisiz ishlamaydigan to'plamlar (2026-12-25, ega «tuzat»):
+// avval umumiy yurgizishda emulator berilmay yiqilardi (alohida — o'tardi). Aniq ro'yxat — boshqa testlar
+// «Storage yo'q» standartini kutishda davom etadi.
+const STORAGE_EXTRA = new Set(['family_album_storage_cf.test.js', 'migrate_tv_media_phone_free_s1_cf.test.js']);
+const needsStorage = (file) => /^storage_/.test(file) || STORAGE_EXTRA.has(file);
 
 // package.json: test fayl -> --project
 const projectByFile = {};
@@ -84,12 +89,12 @@ function runOne(file, src) {
     // Auth emulator faqat sarlavhasida `--only firestore,auth` deb yozilgan testlarga
     // (admin PIN / custom token / setCustomUserClaims). Qolganlari uni kutmaydi.
     delete env.FIREBASE_AUTH_EMULATOR_HOST;
-    if (AUTH_HOST && /--only firestore,auth/.test(src)) env.FIREBASE_AUTH_EMULATOR_HOST = AUTH_HOST;
+    if (AUTH_HOST && /--only firestore,(storage,)?auth/.test(src)) env.FIREBASE_AUTH_EMULATOR_HOST = AUTH_HOST;
     delete env.GCLOUD_PROJECT;
     delete env.GOOGLE_CLOUD_PROJECT;
     delete env.FIREBASE_CONFIG;
     if (projectByFile[file]) env.GCLOUD_PROJECT = projectByFile[file];
-    if (!/^storage_/.test(file)) delete env.FIREBASE_STORAGE_EMULATOR_HOST;
+    if (!needsStorage(file)) delete env.FIREBASE_STORAGE_EMULATOR_HOST;
     else {
       if (ST_HOST) env.FIREBASE_STORAGE_EMULATOR_HOST = ST_HOST;
       if (EXEC_PROJECT) env.GCLOUD_PROJECT = EXEC_PROJECT;
@@ -118,7 +123,7 @@ function runOne(file, src) {
     const src = fs.readFileSync(path.join(TEST_DIR, file), 'utf8');
     const projects = new Set(src.match(/demo-[a-z0-9-]+/g) || []);
     if (projectByFile[file]) projects.add(projectByFile[file]);
-    if (/^storage_/.test(file) && EXEC_PROJECT) projects.add(EXEC_PROJECT);
+    if (needsStorage(file) && EXEC_PROJECT) projects.add(EXEC_PROJECT);
     for (const p of projects) await clearProject(p);
     const r = await runOne(file, src);
     const ok = r.code === 0;

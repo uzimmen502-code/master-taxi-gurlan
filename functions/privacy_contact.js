@@ -49,11 +49,11 @@ const MESSAGES = Object.freeze({
   },
   PHONE_LOGIN_REQUIRED: {
     uz_Cyrl: 'Рақамни кўриш учун телефон рақамингиз билан киринг.',
-    uz_Latn: 'Raqamni ko\'rish uchun telefon raqamingiz bilan kiring.',
+    uz_Latn: 'Raqamni köriş uçun telefon raqamingiz bilan kiring.',
     ru: 'Чтобы увидеть номер, войдите по номеру телефона.',
   },
   INVALID_REQUEST: {
-    uz_Cyrl: 'Сўров нотўғри.', uz_Latn: 'So\'rov noto\'g\'ri.', ru: 'Неверный запрос.',
+    uz_Cyrl: 'Сўров нотўғри.', uz_Latn: 'Sörov notöğri.', ru: 'Неверный запрос.',
   },
   TARGET_NOT_FOUND: {
     uz_Cyrl: 'Эълон топилмади.', uz_Latn: 'E\'lon topilmadi.', ru: 'Объявление не найдено.',
@@ -62,18 +62,18 @@ const MESSAGES = Object.freeze({
     uz_Cyrl: 'Эълон ҳозир фаол эмас.', uz_Latn: 'E\'lon hozir faol emas.', ru: 'Объявление сейчас неактивно.',
   },
   CONTACT_HIDDEN: {
-    uz_Cyrl: 'Эгаси рақамини яширган.', uz_Latn: 'Egasi raqamini yashirgan.', ru: 'Владелец скрыл номер.',
+    uz_Cyrl: 'Эгаси рақамини яширган.', uz_Latn: 'Egasi raqamini yaşirgan.', ru: 'Владелец скрыл номер.',
   },
   REVEAL_LIMIT: {
     uz_Cyrl: 'Бугун рақам кўриш чегарасига етдингиз. Эртага қайта уриниб кўринг.',
-    uz_Latn: 'Bugun raqam ko\'rish chegarasiga yetdingiz. Ertaga qayta urinib ko\'ring.',
+    uz_Latn: 'Bugun raqam köriş çegarasiga yetdingiz. Ertaga qayta urinib köring.',
     ru: 'Сегодня лимит просмотра номеров исчерпан. Попробуйте завтра.',
   },
   OWNER_NOT_FOUND: {
     uz_Cyrl: 'Канал топилмади.', uz_Latn: 'Kanal topilmadi.', ru: 'Канал не найден.',
   },
   SELF_FOLLOW: {
-    uz_Cyrl: 'Ўзингизга обуна бўла олмайсиз.', uz_Latn: 'O\'zingizga obuna bo\'la olmaysiz.', ru: 'Нельзя подписаться на себя.',
+    uz_Cyrl: 'Ўзингизга обуна бўла олмайсиз.', uz_Latn: 'Özingizga obuna böla olmaysiz.', ru: 'Нельзя подписаться на себя.',
   },
 });
 

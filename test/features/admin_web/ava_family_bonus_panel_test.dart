@@ -38,7 +38,7 @@ class _Fake extends AdminFamilyBonusService {
       'canEdit': canEdit,
       'version': version,
       'grantsPaused': paused,
-      'config': const FamilyBonusConfig(stage: 'internal', budgetReference: 5000000).toMap(),
+      'config': const FamilyBonusConfig(stage: 'public', budgetReference: 5000000).toMap(),
       'defaults': const FamilyBonusConfig().toMap(),
       'counters': {
         'grantedAmount': granted,
@@ -177,10 +177,22 @@ void main() {
     expect(base, 3);
     expect(reason, 'Пилот учун оширилди');
     expect(cfg.registrationAmount, 60000);
-    expect(cfg.stage, 'internal');
+    expect(cfg.stage, 'public');
+    expect(cfg.toMap().containsKey('internalPhones'), isFalse);
     expect(cfg.toMap()['relative']['tiers'], [{'count': 5, 'amount': 10000}]);
     expect(_text(t, 'fb_msg').data, 'Сақланди: версия 4.');
     expect(f.gets, 2);
+  });
+
+  testWidgets('H1 (эга 2026-12-25): босқич фақат Ўчиқ / Ҳамма учун; ички синов рақамлари ва пилот туманлари майдони йўқ', (t) async {
+    final f = _Fake();
+    await _pump(t, AvaFamilyBonusPanel(service: f));
+    expect(find.byKey(const ValueKey('fb_stage_off')), findsOneWidget);
+    expect(find.byKey(const ValueKey('fb_stage_public')), findsOneWidget);
+    expect(find.byKey(const ValueKey('fb_stage_internal')), findsNothing);
+    expect(find.byKey(const ValueKey('fb_stage_pilot')), findsNothing);
+    expect(find.byKey(const ValueKey('fb_phones')), findsNothing);
+    expect(find.byKey(const ValueKey('fb_districts')), findsNothing);
   });
 
   testWidgets('нотўғри поғона (ўсмайди) — хато кўринади, сақлаш ўчиқ; қатор қўшиш/олиб ташлаш', (t) async {

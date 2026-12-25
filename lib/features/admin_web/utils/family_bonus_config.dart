@@ -5,8 +5,9 @@
 /// Пул — бутун сўм (`int`), float йўқ (§8).
 library;
 
-/// Босқичлар (§42): OFF → INTERNAL → PILOT → PUBLIC.
-const kFamilyBonusStages = ['off', 'internal', 'pilot', 'public'];
+/// Босқичлар: фақат ЎЧИҚ ёки ҲАММА УЧУН (эга 2026-12-25, H1: ички синов/пилот ойнаси йўқ — назорат «Тўхтатиш» орқали).
+/// Сервер `STAGES` билан бир хил; эски `internal`/`pilot` қиймати келса — `off` деб ўқилади.
+const kFamilyBonusStages = ['off', 'public'];
 
 /// Қариндошлик турлари (эга 12-24 D2: + бобо, буви, набира). Тартиб — формада кўрсатиш тартиби.
 const kFamilyBonusRelations = [
@@ -25,11 +26,8 @@ const kFamilyBonusDefaultBudget = 200000000000;
 
 const kFamilyBonusMaxBudget = 10000000000000;
 const kFamilyBonusMaxTiers = 10;
-const kFamilyBonusMaxListItems = 50;
 const kFamilyBonusReasonMin = 3;
 const kFamilyBonusReasonMax = 300;
-
-final _kPhoneRe = RegExp(r'^998\d{9}$');
 
 /// Поғона: тартиб рақами `count` гача (КУМУЛЯТИВ юқори чегара, «N-гача») — ҳар бирига `amount` сўм.
 class FamilyBonusTier {
@@ -57,8 +55,6 @@ List<String> _ls(Object? v, List<String> fb) =>
 class FamilyBonusConfig {
   const FamilyBonusConfig({
     this.stage = 'off',
-    this.internalPhones = const [],
-    this.pilotDistrictIds = const [],
     this.ageMin = 17,
     this.ageMax = 58,
     this.registrationEnabled = true,
@@ -90,8 +86,6 @@ class FamilyBonusConfig {
     final tiersRaw = rel['tiers'];
     return FamilyBonusConfig(
       stage: kFamilyBonusStages.contains(m['stage']) ? '${m['stage']}' : fb.stage,
-      internalPhones: _ls(m['internalPhones'], fb.internalPhones),
-      pilotDistrictIds: _ls(m['pilotDistrictIds'], fb.pilotDistrictIds),
       ageMin: _i(m['ageMin'], fb.ageMin),
       ageMax: _i(m['ageMax'], fb.ageMax),
       registrationEnabled: _b(reg['enabled'], fb.registrationEnabled),
@@ -120,8 +114,6 @@ class FamilyBonusConfig {
   }
 
   final String stage;
-  final List<String> internalPhones;
-  final List<String> pilotDistrictIds;
   final int ageMin;
   final int ageMax;
   final bool registrationEnabled;
@@ -144,8 +136,6 @@ class FamilyBonusConfig {
 
   Map<String, dynamic> toMap() => {
         'stage': stage,
-        'internalPhones': [...internalPhones],
-        'pilotDistrictIds': [...pilotDistrictIds],
         'ageMin': ageMin,
         'ageMax': ageMax,
         'registration': {'enabled': registrationEnabled, 'amount': registrationAmount, 'registeredSinceMs': registeredSinceMs},
@@ -211,12 +201,6 @@ List<String> familyBonusConfigErrors(FamilyBonusConfig c) {
   final e = <String>[];
   void add(String path) => e.add('VALIDATION_$path');
   if (!kFamilyBonusStages.contains(c.stage)) add('stage');
-  if (c.internalPhones.length > kFamilyBonusMaxListItems || c.internalPhones.any((p) => !_kPhoneRe.hasMatch(p))) {
-    add('internalPhones');
-  }
-  if (c.pilotDistrictIds.length > kFamilyBonusMaxListItems || c.pilotDistrictIds.any((d) => d.trim().isEmpty)) {
-    add('pilotDistrictIds');
-  }
   if (c.ageMin < 0 || c.ageMin > 120) add('ageMin');
   if (c.ageMax < c.ageMin || c.ageMax > 120) add('ageMax');
   if (!_money(c.registrationAmount)) add('registration.amount');
@@ -250,7 +234,3 @@ bool familyBonusReasonOk(String reason) {
   final n = reason.trim().length;
   return n >= kFamilyBonusReasonMin && n <= kFamilyBonusReasonMax;
 }
-
-/// Матн майдонидан рўйхат: вергул, нуқта-вергул, бўшлиқ ёки янги қатор билан ажратилган.
-List<String> familyBonusSplitList(String s) =>
-    [for (final x in s.split(RegExp(r'[\s,;]+'))) if (x.trim().isNotEmpty) x.trim()];

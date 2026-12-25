@@ -125,8 +125,8 @@ void main() {
       expect(familyBonusConfigErrors(const FamilyBonusConfig(ageMin: 30, ageMax: 20)), ['VALIDATION_ageMax']);
       expect(familyBonusConfigErrors(const FamilyBonusConfig(maxOrderSharePct: 0)), ['VALIDATION_spend.maxOrderSharePct']);
       expect(familyBonusConfigErrors(const FamilyBonusConfig(restAmount: 0)), isEmpty);
-      expect(familyBonusConfigErrors(const FamilyBonusConfig(internalPhones: ['998901234567'])), isEmpty);
-      expect(familyBonusConfigErrors(const FamilyBonusConfig(internalPhones: ['90123'])), ['VALIDATION_internalPhones']);
+      expect(familyBonusConfigErrors(const FamilyBonusConfig(stage: 'public')), isEmpty);
+      expect(familyBonusConfigErrors(const FamilyBonusConfig(stage: 'internal')), ['VALIDATION_stage']);
       expect(familyBonusConfigErrors(const FamilyBonusConfig(relations: [])), ['VALIDATION_relative.relations']);
       expect(familyBonusConfigErrors(const FamilyBonusConfig(carCategories: [])), ['VALIDATION_car.categories']);
       expect(familyBonusReasonOk('ab'), isFalse);
@@ -138,9 +138,7 @@ void main() {
   group('сервер шакли', () {
     test('fromMap → toMap: шартнома калитлари, бутун сонлар, unlimited да maxCount null', () {
       final raw = {
-        'stage': 'pilot',
-        'internalPhones': ['998901234567'],
-        'pilotDistrictIds': ['d1'],
+        'stage': 'public',
         'ageMin': 17,
         'ageMax': 58,
         'registration': {'enabled': true, 'amount': 50000, 'registeredSinceMs': 1766530800000},
@@ -158,7 +156,11 @@ void main() {
         'budgetReference': 200000000000,
       };
       final m = FamilyBonusConfig.fromMap(raw).toMap();
-      expect(m.keys.toSet(), {'stage', 'internalPhones', 'pilotDistrictIds', 'ageMin', 'ageMax', 'registration', 'relative', 'car', 'spend', 'budgetReference'});
+      // H1 (эга 2026-12-25): ички синов/пилот йўқ — internalPhones/pilotDistrictIds юборилмайди (сервер рад этади).
+      expect(m.keys.toSet(), {'stage', 'ageMin', 'ageMax', 'registration', 'relative', 'car', 'spend', 'budgetReference'});
+      expect(m['stage'], 'public');
+      expect(kFamilyBonusStages, ['off', 'public']);
+      expect(FamilyBonusConfig.fromMap({...raw, 'stage': 'pilot'}).stage, 'off', reason: 'эски internal/pilot — ўчиқ');
       expect(m['relative']['maxCount'], isNull);
       expect(m['relative']['relations'], ['spouse', 'son'], reason: 'барқарор тартиб');
       expect(m['car'], {'enabled': false, 'amount': 20000, 'categories': ['oil', 'tire']});

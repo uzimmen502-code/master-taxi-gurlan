@@ -1809,6 +1809,49 @@ function attachSupermarket(exportsObj, deps) {
     return { items };
   }
 
+  /**
+   * Супермаркет буюртмасида бонус режаси — буюртма (placeSupermarketOrder) ВА тўлов экрани олдиндан ҳисоби
+   * (previewSupermarketIncentive) учун ЯГОНА йўл (эга 2026-12-25 «тўлов экранини тузат»: экран min(бонус, товар) кўрсатарди —
+   * 50% қоидасини, энг кам буюртмани ва сарф тўхташини билмасди). [get] — `(ref) => t.get(ref)` ёки `(ref) => ref.get()`;
+   * [grantDocs] — ҳисоб ҳужжати id'си бўйича ФАОЛ грантлар; [goods] — товарлар суммаси (етказиш ҳақи кирмайди).
+   * → { grants (режага кирган грантлар), plan }.
+   */
+  async function smIncentivePlan(get, userDocId, userData, grantDocs, goods) {
+    const grants = hol().supermarketGrants(grantDocs, goods);
+    // «AVA оилавий бонус» (эга 2026-12-24 D5): буюртма товарларининг ≤50% — БАРЧА грантлар бирга; энг кам буюртма — конфигдан
+    const fb = require('./family_bonus');
+    const rules = await fb.readSpendRules(get, db, userDocId, userData);
+    return { grants, plan: fb.planWithRules(grants, [{ category: hol().BONUS_BUCKET, total: goods }], now(), rules, goods) };
+  }
+
+  /**
+   * Тўлов экрани учун бонус олдиндан ҳисоби (ёзув йўқ): data { goodsTotal } → { ok, incentiveTotal }.
+   * [goodsTotal] — илова ҳисоблаган товарлар суммаси: ФАҚАТ кўрсатиш учун (буюртмада нархни сервер ўзи ҳисоблайди —
+   * мижоз юборган суммага ишонилмайди). Ҳисоб буюртмадаги билан бир функция ([smIncentivePlan]).
+   * Ўқиш: ҳисоб ҳужжати (1–2) + фаол грантлар сўрови + (супермаркет гранти бўлса) бонус конфиги.
+   */
+  exportsObj.previewSupermarketIncentive = functions.https.onCall(async (data, context) => {
+    const started = Date.now();
+    const uid = callerUidOrThrow(context);
+    const goods = data ? data.goodsTotal : undefined;
+    if (!Number.isSafeInteger(goods) || goods < 0) throw fail('invalid-argument', 'INVALID_REQUEST', { field: 'goodsTotal' });
+    try {
+      const user = goods > 0 ? await userDocRef(uid) : null;
+      let total = 0;
+      if (user) {
+        const gSnap = await db.collection('incentive_grants').where('uid', '==', user.ref.id).where('status', '==', 'active').get();
+        // Супермаркет гранти йўқ — конфиг ўқилмайди (кўпчилик харидорда бонус йўқ).
+        if (hol().supermarketGrants(gSnap.docs, goods).length) {
+          total = (await smIncentivePlan((ref) => ref.get(), user.ref.id, user.data, gSnap.docs, goods)).plan.total;
+        }
+      }
+      log({ action: 'previewSupermarketIncentive', result: 'ok', userTail: uid.slice(-4), applies: total > 0, duration: Date.now() - started });
+      return { ok: true, incentiveTotal: total };
+    } catch (e) {
+      return rethrow(e, 'previewSupermarketIncentive', { userTail: uid.slice(-4), duration: Date.now() - started });
+    }
+  });
+
   exportsObj.placeSupermarketOrder = functions.https.onCall(async (data, context) => {
     const started = Date.now();
     const uid = callerUidOrThrow(context);
@@ -2034,11 +2077,8 @@ function attachSupermarket(exportsObj, deps) {
         let plan = { total: 0, perGrant: [] };
         if (useIncentive) {
           const gSnap = await t.get(db.collection('incentive_grants').where('uid', '==', userRef.id).where('status', '==', 'active'));
-          incentiveGrants = hol().supermarketGrants(gSnap.docs, priced.goods);
-          // «AVA оилавий бонус» (эга 2026-12-24 D5): буюртма товарларининг ≤50% — БАРЧА грантлар бирга; энг кам буюртма — конфигдан.
-          const fb = require('./family_bonus');
-          const fbRules = await fb.readSpendRules((ref) => t.get(ref), db, userRef.id, userSnap.data());
-          plan = fb.planWithRules(incentiveGrants, [{ category: hol().BONUS_BUCKET, total: priced.goods }], now(), fbRules, priced.goods);
+          // Режа — тўлов экрани олдиндан ҳисоби билан ЯГОНА йўл ([smIncentivePlan]): кўрсатилган = ечилган.
+          ({ grants: incentiveGrants, plan } = await smIncentivePlan((ref) => t.get(ref), userRef.id, userSnap.data(), gSnap.docs, priced.goods));
         }
         const incentiveApplied = plan.total;
         // «Олиб келганда тўлаш» (эга 2026-12-08): ечим ва ушлаб туриш ЙЎҚ — курьерга тўланадиган сумма = маҳсулот + етказиш

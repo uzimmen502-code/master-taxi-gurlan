@@ -566,6 +566,8 @@ async function main() {
     const before = await famGrantsOf(SU);
     const w0 = await cfgWriteMs();
     const bal0 = (await get(`users/${SU}`)).bonusBalance;
+    // Тўлов экрани (эга 2026-12-25 «тўлов экранини тузат»): тўхтаганда экран ҳам фақат қўлланадиган суммани кўрсатади.
+    assert.strictEqual((await call('previewSupermarketIncentive', { goodsTotal: 116000 }, SU)).incentiveTotal, 30000, 'олдиндан ҳисоб = ечиладиган');
     const r = await placeSm(BEEF_SODA, { useIncentive: true });
     assert.strictEqual(r.incentiveApplied, 30000, 'фақат эски relative_link гранти');
     assert.strictEqual(r.walletDebit, r.grossTotal - 30000);
@@ -573,6 +575,7 @@ async function main() {
     assert.deepStrictEqual(o.incentiveGrants.map((x) => [x.programId, x.amount]), [['relative_link', 30000]]);
     assert.strictEqual((await get(`users/${SU}`)).bonusBalance, bal0 - r.walletDebit);
     assert.deepStrictEqual((await famGrantsOf(SU)).map((g) => [g.id, g.remaining, g.status]).sort(), before.map((g) => [g.id, g.remaining, g.status]).sort(), 'оилавий грантлар тегилмади');
+    assert.strictEqual((await call('previewSupermarketIncentive', { goodsTotal: 24000 }, SU)).incentiveTotal, 0, 'тўхтаганда оилавий грант — экранда ҳам 0');
     const r2 = await placeSm([{ productId: 'soda_cola_1', qty: 2 }], { useIncentive: true });
     assert.deepStrictEqual([r2.ok, r2.incentiveApplied, r2.grossTotal], [true, undefined, undefined], 'бонуссиз — тўлиқ ўз пулидан, буюртма ўтди');
     assert.strictEqual((await get(`orders/${r2.orderId}`)).incentiveGrants, undefined);
@@ -675,6 +678,7 @@ async function main() {
     await expectCode(fns.adminGetFamilyBonusReport.run({ part: 'expiry', phone: '12' }, ctxOf(AD)), 'VALIDATION_phone');
     await run(() => fns.incentiveExpirySweep.run({}, {}));
     assert.strictEqual((await get(`incentive_grants/${EXP_FROZEN}`)).status, 'active');
+    assert.strictEqual((await call('previewSupermarketIncentive', { goodsTotal: 116000 }, SU)).incentiveTotal, 58000, 'давом этгач экран ҳам тўлиқ суммани кўрсатади');
     const r = await placeSm(BEEF_SODA, { useIncentive: true });
     assert.strictEqual(r.incentiveApplied, 58000, 'оилавий грантлар яна ишлайди');
     const o = await get(`orders/${r.orderId}`);

@@ -358,6 +358,8 @@ async function main() {
   let rq = 0;
   const placeSm = (items, extra = {}) => call('placeSupermarketOrder', { clientRequestId: `ord-${String(++rq).padStart(8, '0')}`, items, address: ADDR,
     slotId: 'morning', deliveryDate: h.addDays(h.dateKeyOf(Date.now()), 1), ...extra }, SU);
+  // Тўлов экрани олдиндан ҳисоби (эга 2026-12-25 «тўлов экранини тузат»): буюртмадаги билан БИР йўл, ёзув йўқ.
+  const previewSm = (goodsTotal, p = SU) => call('previewSupermarketIncentive', { goodsTotal }, p);
   let smOrder;
   await check('S1 SM: 2 грант × 100% → буюртма бўйича 50% (floor), етказиш ҳақи қопланмайди', async () => {
     await baseSeed();
@@ -374,7 +376,12 @@ async function main() {
     await db.doc('incentive_programs/relative_link').set({ kind: 'relative_link', key: 'relative_link', stage: 'public', counters: { spentAmount: 0 } });
     await seedGrant(`relative_link_${SU}_x`, SU, { amount: 50000, buckets: { supermarket: 50000 }, programId: 'relative_link' });
     const w0 = await cfgWriteMs();
+    // Тўлов экрани кўрсатадиган сумма = буюртмада ечиладиган сумма (аввал экран min(бонус, товар) = 100 000 кўрсатарди).
+    const pv = await previewSm(116000);
+    assert.deepStrictEqual(pv, { ok: true, incentiveTotal: 58000 });
+    assert.strictEqual((await get(`users/${SU}`)).incentiveBalance, 100000, 'олдиндан ҳисоб ҳеч нарса ечмайди');
     const r = await placeSm([{ productId: 'beef_lean_1', qty: 1 }, { productId: 'soda_cola_1', qty: 3 }], { useIncentive: true });
+    assert.strictEqual(r.incentiveApplied, pv.incentiveTotal, 'кўрсатилган = ечилган');
     smOrder = r.orderId;
     // товар 116 000 → 50% = 58 000 (аввал: 2 грант × 100% → 100 000); етказиш ва тортиш ушлаб туриши — ҳамёндан
     assert.strictEqual(r.incentiveApplied, 58000);
@@ -412,17 +419,39 @@ async function main() {
     const c = cfgOf(); c.spend.minOrderAmount = 500000;
     await setConfig(c, 'энг кам 500 000');
     await db.doc(`incentive_grants/relative_link_${SU}_x`).update({ status: 'spent', remaining: 0 });
+    assert.strictEqual((await previewSm(24000)).incentiveTotal, 0, 'энг кам буюртмадан паст — экран ҳам 0 кўрсатади');
     const r = await placeSm([{ productId: 'soda_cola_1', qty: 2 }], { useIncentive: true });
     assert.strictEqual(r.incentiveApplied, undefined);
     await setConfig(cfgOf(), 'энг кам 0');
+    assert.strictEqual((await previewSm(24000)).incentiveTotal, 12000);
     const r2 = await placeSm([{ productId: 'soda_cola_1', qty: 2 }], { useIncentive: true });
     assert.strictEqual(r2.incentiveApplied, 12000); // 24 000 × 50%
   });
   await check('S4 конфиг off → эскидек (ҳар грант ўз улуши)', async () => {
     await setConfig(cfgOf({ stage: 'off' }), 'ўчириш');
+    assert.strictEqual((await previewSm(12000)).incentiveTotal, 12000, 'дастур ўчиқ — экран ҳам эски қоида билан');
     const r = await placeSm([{ productId: 'soda_cola_1', qty: 1 }], { useIncentive: true });
     assert.strictEqual(r.incentiveApplied, 12000); // грант maxOrderSharePct 100
     await setConfig(cfgOf(), 'ёқиш');
+  });
+  await check('S4b тўлов экрани олдиндан ҳисоби: нотўғри кириш рад; ҳисоб/бонус йўқ — 0; эски 9 хонали ҳисоб ҳужжати — грантлари топилади', async () => {
+    for (const bad of [undefined, null, -1, 1.5, '116000', NaN, Number.MAX_SAFE_INTEGER + 1]) {
+      await expectCode(fns.previewSupermarketIncentive.run({ goodsTotal: bad }, ctxOf(SU)), 'INVALID_REQUEST');
+    }
+    await expectCode(fns.previewSupermarketIncentive.run(null, ctxOf(SU)), 'INVALID_REQUEST');
+    await expectCode(fns.previewSupermarketIncentive.run({ goodsTotal: 1000 }, {}), 'UNAUTHENTICATED');
+    assert.deepStrictEqual(await previewSm(0), { ok: true, incentiveTotal: 0 });
+    assert.deepStrictEqual(await previewSm(50000, '998917399001'), { ok: true, incentiveTotal: 0 }, 'ҳисоб ҳужжати йўқ');
+    await db.doc('users/998917399002').set({ role: 'user', districtId: 'gurlan' });
+    assert.deepStrictEqual(await previewSm(50000, '998917399002'), { ok: true, incentiveTotal: 0 }, 'бонуси йўқ');
+    // Эски 9 хонали ҳужжат: грант `uid` — ҳужжат id'си (буюртма ҳам шу ҳужжат бўйича ўқийди).
+    await db.doc('users/917399003').set({ role: 'user', districtId: 'gurlan' });
+    await seedGrant('ava_reg_917399003', '917399003', { amount: 50000, buckets: { supermarket: 50000 } });
+    assert.deepStrictEqual(await previewSm(60000, '998917399003'), { ok: true, incentiveTotal: 30000 }, '60 000 × 50%');
+    // Бошқа туркумли грант (супермаркет учун эмас) ҳисобга кирмайди — буюртмадагидек.
+    await db.doc('users/998917399004').set({ role: 'user', districtId: 'gurlan' });
+    await seedGrant('car_998917399004', '998917399004', { amount: 20000, buckets: { fuel: 20000 } });
+    assert.deepStrictEqual(await previewSm(60000, '998917399004'), { ok: true, incentiveTotal: 0 }, 'супермаркет туркуми йўқ');
   });
   await check('S5 AVA дўкони: машина гранти + эски грант (100%) → буюртма бўйича 50%; етказиш тўлиқ; preview — шу сумма', async () => {
     const P = '998917300002';

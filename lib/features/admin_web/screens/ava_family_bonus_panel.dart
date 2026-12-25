@@ -99,12 +99,10 @@ const _t = <String, List<String>>{
   'formTitle': ['Созламалар', 'Sozlamalar', 'Настройки'],
   'stage': ['Босқич', 'Bosqich', 'Этап'],
   'stage_off': ['Ўчиқ', "O'chiq", 'Выключен'],
+  // Эски босқич номлари — фақат тарих ёзувларини кўрсатиш учун (H1, 2026-12-25: формада йўқ).
   'stage_internal': ['Ички синов', 'Ichki sinov', 'Внутренний тест'],
   'stage_pilot': ['Пилот (туманлар)', 'Pilot (tumanlar)', 'Пилот (районы)'],
   'stage_public': ['Ҳамма учун', 'Hamma uchun', 'Для всех'],
-  'internalPhones': ['Ички синов рақамлари (998XXXXXXXXX, вергул билан)', 'Ichki sinov raqamlari (998XXXXXXXXX, vergul bilan)',
-    'Номера внутреннего теста (998XXXXXXXXX, через запятую)'],
-  'pilotDistricts': ['Пилот туман ID лари (вергул билан)', 'Pilot tuman ID lari (vergul bilan)', 'ID районов пилота (через запятую)'],
   'age': ['Ёш (иккала томонга)', 'Yosh (ikkala tomonga)', 'Возраст (для обеих сторон)'],
   'ageMin': ['Ёш, дан', 'Yosh, dan', 'Возраст, от'],
   'ageMax': ['Ёш, гача', 'Yosh, gacha', 'Возраст, до'],
@@ -183,9 +181,6 @@ const _t = <String, List<String>>{
   'oldTabRegions': ['вилоят бюджети', 'viloyat byudjeti', 'бюджет областей'],
   // Хато матнлари (сервер `VALIDATION_<path>` билан бир хил калит)
   'err_stage': ['Босқич нотўғри.', "Bosqich noto'g'ri.", 'Неверный этап.'],
-  'err_internalPhones': ['Ички рақамлар: 998XXXXXXXXX шаклида, 50 тагача.', 'Ichki raqamlar: 998XXXXXXXXX shaklida, 50 tagacha.',
-    'Внутренние номера: в формате 998XXXXXXXXX, до 50.'],
-  'err_pilotDistrictIds': ['Пилот туманлари: 50 тагача.', 'Pilot tumanlari: 50 tagacha.', 'Районы пилота: до 50.'],
   'err_ageMin': ['Ёш «дан»: 0–120.', 'Yosh «dan»: 0–120.', 'Возраст «от»: 0–120.'],
   'err_ageMax': ['Ёш «гача»: «дан»дан 120 гача.', 'Yosh «gacha»: «dan»dan 120 gacha.', 'Возраст «до»: от значения «от» до 120.'],
   'err_registration.amount': ['Рўйхат бонуси: бутун сўм, 1 – 10 000 000.', "Ro'yxat bonusi: butun so'm, 1 – 10 000 000.",
@@ -286,8 +281,6 @@ class _AvaFamilyBonusPanelState extends State<AvaFamilyBonusPanel> {
   final Set<String> _relations = {};
   final Set<String> _cats = {};
   final List<_TierRow> _tiers = [];
-  late final _phones = _ctl();
-  late final _districts = _ctl();
   late final _ageMin = _ctl();
   late final _ageMax = _ctl();
   late final _regAmount = _ctl();
@@ -370,8 +363,6 @@ class _AvaFamilyBonusPanelState extends State<AvaFamilyBonusPanel> {
 
   void _apply(FamilyBonusConfig c) {
     _stage = c.stage;
-    _phones.text = c.internalPhones.join(', ');
-    _districts.text = c.pilotDistrictIds.join(', ');
     _ageMin.text = '${c.ageMin}';
     _ageMax.text = '${c.ageMax}';
     _regEnabled = c.registrationEnabled;
@@ -416,8 +407,6 @@ class _AvaFamilyBonusPanelState extends State<AvaFamilyBonusPanel> {
 
   FamilyBonusConfig _form() => FamilyBonusConfig(
         stage: _stage,
-        internalPhones: familyBonusSplitList(_phones.text),
-        pilotDistrictIds: familyBonusSplitList(_districts.text),
         ageMin: _n(_ageMin),
         ageMax: _n(_ageMax),
         registrationEnabled: _regEnabled,
@@ -743,20 +732,6 @@ class _AvaFamilyBonusPanelState extends State<AvaFamilyBonusPanel> {
         segments: [for (final st in kFamilyBonusStages) ButtonSegment(value: st, label: Text(tr('stage_$st'), key: ValueKey('fb_stage_$st')))],
         selected: {_stage},
         onSelectionChanged: _canEdit ? (v) => setState(() => _stage = v.first) : null,
-      ),
-      const SizedBox(height: 8),
-      TextField(
-        key: const ValueKey('fb_phones'),
-        controller: _phones,
-        enabled: _canEdit,
-        decoration: InputDecoration(labelText: tr('internalPhones'), errorText: _fe(errs, 'internalPhones'), isDense: true),
-      ),
-      const SizedBox(height: 8),
-      TextField(
-        key: const ValueKey('fb_districts'),
-        controller: _districts,
-        enabled: _canEdit,
-        decoration: InputDecoration(labelText: tr('pilotDistricts'), errorText: _fe(errs, 'pilotDistrictIds'), isDense: true),
       ),
       _section(tr('age')),
       Wrap(spacing: 16, runSpacing: 8, children: [

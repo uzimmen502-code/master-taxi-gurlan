@@ -6,7 +6,11 @@
  *   (claimedBy = createdBy = ownerUid = ўзи) + `relatives/{uid}/people/{D}` (isSelf). Код тузатилди
  *   (tree_core.ensureSelfNode, тест: test/tree_self_race_cf.test.js); бу восита ЭСКИ нусхаларни олиб ташлайди.
  *
- * Нима ўчади (фақат ҳамма шарт бажарилса — қуйида `inspect`): `tree_persons/{D}`, `relatives/{uid}/people/{D}`,
+ * Икки тур нусха (production 2026-12-25): (а) тугунда claimedBy = ўзи (90 та); (б) эски код (2026-07) қолдирган — тугунда
+ *   claimedBy БЎШ, ownerUid = createdBy = ўзи, шахсий ёзуви isSelf (11 та). (б) фақат isSelf ёзуви бор ВА ҳақиқий «Мен» билан
+ *   бир вақтда (≤ 10 дақиқа) яратилган бўлса нусха саналади — оддий қариндош тугунлари ҳеч қачон номзод бўлмайди.
+ *
+ * Нима ўчади (фақат ҳамма шарт бажарилса — қуйида `cleanOne`): `tree_persons/{D}`, `relatives/{uid}/people/{D}`,
  *   `holiday_birthday_index/{uid}_{D}` (бўлса); `holiday_self_birthday_index/{uid}` D'ни кўрсатса — ҳақиқий «Мен» (S)га
  *   кўчирилади (акс ҳолда ёзув ўчганда `onRelativeBirthdayIndex` триггери фойдаланувчининг ўз туғилган куни индексини
  *   ўчириб юборарди). Ҳақиқий «Мен» (S), `users/{uid}`, бошқа тугунлар ва тарих — ТЕГИЛМАЙДИ.
@@ -102,7 +106,10 @@ function ownKeys(d, s, ignore) {
   return Object.keys(d || {}).filter((k) => !ignore.has(k) && !isEmpty(d[k]) && !same(d[k], (s || {})[k]));
 }
 
-/** Бутун `tree_persons` (бўлаклаб) → бир одам эгаллаган 2+ тугун = номзодлар. Фақат ўқиш. */
+/**
+ * Номзодлар (фақат ўқиш): (1) бутун `tree_persons` (бўлаклаб) → бир одам эгаллаган 2+ тугун; (2) ҳар фойдаланувчининг
+ * ҳақиқий «Мен»идан (`users.treePersonId`) бошқа isSelf шахсий ёзувлари — эски турни (тугунда claimedBy бўш) шу топади.
+ */
 async function scanCandidates({ db, admin }, { uid: onlyUid = '' } = {}) {
   const byClaimer = new Map();
   let nodes = 0;
@@ -134,10 +141,37 @@ async function scanCandidates({ db, admin }, { uid: onlyUid = '' } = {}) {
     const users = await db.getAll(...part.map(([u]) => db.collection('users').doc(u)));
     part.forEach(([u, ids], j) => {
       const selfId = String(((users[j].data() || {}).treePersonId) || '');
-      for (const id of ids.sort()) if (id !== selfId) candidates.push({ uid: u, dupId: id, selfId, claimed: ids.length });
+      for (const id of ids.sort()) if (id !== selfId) candidates.push({ uid: u, dupId: id, selfId, via: 'claimed' });
     });
   }
-  return { nodes, claimers: byClaimer.size, usersWithDuplicates: multi.length, candidates };
+  const seen = new Set(candidates.map((c) => `${c.uid}|${c.dupId}`));
+  let users = 0;
+  const visit = async (uid, selfId) => {
+    users += 1;
+    if (!selfId) return;
+    const q = await db.collection('relatives').doc(uid).collection('people').where('isSelf', '==', true).select().get();
+    for (const d of q.docs) {
+      if (d.id === selfId || seen.has(`${uid}|${d.id}`)) continue;
+      seen.add(`${uid}|${d.id}`);
+      candidates.push({ uid, dupId: d.id, selfId, via: 'record' });
+    }
+  };
+  if (onlyUid) {
+    const u = await db.collection('users').doc(onlyUid).get();
+    await visit(onlyUid, String(((u.data() || {}).treePersonId) || ''));
+  } else {
+    let last = null;
+    for (;;) {
+      let q = db.collection('users').orderBy(admin.firestore.FieldPath.documentId()).select('treePersonId').limit(PAGE);
+      if (last) q = q.startAfter(last);
+      const s = await q.get();
+      if (s.empty) break;
+      for (const d of s.docs) await visit(d.id, String(((d.data() || {}).treePersonId) || ''));
+      last = s.docs[s.docs.length - 1].id;
+    }
+  }
+  candidates.sort((a, b) => (a.uid === b.uid ? (a.dupId < b.dupId ? -1 : 1) : (a.uid < b.uid ? -1 : 1)));
+  return { nodes, claimers: byClaimer.size, users, usersWithDuplicates: new Set(candidates.map((c) => c.uid)).size, candidates };
 }
 
 /**
@@ -171,9 +205,17 @@ async function cleanOne({ db, admin }, cand, { apply = false, runId = '', onBack
     if (!user) return skip('USER_MISSING');
     if (String(user.treePersonId || '') !== S || S === D) return skip('SELF_POINTER_CHANGED');
     if (!nodeS) return skip('SELF_NODE_MISSING');
-    if (nodeS.claimedBy !== uid) return skip('SELF_NOT_CLAIMED');
+    // Ҳақиқий «Мен» меникими — tree_core.treeSelfNodeIsMine қоидаси (claimedBy = ўзи ёки claimedBy бўш + ownerUid = ўзи).
+    if (!(nodeS.claimedBy === uid || (isEmpty(nodeS.claimedBy) && nodeS.ownerUid === uid))) return skip('SELF_NOT_CLAIMED');
     if (!nodeD) return skip('DUP_NODE_MISSING');
-    if (nodeD.claimedBy !== uid || nodeD.createdBy !== uid || nodeD.ownerUid !== uid) return skip('DUP_NOT_OWN');
+    const unclaimed = isEmpty(nodeD.claimedBy);
+    if ((!unclaimed && nodeD.claimedBy !== uid) || nodeD.createdBy !== uid || nodeD.ownerUid !== uid) return skip('DUP_NOT_OWN');
+    if (unclaimed) {
+      // Эски тур: claimedBy йўқ — «Мен» нусхаси экани isSelf ёзуви ВА ҳақиқий «Мен» билан бир вақтда яратилгани билан исботланади.
+      if (!recD || recD.isSelf !== true) return skip('UNCLAIMED_NOT_SELF');
+      const cD = ms(nodeD.createdAt); const cS = ms(nodeS.createdAt);
+      if (cD === null || cS === null || Math.abs(cD - cS) > UNTOUCHED_WINDOW_MS) return skip('UNCLAIMED_NOT_RACE');
+    }
     if (String(nodeD.componentId || '') !== String(nodeS.componentId || '')) return skip('COMPONENT_DIFFERS');
     if (nodeD.claimLock || nodeS.claimLock) return skip('CLAIM_IN_PROGRESS');
     if (recD && recD.isSelf !== true) return skip('REC_NOT_SELF');
@@ -212,7 +254,8 @@ async function cleanOne({ db, admin }, cand, { apply = false, runId = '', onBack
     const moveSelfIdx = !!selfIdx && selfIdx.personId === D;
     if (moveSelfIdx && !same((recD || nodeD).birthDate || null, (recS || nodeS).birthDate || null)) return skip('SELF_BIRTHDAY_INDEX_MISMATCH');
 
-    const plan = { ...base, reason, fields: own, record: !!recD, birthdayIndex: s.bdIdx.exists, selfIndexMoved: moveSelfIdx };
+    const plan = { ...base, type: unclaimed ? 'unclaimed' : 'claimed', reason, fields: own, record: !!recD, birthdayIndex: s.bdIdx.exists,
+      selfIndexMoved: moveSelfIdx };
     if (!apply) return { ...plan, status: 'delete' };
 
     const touched = ['nodeD', ...(recD ? ['recD'] : []), ...(s.bdIdx.exists ? ['bdIdx'] : []), ...(moveSelfIdx ? ['selfIdx'] : [])];
@@ -224,7 +267,7 @@ async function cleanOne({ db, admin }, cand, { apply = false, runId = '', onBack
     t.set(db.collection('admin_audit').doc(`tree_dup_self_${runId}`), {
       kind: AUDIT_KIND, action: 'treeDuplicateSelfCleanup', actor: ACTOR, runId, reason: REASON, at: ts(),
       deleted: admin.firestore.FieldValue.increment(1),
-      rows: admin.firestore.FieldValue.arrayUnion({ uid, dupId: D, selfId: S, why: reason, atMs: nowMs }),
+      rows: admin.firestore.FieldValue.arrayUnion({ uid, dupId: D, selfId: S, why: reason, type: plan.type, atMs: nowMs }),
     }, { merge: true });
     return { ...plan, status: 'deleted' };
   }, apply ? {} : { readOnly: true });
@@ -244,7 +287,7 @@ async function runClean(deps, args, log = () => {}) {
     fs.appendFileSync(backupFile, rows.map((r) => JSON.stringify({ path: r.path, exists: r.exists, data: encodeValue(r.data) })).join('\n') + '\n');
   } : null;
   const out = { runId, apply: !!args.apply, scan: { ...scan, candidates: scan.candidates.length }, total: 0,
-    byStatus: {}, byCode: {}, byReason: {}, rows: [] };
+    byStatus: {}, byCode: {}, byReason: {}, byType: {}, rows: [] };
   for (const cand of scan.candidates) {
     if (args.limit && out.total >= args.limit) break;
     out.total += 1;
@@ -257,8 +300,9 @@ async function runClean(deps, args, log = () => {}) {
     out.byStatus[r.status] = (out.byStatus[r.status] || 0) + 1;
     if (r.code) out.byCode[r.code] = (out.byCode[r.code] || 0) + 1;
     if (r.reason) out.byReason[r.reason] = (out.byReason[r.reason] || 0) + 1;
+    if (r.type) out.byType[r.type] = (out.byType[r.type] || 0) + 1;
     out.rows.push(r);
-    log({ user: tail4(r.uid), dup: shortId(r.dupId), self: shortId(r.selfId), status: r.status, code: r.code || '', reason: r.reason || '',
+    log({ user: tail4(r.uid), dup: shortId(r.dupId), self: shortId(r.selfId), type: r.type, status: r.status, code: r.code || '', reason: r.reason || '',
       fields: r.fields && r.fields.length ? r.fields : undefined, missingInSelf: r.missingInSelf && r.missingInSelf.length ? r.missingInSelf : undefined,
       by: r.by, selfIndexMoved: r.selfIndexMoved || undefined });
     if (args.apply) {
@@ -288,7 +332,7 @@ async function runVerify(deps, args, log = () => {}) {
     if (!r.path.startsWith('tree_persons/')) continue;
     out.checked += 1;
     const D = r.path.split('/')[1];
-    const uid = String((r.data || {}).claimedBy || '');
+    const uid = String((r.data || {}).ownerUid || (r.data || {}).claimedBy || ''); // эски турда claimedBy бўш — ownerUid доим ўзи
     const issues = [];
     const [nodeD, recD, user] = await db.getAll(db.doc(r.path), db.doc(`relatives/${uid}/people/${D}`), db.doc(`users/${uid}`));
     if (nodeD.exists) issues.push('DUP_NODE_EXISTS');
@@ -297,10 +341,9 @@ async function runVerify(deps, args, log = () => {}) {
     if (!S || S === D) issues.push('SELF_POINTER_BAD');
     else {
       const nodeS = await db.doc(`tree_persons/${S}`).get();
-      if (!nodeS.exists || (nodeS.data() || {}).claimedBy !== uid) issues.push('SELF_NODE_BAD');
+      const ns = nodeS.data() || {};
+      if (!nodeS.exists || !(ns.claimedBy === uid || (isEmpty(ns.claimedBy) && ns.ownerUid === uid))) issues.push('SELF_NODE_BAD');
     }
-    const claimed = await db.collection('tree_persons').where('claimedBy', '==', uid).get();
-    if (claimed.size !== 1) issues.push(`CLAIMED_NODES_${claimed.size}`);
     const idx = await db.doc(`holiday_self_birthday_index/${uid}`).get();
     if (idx.exists && (idx.data() || {}).personId === D) issues.push('SELF_INDEX_POINTS_TO_DUP');
     if (issues.length) { out.bad += 1; log({ user: tail4(uid), dup: shortId(D), issues }); }
@@ -339,7 +382,7 @@ async function main() {
   if (args.verify) { log(await runVerify(deps, args, log)); return; }
   if (args.restore) { log(await runRestore(deps, args, log)); return; }
   const r = await runClean(deps, args, log);
-  log({ runId: r.runId, apply: r.apply, scan: r.scan, total: r.total, byStatus: r.byStatus, byCode: r.byCode, byReason: r.byReason,
+  log({ runId: r.runId, apply: r.apply, scan: r.scan, total: r.total, byStatus: r.byStatus, byCode: r.byCode, byReason: r.byReason, byType: r.byType,
     backupFile: r.backupFile || '' });
 }
 

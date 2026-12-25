@@ -18,6 +18,9 @@
  *   C7 пойга: скандан кейин users.treePersonId ўзгарса — рад (SELF_POINTER_CHANGED); ўчирилгани қайта сўралса — gone
  *   C8 ҳақиқий шакл: ensureMyTree яратган «Мен» + нусха → оила кўринишида «боғланмаган» қатор; тозалашдан кейин йўқ,
  *      ensureMyTree/getFamilyView ўша «Мен»ни қайтаради
+ *   C9 эски тур (тугунда claimedBy бўш, isSelf ёзуви бор, ҳақиқий «Мен» билан бир вақтда яратилган) — топилади ва ўчади;
+ *      боғланиши бор / бошқа вақтда яратилган / эгаси бошқа — рад; оддий қариндош (isSelf эмас) ҳеч қачон номзод эмас;
+ *      ҳақиқий «Мен»да claimedBy бўш бўлса ҳам (ownerUid = ўзи) ишлайди; verify ва restore иккала тур учун
  */
 'use strict';
 const assert = require('assert');
@@ -121,7 +124,8 @@ async function main() {
     const r = await run();
     assert.deepStrictEqual(await stamp(), before, 'DRY RUN ҳеч нарса ёзмаслиги керак');
     assert.strictEqual(r.apply, false);
-    assert.deepStrictEqual(r.scan, { nodes: 7, claimers: 4, usersWithDuplicates: 3, candidates: 3 });
+    assert.deepStrictEqual(r.scan, { nodes: 7, claimers: 4, users: 4, usersWithDuplicates: 3, candidates: 3 });
+    assert.deepStrictEqual(r.byType, { claimed: 2 });
     assert.deepStrictEqual(r.byStatus, { delete: 2, skip: 1 });
     assert.deepStrictEqual(r.byCode, { DUP_HAS_OWN_DATA: 1 });
     assert.deepStrictEqual(r.byReason, { identical: 2 });
@@ -356,6 +360,80 @@ async function main() {
     assert.strictEqual((await db.collection(`relatives/${U}/people`).where('isSelf', '==', true).get()).size, 1);
     const v = await quiet(() => tool.runVerify(deps, { project: PROJECT, backup: r.backupFile }));
     assert.deepStrictEqual([v.checked, v.bad, v.remaining], [1, 0, 0]);
+
+    // Эски тур (тугунда claimedBy бўш) ҳам оила кўринишида «боғланмаган» бўлиб чиқади ва тозаланади.
+    const D2 = 'DUPold00000000000002';
+    const node2 = { ...node, createdAt: at(tN - 900), updatedAt: at(tN - 800) };
+    delete node2.claimedBy;
+    await db.doc(`tree_persons/${D2}`).set(node2);
+    await db.doc(`relatives/${U}/people/${D2}`).set({ ...rec, createdAt: at(tN - 900), updatedAt: at(tN - 900) });
+    const view3 = await quiet(() => fns.getFamilyView.run({}, ctxOf(U)));
+    assert.deepStrictEqual(view3.rows.filter((x) => x.id === D2).map((x) => x.code), ['unlinked'], 'эски тур нусха ҳам «боғланмаган» бўлиб чиқади');
+    const r2 = await run({ apply: true });
+    assert.deepStrictEqual([r2.byStatus, r2.byType], [{ deleted: 1 }, { unclaimed: 1 }]);
+    const view4 = await quiet(() => fns.getFamilyView.run({}, ctxOf(U)));
+    assert.deepStrictEqual(view4.rows.filter((x) => x.code === 'unlinked'), []);
+    assert.deepStrictEqual(view4.rows.filter((x) => x.isSelf).map((x) => x.id), [S]);
+  });
+
+  await check('C9 eski tur (claimedBy bo\'sh): topiladi va o\'chadi; oddiy qarindosh nomzod emas; rad holatlari; verify/restore', async () => {
+    await clearEmulator();
+    cleanFiles();
+    const day = 24 * 3600 * 1000;
+    const u = (n) => `9989050000${String(n).padStart(2, '0')}`;
+    /** Ҳақиқий «Мен» шаклидаги қўшимча тугун + ёзув. [unclaimed] — тугунда claimedBy йўқ (2026-07 коди қолдирган шакл). */
+    const addExtra = async (U, id, { unclaimed = true, node = {}, rec = {}, createdMs = T0 } = {}) => {
+      const n = { ...(await dataOf(`tree_persons/S_${U}`)), createdAt: at(createdMs), updatedAt: at(createdMs + 1000), ...node };
+      if (unclaimed) delete n.claimedBy;
+      const r = { ...(await dataOf(`relatives/${U}/people/S_${U}`)), createdAt: at(createdMs + 500), updatedAt: at(createdMs + 500), ...rec };
+      await db.doc(`tree_persons/${id}`).set(n);
+      await db.doc(`relatives/${U}/people/${id}`).set(r);
+    };
+    await seedUser(u(1), { dup: false }); await addExtra(u(1), 'E1');                                   // ўчади
+    await seedUser(u(2), { dup: false }); await addExtra(u(2), 'E2', { node: { spouseId: 'X2' } });      // боғланиш
+    await seedUser(u(3), { dup: false }); await addExtra(u(3), 'E3', { createdMs: T0 - day });           // бошқа вақтда яратилган
+    await seedUser(u(4), { dup: false });                                                               // оддий қариндош — номзод эмас
+    await db.doc('tree_persons/R4').set({ fullName: 'Aka', gender: 'male', ownerUid: u(4), createdBy: u(4), componentId: `cmp_${u(4)}`,
+      fatherId: null, motherId: null, spouseId: null, createdAt: at(T0 + 2000), updatedAt: at(T0 + 2000) });
+    await db.doc(`relatives/${u(4)}/people/R4`).set({ fullName: 'Aka', gender: 'male', relationDegree: 'Ака', createdAt: at(T0 + 2000) });
+    await seedUser(u(5), { dup: false }); await addExtra(u(5), 'E5');                                   // ҳақиқий «Мен»да ҳам claimedBy йўқ
+    { const sN = await dataOf(`tree_persons/S_${u(5)}`); delete sN.claimedBy; await db.doc(`tree_persons/S_${u(5)}`).set(sN); }
+    await seedUser(u(6), { dup: false, nodeS: { claimedBy: '998909999997' } }); await addExtra(u(6), 'E6'); // «Мен»ни бошқа одам эгаллаган
+    const k7 = await seedUser(u(7)); await addExtra(u(7), 'E7');                                         // иккала тур бирга
+    await seedUser(u(8), { dup: false }); await addExtra(u(8), 'E8', { node: { ownerUid: '998909999996' } }); // эгаси бошқа
+
+    const before = await stamp();
+    const dry = await run();
+    assert.deepStrictEqual(await stamp(), before);
+    const got = Object.fromEntries(dry.rows.map((x) => [x.dupId, [x.uid, x.status, x.code || x.type]]));
+    assert.deepStrictEqual(got, {
+      E1: [u(1), 'delete', 'unclaimed'], E2: [u(2), 'skip', 'DUP_HAS_LINKS'], E3: [u(3), 'skip', 'UNCLAIMED_NOT_RACE'],
+      E5: [u(5), 'delete', 'unclaimed'], E6: [u(6), 'skip', 'SELF_NOT_CLAIMED'], E7: [u(7), 'delete', 'unclaimed'],
+      [k7.D]: [u(7), 'delete', 'claimed'], E8: [u(8), 'skip', 'DUP_NOT_OWN'],
+    });
+    assert.strictEqual(rowOf(dry, u(4)).length, 0, 'оддий қариндош номзод эмас');
+    assert.deepStrictEqual([dry.scan.users, dry.scan.usersWithDuplicates, dry.scan.candidates], [8, 7, 8]);
+
+    const paths = ['E1', 'E5', 'E7', k7.D].flatMap((id) => {
+      const U = id === 'E1' ? u(1) : id === 'E5' ? u(5) : u(7);
+      return [`tree_persons/${id}`, `relatives/${U}/people/${id}`];
+    });
+    const orig = {};
+    for (const p of paths) orig[p] = await dataOf(p);
+    const r = await run({ apply: true });
+    assert.deepStrictEqual([r.byStatus, r.byType], [{ deleted: 4, skip: 4 }, { unclaimed: 3, claimed: 1 }]);
+    const after = await stamp();
+    assert.deepStrictEqual(Object.keys(before).filter((p) => !(p in after)).sort(), [...paths].sort());
+    assert.deepStrictEqual(Object.keys(after).filter((p) => p in before && after[p] !== before[p]), [], 'қолганларга тегилмаган');
+    assert.ok(await exists('tree_persons/R4') && await exists(`relatives/${u(4)}/people/R4`));
+    const audit = await dataOf(`admin_audit/tree_dup_self_${r.runId}`);
+    assert.deepStrictEqual(audit.rows.map((x) => [x.dupId, x.type]).sort(), [['E1', 'unclaimed'], ['E5', 'unclaimed'], ['E7', 'unclaimed'], [k7.D, 'claimed']].sort());
+    const v = await quiet(() => tool.runVerify(deps, { project: PROJECT, backup: r.backupFile }));
+    assert.deepStrictEqual([v.checked, v.bad, v.wouldDelete, v.skipped], [4, 0, 0, 4]);
+    const done = await quiet(() => tool.runRestore(deps, { project: PROJECT, restore: r.backupFile, apply: true }));
+    assert.deepStrictEqual(done, { docs: 8, applied: 8, kept: 0 });
+    for (const p of paths) assert.deepStrictEqual(await dataOf(p), orig[p], `${p} айнан тикланиши керак`);
+    assert.strictEqual('claimedBy' in (await dataOf('tree_persons/E1')), false);
   });
 
   await clearEmulator();

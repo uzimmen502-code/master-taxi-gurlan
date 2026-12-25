@@ -12,7 +12,8 @@
  *   ўчириб юборарди). Ҳақиқий «Мен» (S), `users/{uid}`, бошқа тугунлар ва тарих — ТЕГИЛМАЙДИ.
  *   Триггерлар: `onRelativePersonWrite` (ўчириш) → `releaseOwnedNode` тугунни топмайди (`missing`) — ҳеч нарса қилмайди.
  *
- * Қачон ЎЧИРИЛМАЙДИ (SKIP, сабаб коди билан ҳисоботда): D'да ўз маълумоти бор (S'да йўқ қиймат), боғланиши бор, унга бирор
+ * Қачон ЎЧИРИЛМАЙДИ (SKIP, сабаб коди билан ҳисоботда): D'да ўз маълумоти бор (S'да йўқ ёки S'да бўш қиймат; профил
+ *   майдонидаги фарқ фақат S'да янгироқ қиймат бўлса ва D яратилгандан кейин тегилмаган бўлса «эскирган» саналади), боғланиши бор, унга бирор
  *   тугун/ёзув/таклиф/redirect ишора қилади, расмлари бор, комплект бошқа, claim давом этмоқда, `users.treePersonId`
  *   ноаниқ ва ҳ.к. Шубҳа бўлса — ўчирилмайди.
  *
@@ -189,14 +190,22 @@ async function cleanOne({ db, admin }, cand, { apply = false, runId = '', onBack
     if (await any(db.collection('tree_link_invites').where('toUid', '==', uid).where('status', '==', 'claiming'))) return skip('CLAIM_IN_PROGRESS');
     if (await any(refs.recD.collection('photos'))) return skip('DUP_HAS_PHOTOS');
 
-    // D'нинг ўз маълумоти борми (S'да йўқ қиймат)? Профил майдонларидаги фарқ — фақат D яратилгандан кейин тегилмаган бўлса.
-    const own = [...new Set([...ownKeys(nodeD, nodeS, NODE_IGNORE), ...ownKeys(recD, { ...nodeS, ...(recS || {}) }, REC_IGNORE)])].sort();
+    // D'нинг ўз маълумоти борми (S'да йўқ қиймат)? Профил майдонидаги фарқ «эскирган нусха» ҳисобланади — фақат (1) D
+    // яратилгандан кейин тегилмаган ВА (2) S'да шу майдон БЎШ ЭМАС бўлса (S янгироқ қиймат билан алмаштирган). S'да бўш,
+    // D'да бор қиймат — ягона нусха бўлиши мумкин: ЎЧИРИЛМАЙДИ (production 2026-12-25: 1 ҳолат — туғилган сана фақат D'да).
+    const sRec = { ...nodeS, ...(recS || {}) };
+    const ownNode = ownKeys(nodeD, nodeS, NODE_IGNORE);
+    const ownRec = ownKeys(recD, sRec, REC_IGNORE);
+    const own = [...new Set([...ownNode, ...ownRec])].sort();
+    const missingInSelf = [...new Set([...ownNode.filter((k) => isEmpty(nodeS[k])), ...ownRec.filter((k) => isEmpty(sRec[k]))])].sort();
     const created = [ms(nodeD.createdAt), recD ? ms(recD.createdAt) : null].filter((x) => x !== null);
     const updated = [ms(nodeD.updatedAt), recD ? ms(recD.updatedAt) : null].filter((x) => x !== null);
     const untouched = created.length > 0 && updated.length > 0 && Math.max(...updated) - Math.min(...created) <= UNTOUCHED_WINDOW_MS;
     let reason = 'identical';
     if (own.length) {
-      if (!own.every((k) => PROFILE_FIELDS.has(k)) || !untouched) return skip('DUP_HAS_OWN_DATA', { fields: own, untouched });
+      if (!own.every((k) => PROFILE_FIELDS.has(k)) || !untouched || missingInSelf.length) {
+        return skip('DUP_HAS_OWN_DATA', { fields: own, untouched, missingInSelf });
+      }
       reason = 'stale_profile';
     }
     // Ўз туғилган куни индекси D'ни кўрсатса — S'га кўчади (сана бир хил бўлсагина; акс ҳолда қўл билан кўриш керак).
@@ -250,7 +259,8 @@ async function runClean(deps, args, log = () => {}) {
     if (r.reason) out.byReason[r.reason] = (out.byReason[r.reason] || 0) + 1;
     out.rows.push(r);
     log({ user: tail4(r.uid), dup: shortId(r.dupId), self: shortId(r.selfId), status: r.status, code: r.code || '', reason: r.reason || '',
-      fields: r.fields && r.fields.length ? r.fields : undefined, by: r.by, selfIndexMoved: r.selfIndexMoved || undefined });
+      fields: r.fields && r.fields.length ? r.fields : undefined, missingInSelf: r.missingInSelf && r.missingInSelf.length ? r.missingInSelf : undefined,
+      by: r.by, selfIndexMoved: r.selfIndexMoved || undefined });
     if (args.apply) {
       fs.mkdirSync(BACKUP_DIR, { recursive: true });
       fs.writeFileSync(path.join(BACKUP_DIR, `${prefix}.progress.json`), JSON.stringify({ runId, processed: out.total,

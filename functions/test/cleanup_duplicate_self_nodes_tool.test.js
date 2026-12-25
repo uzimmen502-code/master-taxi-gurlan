@@ -9,7 +9,8 @@
  *   C2 --apply — фақат нусха (тугун + isSelf ёзув + туғилган кун индекси) ўчади; ҳақиқий «Мен», users, бошқа одамлар
  *      ТЕГИЛМАЙДИ; ўз туғилган куни индекси нусхани кўрсатса — ҳақиқий «Мен»га кўчади; backup, аудит, прогресс; қайта юриш — 0
  *   C3 рад этиш ҳолатлари (ҳар бири сабаб коди билан, ёзувсиз): боғланиш, ишора (тугун/ёзув), комплект, бегона яратган,
- *      таклиф, расм, redirect, ноаниқ кўрсаткич, claim, ўз маълумоти, вафот белгиси, индекс санаси; эскирган-тегилмаган — ўчади
+ *      таклиф, расм, redirect, ноаниқ кўрсаткич, claim, ўз маълумоти, вафот белгиси, индекс санаси, қиймат фақат нусхада
+ *      (ҳақиқий «Мен»да бўш); эскирган-тегилмаган ва ҳақиқий «Мен»да янги қиймат бор — ўчади
  *   C4 --verify (0 камчилик) → --restore DRY (0 ёзув) → --restore --apply (айнан аввалги ҳолат) → verify камчиликни кўради
  *   C5 ўчиришдан кейинги триггерлар зарарсиз (ҳақиқий «Мен» ва индекс бутун, тарихга ёзув йўқ); индекс кўчирилмаса — триггер
  *      ўз туғилган куни индексини ўчириб юборарди (нима учун восита кўчиради)
@@ -208,8 +209,14 @@ async function main() {
     want[u(13)] = 'SELF_BIRTHDAY_INDEX_MISMATCH';
     await seedUser(u(14), { nodeD: { claimLock: { inviteId: 'I14', started: true } } }); want[u(14)] = 'CLAIM_IN_PROGRESS';
     await seedUser(u(15), { recD: { isSelf: false } }); want[u(15)] = 'REC_NOT_SELF';
-    // Ижобий: эскирган профил нусхаси (исм/расм кейин ўзгарган), D яратилгандан кейин тегилмаган → ўчади
-    const ok = await seedUser(u(20), { nodeD: { fullName: 'Eski Ism', photoUrl: 'https://x/old.jpg' }, recD: { fullName: 'Eski Ism', photoUrl: 'https://x/old.jpg', address: 'Eski manzil' } });
+    // Қиймат фақат нусхада (ҳақиқий «Мен»да бўш) — ягона нусха бўлиши мумкин: тегилмаган бўлса ҳам ЎЧИРИЛМАЙДИ
+    await seedUser(u(16), { nodeS: { birthDate: null }, recS: { birthDate: null } }); want[u(16)] = 'DUP_HAS_OWN_DATA';
+    await seedUser(u(17), { nodeD: { photoUrl: 'https://x/old.jpg' }, recD: { photoUrl: 'https://x/old.jpg' } }); want[u(17)] = 'DUP_HAS_OWN_DATA';
+    // Ижобий: эскирган профил нусхаси (исм/расм/манзил кейин ЯНГИЛАНГАН — ҳақиқий «Мен»да янги қиймат бор), D яратилгандан
+    // кейин тегилмаган → ўчади
+    const ok = await seedUser(u(20), { nodeD: { fullName: 'Eski Ism', photoUrl: 'https://x/old.jpg' },
+      recD: { fullName: 'Eski Ism', photoUrl: 'https://x/old.jpg', address: 'Eski manzil' },
+      nodeS: { photoUrl: 'https://x/new.jpg' }, recS: { photoUrl: 'https://x/new.jpg', address: 'Yangi manzil' } });
 
     const before = await stamp();
     const dry = await run();
@@ -223,6 +230,8 @@ async function main() {
     assert.deepStrictEqual(rowOf(dry, u(11))[0].fields, ['fullName']);
     assert.strictEqual(rowOf(dry, u(11))[0].untouched, false);
     assert.deepStrictEqual(rowOf(dry, u(12))[0].fields, ['isDeceased']);
+    assert.deepStrictEqual([rowOf(dry, u(16))[0].fields, rowOf(dry, u(16))[0].missingInSelf, rowOf(dry, u(16))[0].untouched], [['birthDate'], ['birthDate'], true]);
+    assert.deepStrictEqual(rowOf(dry, u(17))[0].missingInSelf, ['photoUrl']);
     assert.deepStrictEqual([rowOf(dry, u(20))[0].status, rowOf(dry, u(20))[0].reason, rowOf(dry, u(20))[0].fields],
       ['delete', 'stale_profile', ['address', 'fullName', 'photoUrl']]);
 

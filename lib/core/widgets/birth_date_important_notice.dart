@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/l10n_extension.dart';
-import '../theme/ava_tokens.dart';
+import '../theme/app_theme.dart';
 
 /// «Муҳим эслатма!» — туғилган санани киритишдан ОЛДИН катта оқ ойна (эга 2026-12-25: «рўйхатдан ўтишларида,
 /// туғилган санасини киритишдан олдин катта ойнада оқ фонда чиройли шрифтларда … барчага, бир марта»).
@@ -129,7 +129,7 @@ class BirthDateImportantNoticeDialog extends StatelessWidget {
                 child: FilledButton(
                   key: const ValueKey('birth_notice_ok'),
                   style: FilledButton.styleFrom(
-                    backgroundColor: AvaLight.brand,
+                    backgroundColor: AppColors.buttonFill, // илованинг асосий тугма ранги (app_colors_usage_test)
                     foregroundColor: AvaLight.brandInk,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                     textStyle: const TextStyle(

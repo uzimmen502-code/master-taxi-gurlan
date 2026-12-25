@@ -91,6 +91,16 @@ async function main() {
     await seed((db) => db.collection('tv_shop_items').doc('s_adm').set(item({ status: 'pending' })));
     await assertSucceeds(as(ADMIN).collection('tv_shop_items').doc('s_adm').update({ status: 'active', expiresAt: Timestamp.fromMillis(Date.now() + 1e9) }));
   });
+  await check('U6 «Тилла бозори» ҳолатлари (sold/archived, эга 2026-12-18) фақат gold учун — бошқа бозор эгаси уларни қўя олмайди; sold/archived билан яратиш — рад', async () => {
+    await seed(async (db) => {
+      await db.collection('tv_shop_items').doc('s_reg').set(item({ market: 'appliances', category: 'large' }));
+      await db.collection('tv_shop_items').doc('s_reg_old').set(item());
+    });
+    for (const id of ['s_reg', 's_reg_old']) {
+      for (const st of ['sold', 'archived']) await assertFails(items().doc(id).update({ status: st }));
+    }
+    for (const st of ['sold', 'archived']) await assertFails(items().doc(`c_reg_${st}`).set(item({ status: st })));
+  });
 
   // ── Аралаш эълони расмлари 3 ойдан кейин (эга 2026-12-07): тозалаш майдонлари фақат сервер ──
   const PURGE_KEYS = ['photoPurgeDueAt', 'photosPurgedAt', 'photoPurgePaths', 'photoPurgeCount'];

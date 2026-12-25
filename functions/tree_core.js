@@ -17,6 +17,9 @@
 const crypto = require('crypto');
 const { ENGINE_V: TREE_ENGINE_V } = require('./tree_kinship');
 const { codesV: TREE_CODES_V } = require('./tree_kinship_codes.json');
+// Профилдаги туғилган сана матни ('ЙЙЙЙ-ОО-КК' ёки 'К.О.ЙЙЙЙ') — ЯГОНА қатъий ўқувчи (7-банд): бонус/ёш қисми ҳам шуни
+// ишлатади, илованики билан бир хил (lib/core/utils/formatters.dart parseBirthDate).
+const { parseBirthDate: parseProfileBirthDate } = require('./incentives');
 
 /// Кўриниш кеш нусхаси (S1 §4.3, §7): `tree_components/{cid}` (meta) + `snap/{buildId}_{i}` (ихчам қаторлар бўлаклари).
 const TREE_VIEW = Object.freeze({
@@ -29,18 +32,18 @@ const TREE_VIEW = Object.freeze({
 });
 
 function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady, phoneGate = null }) {
+  /// Сана қиймати → Timestamp ёки null. Timestamp — ўзи; `{_seconds}`; матн — профил шакллари ('ЙЙЙЙ-ОО-КК', 'К.О.ЙЙЙЙ')
+  /// UTC ярим тунига (аввалги 'ЙЙЙЙ-ОО-КК' хулқи). Bug (2026-12-25): илова профилга доим 'КК.ОО.ЙЙЙЙ' ёзади, бу ерда эса
+  /// фақат 'ЙЙЙЙ-ОО-КК' ўқиларди → профил санаси шажарадаги «Мен»га етиб бормас, ўз туғилган куни индекси яратилмасди.
+  /// Қатъий календар: йўқ кун ('31.02.1990', '1990-02-31') — null (аввал 'ЙЙЙЙ-ОО-КК' да кейинги ойга сурилиб кетарди).
   function parseBirthDateValue(raw) {
     if (!raw) return null;
     if (raw.toDate && typeof raw.toDate === 'function') return raw;
     if (raw._seconds != null) {
       return admin.firestore.Timestamp.fromMillis(raw._seconds * 1000);
     }
-    const s = String(raw).trim();
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
-    if (!m) return null;
-    const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
-    if (Number.isNaN(d.getTime())) return null;
-    return admin.firestore.Timestamp.fromDate(d);
+    const b = parseProfileBirthDate(raw);
+    return b ? admin.firestore.Timestamp.fromMillis(Date.UTC(b.y, b.m - 1, b.d)) : null;
   }
 
   function profileAddressLine(u) {
@@ -129,7 +132,13 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady, 
     // S1 §10.3 (PROPOSED, data integrity): профилда бўш жинс/туғилган сана тугундаги қийматни ЎЧИРМАЙДИ — claim'да X'га
     // қариндошлар киритган сана профили тўлдирилмаган одам туфайли йўқолмасин (исм ва расм — профил устун, эскидек).
     if (node && !fields.gender && node.gender) delete want.gender;
-    if (node && !fields.birthDate && node.birthDate) delete want.birthDate;
+    // Тугундаги сана — фақат ҳақиқий сана бўлса сақланади: эски код биринчи яратишда профил матнини («15.05.1990»)
+    // тугунга хом ҳолда ёзарди — ўқилса Timestamp'га келтирилади, ўқиб бўлмайдиган матн сана эмас (null билан
+    // алмашади). Тугун ва «Мен» ёзувида фақат Timestamp ёки null (илова Timestamp кутади).
+    const nodeBirth = node ? parseBirthDateValue(node.birthDate) : null;
+    if (node && !fields.birthDate && nodeBirth) {
+      if (nodeBirth === node.birthDate) delete want.birthDate; else want.birthDate = nodeBirth;
+    }
     // Ўз «Мен»ини қайтариб олиш (бошқа одам эгаллаган эди — юқоридаги истисно).
     const reclaim = !!node && !treeSelfNodeIsMine(node, uid);
     const nodePatch = {};
@@ -141,7 +150,7 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady, 
     const cur = snap.exists ? (snap.data() || {}) : null;
     const recWant = { ...fields };
     if (!fields.gender && merged.gender) recWant.gender = merged.gender;
-    if (!fields.birthDate && merged.birthDate) recWant.birthDate = merged.birthDate;
+    if (!fields.birthDate && nodeBirth) recWant.birthDate = nodeBirth;
     // Эгалланган тугундан (reclaim) боғланишлар «Мен» ёзувига ОЛИНМАЙДИ — ёзувдаги эски (тўғри) қийматлар сақланади.
     if (!reclaim) for (const k of TREE_LINK_FIELDS) if (cur || merged[k]) recWant[k] = merged[k] || null;
     const recPatch = {};
@@ -723,7 +732,7 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady, 
         photoUrl: String(cur.photoUrl || cur.avatar || ''),
         photoPath: '',
         gender: String(cur.gender || ''),
-        birthDate: cur.birthDate || null,
+        birthDate: parseBirthDateValue(cur.birthDate), // хом матн эмас (bug 2026-12-25): тугунда фақат Timestamp ёки null
         fatherId: null,
         motherId: null,
         spouseId: null,

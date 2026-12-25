@@ -284,15 +284,14 @@ async function main() {
   });
 
   // ── Callable рухсати ──
-  await check('C9 рухсат: аноним/телефонсиз, user, dispatcher, finance, admin, superadmin — рад (эга 2026-12-25: фақат эга рақами); клиент юборган рақамга ишонилмайди', async () => {
+  await check('C9 рухсат: аноним/телефонсиз, user, dispatcher, finance — рад; users ҳужжати йўқ (роль йўқ) — рад; клиент юборган рақам/ролга ишонилмайди', async () => {
     assert.strictEqual(await codeOf(api.getOpsCostReport.run({}, {})), 'AUTH_REQUIRED');
     assert.strictEqual(await codeOf(call({ auth: { uid: 'anon', token: {} } })), 'PHONE_TOKEN_REQUIRED');
     assert.strictEqual(await codeOf(call(ctxOf(USER))), 'OPS_REPORT_FORBIDDEN');
     assert.strictEqual(await codeOf(call(ctxOf(DISPATCHER))), 'OPS_REPORT_FORBIDDEN');
     assert.strictEqual(await codeOf(call(ctxOf(FINANCE))), 'OPS_REPORT_FORBIDDEN');
-    assert.strictEqual(await codeOf(call(ctxOf(ADMIN))), 'OPS_REPORT_FORBIDDEN', 'admin роли ҳам кўрмайди (эга 2026-12-25)');
-    assert.strictEqual(await codeOf(call(ctxOf(SUPER))), 'OPS_REPORT_FORBIDDEN', 'superadmin роли ҳам кўрмайди (эга 2026-12-25)');
     assert.strictEqual(await codeOf(call(ctxOf(USER), { phone: OWNER, ownerPhone: OWNER })), 'OPS_REPORT_FORBIDDEN');
+    assert.strictEqual(await codeOf(call(ctxOf(USER), { role: 'admin' })), 'OPS_REPORT_FORBIDDEN', 'клиент юборган ролга ишонилмайди');
     assert.strictEqual(await codeOf(call(ctxOf('998909999999'))), 'OPS_REPORT_FORBIDDEN', 'users ҳужжати йўқ');
     try { await call(ctxOf(USER)); } catch (e) {
       assert.strictEqual(e.code, 'permission-denied');
@@ -300,12 +299,14 @@ async function main() {
       assert.ok(!/stack|Error:/i.test(e.message), 'фойдаланувчига ички матн чиқмайди');
     }
   });
-  await check('C10 рухсат: фақат эга рақами (роли user ҳам, 9 хонали токен ҳам, users ҳужжати бўлмаса ҳам) — OK', async () => {
+  await check('C10 рухсат: эга рақами (роли user ҳам, 9 хонали токен ҳам, users ҳужжати бўлмаса ҳам) — OK; admin ва superadmin роли — OK (эга 2026-12-25 «ҳа»)', async () => {
     assert.strictEqual(await codeOf(call(ctxOf(OWNER))), 'OK', 'эга рақами, роли user');
     assert.strictEqual(await codeOf(call(ctxOf('912778777'))), 'OK', 'канон 998… га келтирилади');
     await db.collection('users').doc(OWNER).delete();
     assert.strictEqual(await codeOf(call(ctxOf(OWNER))), 'OK', 'users ҳужжати бўлмаса ҳам');
     await db.collection('users').doc(OWNER).set({ role: 'user' });
+    assert.strictEqual(await codeOf(call(ctxOf(ADMIN))), 'OK', 'admin роли (эга 2026-12-25 «ҳа»)');
+    assert.strictEqual(await codeOf(call(ctxOf(SUPER))), 'OK', 'superadmin роли (эга 2026-12-25 «ҳа»)');
   });
   await check('C11 жавоб: охирги 14 кун (янгиси биринчи), энг янги ой budget\'и, Timestamp → сон, eskirgan белгиси', async () => {
     const batch = db.batch();

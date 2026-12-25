@@ -17,7 +17,8 @@
  *     ҳисобот ҳужжатидаги `notifiedAtMs` — қайта ишга тушса (retry) иккинчи push кетмайди. Ҳисобот тузилмаса —
  *     «тузилмади» push'и (эга билсин). Матн уч тилда (users.appLang; йўқ — uz_Cyrl). Push ва банд матни НЕЙТРАЛ
  *     («Ҳисобот тайёр», ҳолат/кўрсаткич ЙЎҚ — эга 2026-12-25 «тўлиқ маълумот ҳисобот бўлсин, босганда экран очилсин»):
- *     admin_news'ни rules бўйича admin/superadmin ҳам ўқийди, ҳисоботнинг ўзи эса фақат эга рақамига.
+ *     admin_news'ни rules бўйича admin/superadmin ҳам ўқийди; ҳисоботнинг ўзи — эга рақами ёки admin/superadmin
+ *     (қуйида 3-банд), 09:00 push эса ФАҚАТ эга рақамига (эга 2026-12-25 «ҳа»).
  *     «Илова пульси» (эга 2026-12-25) — ҳисоботда `pulse`: кечаги янги фойдаланувчилар (users.createdAt), буюртмалар
  *     (order_index.createdAt — индексдаги барча модуллар), супермаркет буюртмалари (orders type=platform + subtype=
  *     supermarket, мавжуд (type, createdAt) индекси, select('subtype') — ЯНГИ индекс йўқ), фаол фойдаланувчилар —
@@ -26,9 +27,10 @@
  *     Манба — Cloud Monitoring REST (timeSeries.list, ALIGN_SUM + REDUCE_SUM), ADC токени
  *     firebase-admin орқали (янги пакет йўқ; `googleapis` катта — ҳар cold start'га юк бўлмасин).
  *     Маълумот йўқ ёки API хато — `value: null`, `status: 'UNKNOWN'` (ҲЕЧ ҚАЧОН 0 эмас).
- *  3. `getOpsCostReport` — callable, ФАҚАТ эга рақами (OPS_REPORT_OWNER_PHONES, токен телефони; роли қандай
- *     бўлса ҳам). Эга 2026-12-25: «суперадмин демасдан қатъий равишда шу рақамга бириктир» — аввал (2026-12-06)
- *     superadmin/admin ҳам кўрарди, энди йўқ. Охирги 14 кунлик ҳисобот + энг янги budget ҳолати.
+ *  3. `getOpsCostReport` — callable: эга рақами (OPS_REPORT_OWNER_PHONES, токен телефони; роли қандай бўлса ҳам)
+ *     ЁКИ `users.role` ∈ {superadmin, admin} (dispatcher/finance/user ЭМАС). Эга 2026-12-25: эрталаб «қатъий шу
+ *     рақамга» деган эди, кечқурун «ҳисоботни админларга ҳам очишга рухсат бераман» + «ҳа» — шу ҳолат амалда.
+ *     Охирги 14 кунлик ҳисобот + энг янги budget ҳолати.
  *     Бу коллекциялар клиентга ЁПИҚ (rules: read/write false).
  *
  * Меъёр (norm) ва чегаралар — `server_config/ops_cost_report` (rules'да match йўқ = клиентга ёпиқ;
@@ -62,12 +64,14 @@ const COL_REPORTS = 'ops_daily_reports';
 const CONFIG_DOC = Object.freeze(['server_config', 'ops_cost_report']);
 /**
  * Эга рақами (раҳбар 2026-12-06: «бу рақам меники, Фойдаланувчи ҳолатида ҳам кўришим мумкин бўлсин») —
- * роли `user` бўлса ҳам ҳисоботни кўради. Эга 2026-12-25: ҳисобот ФАҚАТ шу рақамга — роль (superadmin/admin)
- * бўйича рухсат олиб ташланди. Фақат ТОКЕН телефони (Firebase Phone Auth / custom token `phone_number`) билан
- * солиштирилади, клиент юборган рақамга ишонилмайди. Намуна: assistant_chat.js `freeProPhones`. Роль тизими
- * ўзгармайди. Клиентдаги нусха: lib/features/ops_report/ops_cost_report_entry.dart `kOpsReportOwnerPhones`.
+ * роли `user` бўлса ҳам ҳисоботни кўради (users ўқилмайди). Бундан ташқари ALLOWED_ROLES (superadmin, admin) ҳам
+ * кўради — эга 2026-12-25 «ҳа» (шу куни эрталабки «фақат шу рақамга» бекор). Фақат ТОКЕН телефони (Firebase Phone
+ * Auth / custom token `phone_number`) билан солиштирилади, клиент юборган рақам/ролга ишонилмайди. Намуна:
+ * assistant_chat.js `freeProPhones`. Клиентдаги нусха: lib/features/ops_report/ops_cost_report_entry.dart
+ * `kOpsReportOwnerPhones` / `opsCostReportVisibleFor`. 09:00 push — фақат OPS_REPORT_OWNER_PHONES.
  */
 const OPS_REPORT_OWNER_PHONES = Object.freeze(['998912778777']);
+const ALLOWED_ROLES = Object.freeze(['superadmin', 'admin']);
 /** admin_news ҳужжати (детерминистик — «Хабарлар»да фақат охирги ҳисобот; ўсмайди) ва манба/push тури. */
 const NEWS_DOC_ID = 'ops_cost_report_daily';
 const NEWS_SOURCE = 'ops_cost_report';
@@ -830,15 +834,19 @@ function attachOpsCostReport(exportsObj, deps) {
   }));
 
   /**
-   * Ким: телефон ТОКЕНИ (канон 998…); рухсат: ФАҚАТ эга рақами (OPS_REPORT_OWNER_PHONES) — роль текширилмайди,
-   * `users` ўқилмайди (эга 2026-12-25). superadmin, admin, dispatcher, user, аноним — йўқ.
+   * Ким: телефон ТОКЕНИ (канон 998…); рухсат: эга рақами (OPS_REPORT_OWNER_PHONES, ҳар қандай роль, `users`
+   * ўқилмайди) ЁКИ `users/{uid}.role` ∈ ALLOWED_ROLES (superadmin, admin). dispatcher, finance, user, аноним — йўқ.
+   * Эга 2026-12-25 «ҳа» (админларга ҳам очиш). Роль фақат users ҳужжатидан — клиент юборганига ишонилмайди.
    */
   async function requireOpsAdmin(context) {
     if (!context || !context.auth) throw fail('unauthenticated', 'UNAUTHENTICATED', 'AUTH_REQUIRED');
     const uid = canonicalUid(callerPhone(context));
     if (!uid || uid.length < 12) throw fail('unauthenticated', 'UNAUTHENTICATED', 'PHONE_TOKEN_REQUIRED');
-    if (!OPS_REPORT_OWNER_PHONES.includes(uid)) throw fail('permission-denied', 'FORBIDDEN', 'OPS_REPORT_FORBIDDEN');
-    return { uid, role: 'owner_phone' };
+    if (OPS_REPORT_OWNER_PHONES.includes(uid)) return { uid, role: 'owner_phone' };
+    const snap = await db.collection('users').doc(uid).get();
+    const role = String((snap.data() || {}).role || 'user').trim().toLowerCase();
+    if (!ALLOWED_ROLES.includes(role)) throw fail('permission-denied', 'FORBIDDEN', 'OPS_REPORT_FORBIDDEN');
+    return { uid, role };
   }
 
   // 1. Budget → Pub/Sub. Retry ЙЎҚ (failurePolicy берилмаган): Google ҳолатни кунига бир неча марта
@@ -959,7 +967,7 @@ function attachOpsCostReport(exportsObj, deps) {
       return null;
     });
 
-  // 3. Ўқиш — фақат эга рақами (Профил банди ва админ панел бўлими шу рақам билан кирилганда; эга 2026-12-25).
+  // 3. Ўқиш — эга рақами ёки admin/superadmin (Профил қатори ва админ панел бўлими; эга 2026-12-25 «ҳа»).
   exportsObj.getOpsCostReport = fresh({ timeoutSeconds: 30, memory: '256MB' })
     .https.onCall(async (data, context) => {
       const started = Date.now();
@@ -1008,7 +1016,7 @@ function attachOpsCostReport(exportsObj, deps) {
 module.exports = {
   attachOpsCostReport,
   // тестлар ва tools учун
-  MODULE, BUDGET_TOPIC, COL_EVENTS, COL_STATE, COL_REPORTS, CONFIG_DOC, OPS_REPORT_OWNER_PHONES,
+  MODULE, BUDGET_TOPIC, COL_EVENTS, COL_STATE, COL_REPORTS, CONFIG_DOC, OPS_REPORT_OWNER_PHONES, ALLOWED_ROLES,
   NEWS_DOC_ID, NEWS_SOURCE, PUSH_BODY_MAX, PUSH_TEXT, reportPushText, reportFailedPushText,
   PULSE_KEYS, SM_ORDER_TYPE, SM_ORDER_SUBTYPE, PULSE_SELECT_MAX, normalizePulse, loadPulse,
   SCHEDULE, TIME_ZONE,

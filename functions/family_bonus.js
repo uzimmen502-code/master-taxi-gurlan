@@ -40,7 +40,10 @@ const DEVICE_CLAIMS = 'incentive_device_claims';
 const CAR_PLATES = 'car_bonus_plates';
 const STATE = 'family_link_state';
 const ADMIN_AUDIT = 'admin_audit';
-const STAGES = Object.freeze(['off', 'internal', 'pilot', 'public']);
+// H1 (эга 2026-12-25): ички синов/пилот ойнаси ОЛИБ ТАШЛАНДИ — ойнада рўйхатда йўқлар бонусни жимгина йўқотарди
+// (NOT_IN_STAGE). Оилавий бонус фақат ON (`public`, ҳамма учун) ёки OFF (`off`, эски двигател); янги грантни тўхтатиш —
+// админ «Тўхтатиш» (`grantsPaused`). Эски `internal`/`pilot` қиймати (ҳужжатда бўлса) — ўчиқ деб олинади.
+const STAGES = Object.freeze(['off', 'public']);
 const KINDS = Object.freeze(['registration', 'relative', 'car']);
 const ALL_RELATIONS = Object.freeze(['spouse', 'father', 'mother', 'brother', 'sister', 'son', 'daughter',
   'grandfather', 'grandmother', 'grandson', 'granddaughter']);
@@ -58,8 +61,6 @@ const REL_PROGRAM = 'relative_link';
 const SPOUSE_PROGRAM = 'spouse_link';
 const WOMEN_PROGRAM = 'women_100k';
 const FP_RE = /^[a-f0-9]{64}$/;
-const PHONE_RE = /^998\d{9}$/;
-const DISTRICT_RE = /^[A-Za-z0-9_-]{2,60}$/;
 
 // ══════════════════════ СОФ ФУНКЦИЯЛАР ══════════════════════
 
@@ -81,7 +82,7 @@ function tashkentDayStartMs(ms) {
 /** Сукут қийматлари (эга D1–D7). registeredSinceMs — [nowMs] кунининг боши (ёқилган кундан — Q3). */
 function defaultConfig(nowMs) {
   return {
-    stage: 'off', internalPhones: [], pilotDistrictIds: [], ageMin: 17, ageMax: 58,
+    stage: 'off', ageMin: 17, ageMax: 58,
     registration: { enabled: true, amount: 50000, registeredSinceMs: tashkentDayStartMs(nowMs) },
     relative: {
       enabled: true, tiers: [{ count: 5, amount: 10000 }], restAmount: 5000, unlimited: true, maxCount: null,
@@ -121,21 +122,8 @@ function subset(v, allowed, path, { min = 1 } = {}) {
  */
 function validateFamilyBonusConfig(input) {
   const c = input;
-  onlyKeys(c, ['stage', 'internalPhones', 'pilotDistrictIds', 'ageMin', 'ageMax', 'registration', 'relative', 'car', 'spend',
-    'budgetReference'], '');
+  onlyKeys(c, ['stage', 'ageMin', 'ageMax', 'registration', 'relative', 'car', 'spend', 'budgetReference'], '');
   if (!STAGES.includes(c.stage)) throw vErr('stage');
-  if (!Array.isArray(c.internalPhones) || c.internalPhones.length > 50) throw vErr('internalPhones');
-  const internalPhones = [];
-  for (const p of c.internalPhones) {
-    if (typeof p !== 'string' || !PHONE_RE.test(p)) throw vErr('internalPhones');
-    if (!internalPhones.includes(p)) internalPhones.push(p);
-  }
-  if (!Array.isArray(c.pilotDistrictIds) || c.pilotDistrictIds.length > 50) throw vErr('pilotDistrictIds');
-  const pilotDistrictIds = [];
-  for (const p of c.pilotDistrictIds) {
-    if (typeof p !== 'string' || !DISTRICT_RE.test(p)) throw vErr('pilotDistrictIds');
-    if (!pilotDistrictIds.includes(p)) pilotDistrictIds.push(p);
-  }
   const ageMin = int(c.ageMin, 0, 120, 'ageMin');
   const ageMax = int(c.ageMax, ageMin, 120, 'ageMax');
 
@@ -184,7 +172,7 @@ function validateFamilyBonusConfig(input) {
     maxOrderSharePct: int(s.maxOrderSharePct, 1, 100, 'spend.maxOrderSharePct'),
   };
   const budgetReference = int(c.budgetReference, 0, MAX_BUDGET_REF, 'budgetReference');
-  return { stage: c.stage, internalPhones, pilotDistrictIds, ageMin, ageMax, registration, relative, car, spend, budgetReference };
+  return { stage: c.stage, ageMin, ageMax, registration, relative, car, spend, budgetReference };
 }
 
 /** Сақланган ҳужжат → таҳрирланадиган конфиг (registeredSince Timestamp → ms). Йўқ/бузуқ майдон — сукутдан. */
@@ -196,8 +184,6 @@ function editableOf(doc, nowMs) {
     ? rs.registeredSince.toMillis() : (isInt(rs.registeredSinceMs, 0, 8640000000000000) ? rs.registeredSinceMs : def.registration.registeredSinceMs);
   return {
     stage: STAGES.includes(d.stage) ? d.stage : def.stage,
-    internalPhones: Array.isArray(d.internalPhones) ? d.internalPhones : [],
-    pilotDistrictIds: Array.isArray(d.pilotDistrictIds) ? d.pilotDistrictIds : [],
     ageMin: isInt(d.ageMin, 0, 120) ? d.ageMin : def.ageMin,
     ageMax: isInt(d.ageMax, 0, 120) ? d.ageMax : def.ageMax,
     registration: { ...def.registration, ...pick(rs, ['enabled', 'amount']), registeredSinceMs: sinceMs },
@@ -258,17 +244,16 @@ function ageCheck(birthRaw, atMs, cfg) {
   return { ok: true, age };
 }
 
-/** Конфиг ёқилганми (ҳужжат бор, kind тўғри, stage ≠ off). */
+/** Конфиг ёқилганми (ҳужжат бор, kind тўғри, stage = public). Эски internal/pilot — ўчиқ (H1). */
 function engineActive(cfg) {
-  return !!cfg && cfg.kind === CONFIG_ID && STAGES.includes(cfg.stage) && cfg.stage !== 'off';
+  return !!cfg && cfg.kind === CONFIG_ID && cfg.stage === 'public';
 }
-/** Босқич (family_links.stageAllows билан бир хил қоида): internal — рақам; pilot — + туман; public — ҳамма. */
-function stageAllows(cfg, personKey, districtId) {
-  if (!engineActive(cfg)) return false;
-  const internal = Array.isArray(cfg.internalPhones) && cfg.internalPhones.includes(personKey);
-  if (cfg.stage === 'internal') return internal;
-  if (cfg.stage === 'pilot') return internal || (Array.isArray(cfg.pilotDistrictIds) && cfg.pilotDistrictIds.includes(String(districtId || '')));
-  return cfg.stage === 'public';
+/**
+ * H1 (эга 2026-12-25): босқич рўйхати йўқ — ёқилган бўлса ҲАММА учун. Имзо (personKey, districtId) сақланди — чақирувчилар
+ * ўзгармайди; бу параметрлар энди ишлатилмайди.
+ */
+function stageAllows(cfg, personKey, districtId) { // eslint-disable-line no-unused-vars
+  return engineActive(cfg);
 }
 function personKeyOf(id) {
   const d = String(id || '').replace(/\D/g, '');
@@ -516,7 +501,6 @@ function attachFamilyBonus(exportsObj, deps) {
       if (gate) return { result: 'skip', code: gate };
       if (!us.exists) return { result: 'skip', code: 'NOT_ON_AVA' };
       const ud = us.data() || {};
-      if (!stageAllows(cfg, personKey, ud.districtId)) return { result: 'skip', code: 'NOT_IN_STAGE' };
       if (olds.some((s) => s.exists)) return { result: 'skip', code: 'ALREADY_HAD_WELCOME' };
       const c = editableOf(cfg, 0);
       if (registeredMs == null || registeredMs < c.registration.registeredSinceMs) return { result: 'skip', code: 'NOT_NEW_USER' };
@@ -617,7 +601,6 @@ function attachFamilyBonus(exportsObj, deps) {
       if (gate) return { result: 'skip', code: gate };
       if (!us.exists) return { result: 'skip', code: 'NOT_ON_AVA' };
       const ud = us.data() || {};
-      if (!stageAllows(cfg, personKey, ud.districtId)) return { result: 'skip', code: 'NOT_IN_STAGE' };
       const c = editableOf(cfg, 0);
       const used = ss.exists && Number.isInteger((ss.data() || {}).relBonusCount) ? ss.data().relBonusCount : 0;
       const n = used + 1; // олдинги қариндош бонуслари санаққа қўшилади (Q7)
@@ -648,7 +631,6 @@ function attachFamilyBonus(exportsObj, deps) {
     if (!personKey || !plateKey) return { result: 'skip', code: 'NO_PLATE' };
     const cfg = await readConfig();
     if (!engineActive(cfg) || !editableOf(cfg, 0).car.enabled) return { result: 'skip', code: 'PROGRAM_OFF' };
-    if (!stageAllows(cfg, personKey, (userData || {}).districtId)) return { result: 'skip', code: 'NOT_IN_STAGE' };
     const ref = db.collection(CAR_PLATES).doc(plateKey);
     const r = await db.runTransaction(async (t) => {
       const s = await t.get(ref);
@@ -694,7 +676,6 @@ function attachFamilyBonus(exportsObj, deps) {
       if (gate) return { result: 'skip', code: gate };
       if (!cl.exists || (cl.data() || {}).personKey !== personKey || !us.exists) return { result: 'no_claim' };
       const ud = us.data() || {};
-      if (!stageAllows(cfg, personKey, ud.districtId)) return { result: 'skip', code: 'NOT_IN_STAGE' };
       const c = editableOf(cfg, 0);
       if (!isPhoneVerified(ud, personKey)) return { result: 'not_eligible', code: 'PHONE_NOT_VERIFIED' };
       const age = ageCheck(frozenView(ud, ps).view.birthDate, now(), c);
@@ -859,5 +840,5 @@ module.exports = {
   attachFamilyBonus, forfeitActiveIncentiveGrants,
   validateFamilyBonusConfig, defaultConfig, editableOf, changedKeys, tierAmount, ageCheck, engineActive, stageAllows,
   spendRulesOf, applySpendRules, orderCapOf, readSpendRules, planWithRules, carBucketOf, personKeyOf, tashkentDayStartMs, errorMessages,
-  CONFIG_ID, VERSIONS, CAR_PLATES, KINDS, ALL_RELATIONS, CAR_CATEGORIES, WAIT_CODES, REG_PREFIX, CAR_PREFIX, NOTICE,
+  CONFIG_ID, VERSIONS, CAR_PLATES, STAGES, KINDS, ALL_RELATIONS, CAR_CATEGORIES, WAIT_CODES, REG_PREFIX, CAR_PREFIX, NOTICE,
 };

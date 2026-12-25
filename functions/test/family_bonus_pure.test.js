@@ -76,7 +76,6 @@ t('validate: float, манфий, >10 000 000, ўсмайдиган count, но�
   bad((c) => { c.car.categories = []; }, 'VALIDATION_car.categories');
   bad((c) => { c.ageMax = 10; }, 'VALIDATION_ageMax');
   bad((c) => { c.stage = 'on'; }, 'VALIDATION_stage');
-  bad((c) => { c.internalPhones = ['90 123']; }, 'VALIDATION_internalPhones');
   bad((c) => { c.spend.maxOrderSharePct = 0; }, 'VALIDATION_spend.maxOrderSharePct');
   bad((c) => { c.registration.enabled = 'yes'; }, 'VALIDATION_registration.enabled');
   const ok = JSON.parse(JSON.stringify(def()));
@@ -115,12 +114,32 @@ t('applySpendRules: оилавий грант — энг кам буюртмад
   assert.strictEqual(fb.applySpendRules(gs, null, 0), gs);
   assert.strictEqual(fb.orderCapOf(1000, null), undefined);
 });
-t('spendRulesOf: конфиг ёқилган + босқич → қоида; off / босқичдан ташқари → null', () => {
-  const cfg = { ...def(), kind: fb.CONFIG_ID, stage: 'internal', internalPhones: ['998900000001'] };
+t('spendRulesOf: конфиг ёқилган → ҳар кимга қоида; off / йўқ → null (H1: босқич рўйхати йўқ)', () => {
+  const cfg = { ...def(), kind: fb.CONFIG_ID, stage: 'public' };
   assert.deepStrictEqual(fb.spendRulesOf(cfg, '998900000001', ''), { pct: 50, minOrderAmount: 0 });
-  assert.strictEqual(fb.spendRulesOf(cfg, '998900000002', ''), null);
+  assert.deepStrictEqual(fb.spendRulesOf(cfg, '998900000002', 'xiva'), { pct: 50, minOrderAmount: 0 });
   assert.strictEqual(fb.spendRulesOf({ ...cfg, stage: 'off' }, '998900000001', ''), null);
   assert.strictEqual(fb.spendRulesOf(null, '998900000001', ''), null);
+});
+// ── H1 (эга 2026-12-25): ички синов/пилот ойнаси йўқ — оилавий бонус фақат ON (public) / OFF; тўхтатиш — grantsPaused ──
+t('H1 validate: stage фақат off | public; internal/pilot ва internalPhones/pilotDistrictIds калитлари рад', () => {
+  const bad = (mut, code) => { const c = JSON.parse(JSON.stringify(def())); mut(c); throwsCode(() => fb.validateFamilyBonusConfig(c), code); };
+  bad((c) => { c.stage = 'internal'; }, 'VALIDATION_stage');
+  bad((c) => { c.stage = 'pilot'; }, 'VALIDATION_stage');
+  bad((c) => { c.internalPhones = []; }, 'VALIDATION_internalPhones');
+  bad((c) => { c.pilotDistrictIds = []; }, 'VALIDATION_pilotDistrictIds');
+  assert.deepStrictEqual(fb.STAGES, ['off', 'public']);
+  assert.strictEqual('internalPhones' in def(), false);
+  assert.strictEqual(fb.validateFamilyBonusConfig({ ...def(), stage: 'public' }).stage, 'public');
+});
+t('H1 stageAllows: public — ҳар ким (рақам/туман рўйхати йўқ); эски internal/pilot ҳужжати → ўчиқ (эски двигател)', () => {
+  const on = { ...def(), kind: fb.CONFIG_ID, stage: 'public' };
+  assert.deepStrictEqual(['998900000001', '998900000002'].map((k) => fb.stageAllows(on, k, '')), [true, true]);
+  for (const st of ['internal', 'pilot', 'off']) {
+    const c = { ...def(), kind: fb.CONFIG_ID, stage: st, internalPhones: ['998900000001'] };
+    assert.deepStrictEqual([fb.engineActive(c), fb.stageAllows(c, '998900000001', '')], [false, false], st);
+  }
+  assert.strictEqual(fb.editableOf({ kind: fb.CONFIG_ID, stage: 'internal' }, NOW).stage, 'off');
 });
 t('carBucketOf: battery+oil+tire (саралланган)', () => {
   assert.strictEqual(fb.carBucketOf(['tire', 'oil', 'battery']), 'battery+oil+tire');

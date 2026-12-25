@@ -16,7 +16,8 @@
  *   S1–S6  сарф: SM — 2 грант × 100% → буюртма бўйича 50%, етказиш ҳақи эмас, энг кам буюртма, бекор → қайтади, муддати
  *          ўтган → куяди; AVA дўкони — машина + эски грант → 50%; preview ҳам шу қоида; конфиг off → эскидек
  *   D1     ҳисоб ўчирилганда фаол грантлар куяди (2× → 1 ledger)
- *   W1     ўтиш воситаси tools/switch_family_bonus_2026_12.js: dry-run, internal → public → rollback
+ *   W1     ўтиш воситаси tools/switch_family_bonus_2026_12.js: dry-run, on → rollback → on (H1: ички синов қадами йўқ)
+ *   H1     ёқилганда ҳамма учун (рўйхат/туман чекловисиз)
  */
 'use strict';
 const assert = require('assert');
@@ -388,33 +389,46 @@ async function main() {
   });
 
   // ══════════ Ўтиш воситаси (C) ══════════
-  await check('W1 switch_family_bonus_2026_12: dry-run ёзмайди; internal → public (women off, суғурта бонуси off) → rollback', async () => {
+  await check('W1 switch_family_bonus_2026_12 (H1 эга 2026-12-25): dry-run ёзмайди; ички синов қадами ЙЎҚ — on (конфиг public + women off + суғурта бонуси off, БИТТА транзакция) → rollback → on қайта', async () => {
     const { runSwitch } = require('../tools/switch_family_bonus_2026_12');
     await baseSeed();
     await db.doc('incentive_programs/women_100k').set({ key: 'women_100k', stage: 'public', amount: 100000 });
     await db.doc('insurance_campaigns/2026').set({ stage: 'public', bonusEnabled: true, bonusAmount: 100000, oilEnabled: true, version: 3 });
     const A = { actor: 'tool:test', year: '2026' };
-    const d = await runSwitch(db, admin, { ...A, step: 'internal', owner: SA });
-    assert.deepStrictEqual([d.applied, d.plan.length, await get(`incentive_programs/${fb.CONFIG_ID}`)], [false, 1, undefined]);
-    await assert.rejects(runSwitch(db, admin, { ...A, step: 'public', apply: true }), /аввал --step internal/);
-    await runSwitch(db, admin, { ...A, step: 'internal', owner: SA, apply: true });
+    await assert.rejects(runSwitch(db, admin, { ...A, step: 'internal', owner: SA }), /STEP/);
+    await assert.rejects(runSwitch(db, admin, { ...A, step: 'public' }), /STEP/);
+    await assert.rejects(runSwitch(db, admin, { actor: 'tool:test', step: 'on' }), /--year/);
+    const d = await runSwitch(db, admin, { ...A, step: 'on' });
+    assert.deepStrictEqual([d.applied, d.plan.map((x) => x.path)], [false,
+      [`incentive_programs/${fb.CONFIG_ID}`, 'incentive_programs/women_100k', 'insurance_campaigns/2026']]);
+    assert.deepStrictEqual([await get(`incentive_programs/${fb.CONFIG_ID}`), (await get('incentive_programs/women_100k')).stage], [undefined, 'public'], 'dry-run');
+    await runSwitch(db, admin, { ...A, step: 'on', apply: true });
     let c = await get(`incentive_programs/${fb.CONFIG_ID}`);
-    assert.deepStrictEqual([c.stage, c.internalPhones, c.version, c.registration.amount], ['internal', [SA], 1, 50000]);
-    await assert.rejects(runSwitch(db, admin, { ...A, step: 'internal', owner: SA, apply: true }), /аллақачон бор/);
-    const pd = await runSwitch(db, admin, { ...A, step: 'public' });
-    assert.deepStrictEqual(pd.plan.map((x) => x.path), [`incentive_programs/${fb.CONFIG_ID}`, 'incentive_programs/women_100k', 'insurance_campaigns/2026']);
-    assert.strictEqual((await get('incentive_programs/women_100k')).stage, 'public', 'dry-run');
-    await runSwitch(db, admin, { ...A, step: 'public', apply: true });
-    c = await get(`incentive_programs/${fb.CONFIG_ID}`);
     const camp = await get('insurance_campaigns/2026');
-    assert.deepStrictEqual([c.stage, c.version, (await get('incentive_programs/women_100k')).stage, camp.bonusEnabled, camp.oilEnabled, camp.version],
-      ['public', 2, 'off', false, true, 4]);
-    assert.strictEqual((await get(`incentive_program_versions/${fb.CONFIG_ID}_v2`)).config.stage, 'public');
+    assert.deepStrictEqual([c.stage, c.version, c.registration.amount, 'internalPhones' in c, (await get('incentive_programs/women_100k')).stage,
+      camp.bonusEnabled, camp.oilEnabled, camp.version], ['public', 1, 50000, false, 'off', false, true, 4]);
+    assert.strictEqual((await get(`incentive_program_versions/${fb.CONFIG_ID}_v1`)).config.stage, 'public');
+    await assert.rejects(runSwitch(db, admin, { ...A, step: 'on', apply: true }), /аллақачон ёқилган/);
     await runSwitch(db, admin, { ...A, step: 'rollback', apply: true });
     c = await get(`incentive_programs/${fb.CONFIG_ID}`);
     assert.deepStrictEqual([c.stage, c.version, (await get('incentive_programs/women_100k')).stage, (await get('insurance_campaigns/2026')).bonusEnabled],
-      ['off', 3, 'public', true]);
-    assert.strictEqual((await db.collection('admin_audit').where('kind', '==', 'family_bonus_switch').get()).size, 2);
+      ['off', 2, 'public', true]);
+    await runSwitch(db, admin, { ...A, step: 'on', apply: true });
+    c = await get(`incentive_programs/${fb.CONFIG_ID}`);
+    assert.deepStrictEqual([c.stage, c.version, (await get('incentive_programs/women_100k')).stage], ['public', 3, 'off']);
+    assert.strictEqual((await db.collection('admin_audit').where('kind', '==', 'family_bonus_switch').get()).size, 3);
+  });
+  await check('H1 ёқилган кундан ҲАММА (рўйхатда йўқ, бошқа туман) рўйхат бонусини олади; admin конфигида internalPhones — рад', async () => {
+    await baseSeed();
+    const { runSwitch } = require('../tools/switch_family_bonus_2026_12');
+    await runSwitch(db, admin, { actor: 'tool:test', year: '2026', step: 'on', apply: true, nowMs: SINCE });
+    const P = '998917000301';
+    await newUser(P, { birthDate: birthYearsAgo(30), districtId: 'xiva_tumani', ...VERIFIED(P) });
+    const g = await get(`incentive_grants/${fb.REG_PREFIX}_${P}`);
+    assert.ok(g, 'рўйхат гранти бўлиши керак');
+    assert.strictEqual(g.amount, 50000);
+    const bad = { ...cfgOf(), internalPhones: [SA] };
+    await expectCode(fns.adminSetFamilyBonusConfig.run({ config: bad, reason: 'xxx' }, ctxOf(SA)), 'VALIDATION_internalPhones');
   });
 
   const ok = results.filter(Boolean).length;

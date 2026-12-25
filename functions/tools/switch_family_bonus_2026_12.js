@@ -3,14 +3,16 @@
  * Сукут — DRY-RUN (ҳеч нарса ёзилмайди). Ҳар ёзув — транзакцияда, `admin_audit` билан; конфиг ўзгариши — ўзгармас нусха
  * `incentive_program_versions/ava_family_bonus_v<n>` (adminSetFamilyBonusConfig билан бир хил шакл).
  *
- *   node functions/tools/switch_family_bonus_2026_12.js --step internal --owner 998XXXXXXXXX [--apply]
- *       1) `incentive_programs/ava_family_bonus` яратади: сукут қийматлар (SPEC §14а), stage `internal`, internalPhones [эга],
- *          registeredSince = бугун (Тошкент куни боши). Ҳужжат бор бўлса — тўхтайди.
- *   node functions/tools/switch_family_bonus_2026_12.js --step public --year 2026 [--apply]
- *       2) БИР транзакцияда: конфиг stage `public` (version+1), `women_100k.stage='off'`,
- *          `insurance_campaigns/<йил>.bonusEnabled=false` (мой чегирмаси қолади — Q11). Мавжуд грантлар ўзгармайди.
+ * H1 (эга 2026-12-25): ички синов (`internal`) қадами ОЛИБ ТАШЛАНДИ — ойнада ички рўйхатда йўқлар бонусни жимгина
+ * йўқотарди. Админ бонусни исталган пайтда «Тўхтатиш» билан назорат қилади, шунинг учун восита тўғридан-тўғри ёқади.
+ *
+ *   node functions/tools/switch_family_bonus_2026_12.js --step on --year 2026 [--apply]
+ *       БИР транзакцияда: `incentive_programs/ava_family_bonus` — йўқ бўлса сукут қийматлар (SPEC §14а), registeredSince = бугун
+ *       (Тошкент куни боши) билан яратилади; `off` бўлса (rollback'дан кейин) `public` га қайтади (version+1); ўша
+ *       транзакцияда `women_100k.stage='off'`, `insurance_campaigns/<йил>.bonusEnabled=false` (мой чегирмаси қолади — Q11).
+ *       Мавжуд грантлар ўзгармайди. Аллақачон `public` бўлса — тўхтайди.
  *   node functions/tools/switch_family_bonus_2026_12.js --step rollback --year 2026 [--apply]
- *       Тескари: конфиг stage `off` (эски двигател қайтади), women_100k ва суғурта бонуси — `public` олдидаги қийматга
+ *       Тескари: конфиг stage `off` (эски двигател қайтади), women_100k ва суғурта бонуси — `on` олдидаги қийматга
  *       (охирги `family_bonus_switch` аудитидан).
  *
  * Эмулятор: FIRESTORE_EMULATOR_HOST берилса, service account талаб қилинмайди (тест: test/family_bonus_cf.test.js W1).
@@ -28,7 +30,7 @@ function argOf(argv, name) {
 }
 
 /** Режа ва (apply бўлса) ёзув. Қайтаради: { plan: [{path, from, to}], applied }. */
-async function runSwitch(db, admin, { step, apply = false, owner = null, year = null, actor, nowMs = Date.now() }) {
+async function runSwitch(db, admin, { step, apply = false, year = null, actor, nowMs = Date.now() }) {
   const FV = admin.firestore.FieldValue;
   const TS = admin.firestore.Timestamp;
   const ts = () => FV.serverTimestamp();
@@ -39,9 +41,9 @@ async function runSwitch(db, admin, { step, apply = false, owner = null, year = 
     return { ...rest, registration: { enabled: registration.enabled, amount: registration.amount,
       registeredSince: TS.fromMillis(registration.registeredSinceMs) } };
   };
-  if (!['internal', 'public', 'rollback'].includes(step)) throw new Error('STEP: internal | public | rollback');
-  if (step !== 'internal' && !/^20\d\d$/.test(String(year || ''))) throw new Error('--year керак (масалан 2026)');
-  const campRef = step === 'internal' ? null : db.doc(`insurance_campaigns/${year}`);
+  if (!['on', 'rollback'].includes(step)) throw new Error('STEP: on | rollback');
+  if (!/^20\d\d$/.test(String(year || ''))) throw new Error('--year керак (масалан 2026)');
+  const campRef = db.doc(`insurance_campaigns/${year}`);
 
   return db.runTransaction(async (t) => {
     const cfgSnap = await t.get(cfgRef);
@@ -73,15 +75,10 @@ async function runSwitch(db, admin, { step, apply = false, owner = null, year = 
       });
     };
 
-    if (step === 'internal') {
-      if (cur) throw new Error(`${cfgRef.path} аллақачон бор (version ${cur.version}) — тўхтатилди`);
-      if (!/^998\d{9}$/.test(String(owner || ''))) throw new Error('--owner 998XXXXXXXXX керак');
-      const c = fb.defaultConfig(nowMs);
-      c.stage = 'internal';
-      c.internalPhones = [owner];
-      configChange(c, 'эга 2026-12-24: оилавий бонус — ички синов (switch_family_bonus_2026_12 internal)');
-    } else {
-      if (!cur || cur.kind !== fb.CONFIG_ID) throw new Error(`${cfgRef.path} йўқ — аввал --step internal`);
+    {
+      if (cur && cur.kind !== fb.CONFIG_ID) throw new Error(`${cfgRef.path} бошқа турдаги ҳужжат — тўхтатилди`);
+      if (step === 'on' && cur && fb.engineActive(cur)) throw new Error(`${cfgRef.path} аллақачон ёқилган (version ${cur.version}) — тўхтатилди`);
+      if (step === 'rollback' && !cur) throw new Error(`${cfgRef.path} йўқ — rollback қиладиган нарса йўқ`);
       const [wSnap, cSnap] = await Promise.all([t.get(womenRef), t.get(campRef)]);
       const women = wSnap.exists ? wSnap.data() : null;
       const camp = cSnap.exists ? cSnap.data() : null;
@@ -89,17 +86,18 @@ async function runSwitch(db, admin, { step, apply = false, owner = null, year = 
       if (step === 'rollback') {
         // Бир майдонли сўров (композит индекс керак эмас); охиргиси — хотирада.
         const q = await t.get(db.collection('admin_audit').where('kind', '==', AUDIT_KIND));
-        const last = q.docs.map((d) => d.data()).filter((x) => x.step === 'public')
+        const last = q.docs.map((d) => d.data()).filter((x) => x.step === 'on' || x.step === 'public')
           .sort((a, b) => (b.at && b.at.toMillis ? b.at.toMillis() : 0) - (a.at && a.at.toMillis ? a.at.toMillis() : 0))[0];
         prev = last ? last.before : null;
-        if (!prev) throw new Error('олдинги `public` аудити топилмади — rollback қийматлари номаълум');
+        if (!prev) throw new Error('олдинги `on` аудити топилмади — rollback қийматлари номаълум');
       }
-      const next = fb.editableOf(cur, nowMs);
-      next.stage = step === 'public' ? 'public' : 'off';
-      configChange(next, step === 'public' ? 'эга 2026-12-24: оилавий бонус — ҳаммага; эски дастурлар янги бермайди'
+      // Янги конфиг — сукут (SPEC §14а), registeredSince = бугун; мавжуд (off) — админ қийматлари сақланади.
+      const next = cur ? fb.editableOf(cur, nowMs) : fb.defaultConfig(nowMs);
+      next.stage = step === 'on' ? 'public' : 'off';
+      configChange(next, step === 'on' ? 'эга 2026-12-25 (H1): оилавий бонус — ҳаммага ёқилди; эски дастурлар янги бермайди'
         : 'rollback: оилавий бонус ўчирилди, эски двигател');
-      const wTo = step === 'public' ? 'off' : prev.womenStage;
-      const cTo = step === 'public' ? false : prev.campaignBonusEnabled;
+      const wTo = step === 'on' ? 'off' : prev.womenStage;
+      const cTo = step === 'on' ? false : prev.campaignBonusEnabled;
       const before = { womenStage: women ? women.stage : null, campaignBonusEnabled: camp ? camp.bonusEnabled === true : null };
       if (women && women.stage !== wTo && wTo) plan.push({ path: womenRef.path, from: { stage: women.stage }, to: { stage: wTo } });
       if (camp && (camp.bonusEnabled === true) !== cTo && typeof cTo === 'boolean') {
@@ -128,7 +126,7 @@ if (require.main === module) {
   const argv = process.argv.slice(2);
   if (process.env.FIRESTORE_EMULATOR_HOST) admin.initializeApp({ projectId: process.env.GCLOUD_PROJECT || 'demo-family-bonus' });
   else admin.initializeApp({ credential: admin.credential.cert(require(process.env.AVA_SERVICE_ACCOUNT || 'D:/projects/ava_gurlan/functions/service-account.json')) });
-  const args = { step: argOf(argv, 'step'), owner: argOf(argv, 'owner'), year: argOf(argv, 'year'), apply: argv.includes('--apply'),
+  const args = { step: argOf(argv, 'step'), year: argOf(argv, 'year'), apply: argv.includes('--apply'),
     actor: 'tool:switch_family_bonus_2026_12' };
   runSwitch(admin.firestore(), admin, args).then((r) => {
     for (const p of r.plan) console.log(`${p.path}\n  from ${JSON.stringify(p.from)}\n  to   ${JSON.stringify(p.to)}`);

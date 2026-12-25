@@ -14,9 +14,10 @@
  *     Манба — Cloud Monitoring REST (timeSeries.list, ALIGN_SUM + REDUCE_SUM), ADC токени
  *     firebase-admin орқали (янги пакет йўқ; `googleapis` катта — ҳар cold start'га юк бўлмасин).
  *     Маълумот йўқ ёки API хато — `value: null`, `status: 'UNKNOWN'` (ҲЕЧ ҚАЧОН 0 эмас).
- *  3. `getOpsCostReport` — callable, фақат `superadmin` ва `admin` (dispatcher ЭМАС) ҳамда эга рақами
- *     (OPS_REPORT_OWNER_PHONES, роли `user` бўлса ҳам; раҳбар 2026-12-06): охирги 14
- *     кунлик ҳисобот + энг янги budget ҳолати. Бу коллекциялар клиентга ЁПИҚ (rules: read/write false).
+ *  3. `getOpsCostReport` — callable, ФАҚАТ эга рақами (OPS_REPORT_OWNER_PHONES, токен телефони; роли қандай
+ *     бўлса ҳам). Эга 2026-12-25: «суперадмин демасдан қатъий равишда шу рақамга бириктир» — аввал (2026-12-06)
+ *     superadmin/admin ҳам кўрарди, энди йўқ. Охирги 14 кунлик ҳисобот + энг янги budget ҳолати.
+ *     Бу коллекциялар клиентга ЁПИҚ (rules: read/write false).
  *
  * Меъёр (norm) ва чегаралар — `server_config/ops_cost_report` (rules'да match йўқ = клиентга ёпиқ;
  * ҳужжат йўқ бўлса — қуйидаги DEFAULT_CONFIG). DEFAULT_CONFIG.norms — раҳбар ўлчови (Cloud Monitoring,
@@ -45,12 +46,12 @@ const COL_EVENTS = 'ops_budget_events';
 const COL_STATE = 'ops_budget_state';
 const COL_REPORTS = 'ops_daily_reports';
 const CONFIG_DOC = Object.freeze(['server_config', 'ops_cost_report']);
-const ALLOWED_ROLES = Object.freeze(['superadmin', 'admin']);
 /**
  * Эга рақами (раҳбар 2026-12-06: «бу рақам меники, Фойдаланувчи ҳолатида ҳам кўришим мумкин бўлсин») —
- * роли `user` бўлса ҳам ҳисоботни кўради. Фақат ТОКЕН телефони (Firebase Phone Auth / custom token
- * `phone_number`) билан солиштирилади, клиент юборган рақамга ишонилмайди. Намуна: assistant_chat.js
- * `freeProPhones`. Роль тизими ўзгармайди.
+ * роли `user` бўлса ҳам ҳисоботни кўради. Эга 2026-12-25: ҳисобот ФАҚАТ шу рақамга — роль (superadmin/admin)
+ * бўйича рухсат олиб ташланди. Фақат ТОКЕН телефони (Firebase Phone Auth / custom token `phone_number`) билан
+ * солиштирилади, клиент юборган рақамга ишонилмайди. Намуна: assistant_chat.js `freeProPhones`. Роль тизими
+ * ўзгармайди. Клиентдаги нусха: lib/features/ops_report/ops_cost_report_entry.dart `kOpsReportOwnerPhones`.
  */
 const OPS_REPORT_OWNER_PHONES = Object.freeze(['998912778777']);
 const SCHEDULE = '0 9 * * *';
@@ -717,18 +718,15 @@ function attachOpsCostReport(exportsObj, deps) {
   }));
 
   /**
-   * Ким: телефон ТОКЕНИ (канон 998…); рухсат: эга рақами (OPS_REPORT_OWNER_PHONES, ҳар қандай роль)
-   * ёки `users/{uid}.role` ∈ {superadmin, admin}. dispatcher, user, аноним — йўқ.
+   * Ким: телефон ТОКЕНИ (канон 998…); рухсат: ФАҚАТ эга рақами (OPS_REPORT_OWNER_PHONES) — роль текширилмайди,
+   * `users` ўқилмайди (эга 2026-12-25). superadmin, admin, dispatcher, user, аноним — йўқ.
    */
   async function requireOpsAdmin(context) {
     if (!context || !context.auth) throw fail('unauthenticated', 'UNAUTHENTICATED', 'AUTH_REQUIRED');
     const uid = canonicalUid(callerPhone(context));
     if (!uid || uid.length < 12) throw fail('unauthenticated', 'UNAUTHENTICATED', 'PHONE_TOKEN_REQUIRED');
-    if (OPS_REPORT_OWNER_PHONES.includes(uid)) return { uid, role: 'owner_phone' };
-    const snap = await db.collection('users').doc(uid).get();
-    const role = String((snap.data() || {}).role || 'user').trim().toLowerCase();
-    if (!ALLOWED_ROLES.includes(role)) throw fail('permission-denied', 'FORBIDDEN', 'OPS_REPORT_FORBIDDEN');
-    return { uid, role };
+    if (!OPS_REPORT_OWNER_PHONES.includes(uid)) throw fail('permission-denied', 'FORBIDDEN', 'OPS_REPORT_FORBIDDEN');
+    return { uid, role: 'owner_phone' };
   }
 
   // 1. Budget → Pub/Sub. Retry ЙЎҚ (failurePolicy берилмаган): Google ҳолатни кунига бир неча марта
@@ -788,7 +786,7 @@ function attachOpsCostReport(exportsObj, deps) {
       return null;
     });
 
-  // 3. Админ панел ва superadmin Профили — ўқиш.
+  // 3. Ўқиш — фақат эга рақами (Профил банди ва админ панел бўлими шу рақам билан кирилганда; эга 2026-12-25).
   exportsObj.getOpsCostReport = fresh({ timeoutSeconds: 30, memory: '256MB' })
     .https.onCall(async (data, context) => {
       const started = Date.now();
@@ -837,7 +835,7 @@ function attachOpsCostReport(exportsObj, deps) {
 module.exports = {
   attachOpsCostReport,
   // тестлар ва tools учун
-  MODULE, BUDGET_TOPIC, COL_EVENTS, COL_STATE, COL_REPORTS, CONFIG_DOC, ALLOWED_ROLES, OPS_REPORT_OWNER_PHONES,
+  MODULE, BUDGET_TOPIC, COL_EVENTS, COL_STATE, COL_REPORTS, CONFIG_DOC, OPS_REPORT_OWNER_PHONES,
   SCHEDULE, TIME_ZONE,
   METRICS, METRIC_KEYS, DEFAULT_CONFIG, NOT_COVERED, REPORT_HISTORY_DAYS,
   currencyExponent, decimalToScaledInt, toMinorUnits, tashkentDate, yesterdayKey, tashkentDayWindow,

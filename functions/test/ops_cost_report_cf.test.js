@@ -191,12 +191,14 @@ async function main() {
   });
 
   // ── Callable рухсати ──
-  await check('C9 рухсат: аноним/телефонсиз, user, dispatcher, finance — рад; клиент юборган рақамга ишонилмайди', async () => {
+  await check('C9 рухсат: аноним/телефонсиз, user, dispatcher, finance, admin, superadmin — рад (эга 2026-12-25: фақат эга рақами); клиент юборган рақамга ишонилмайди', async () => {
     assert.strictEqual(await codeOf(api.getOpsCostReport.run({}, {})), 'AUTH_REQUIRED');
     assert.strictEqual(await codeOf(call({ auth: { uid: 'anon', token: {} } })), 'PHONE_TOKEN_REQUIRED');
     assert.strictEqual(await codeOf(call(ctxOf(USER))), 'OPS_REPORT_FORBIDDEN');
     assert.strictEqual(await codeOf(call(ctxOf(DISPATCHER))), 'OPS_REPORT_FORBIDDEN');
     assert.strictEqual(await codeOf(call(ctxOf(FINANCE))), 'OPS_REPORT_FORBIDDEN');
+    assert.strictEqual(await codeOf(call(ctxOf(ADMIN))), 'OPS_REPORT_FORBIDDEN', 'admin роли ҳам кўрмайди (эга 2026-12-25)');
+    assert.strictEqual(await codeOf(call(ctxOf(SUPER))), 'OPS_REPORT_FORBIDDEN', 'superadmin роли ҳам кўрмайди (эга 2026-12-25)');
     assert.strictEqual(await codeOf(call(ctxOf(USER), { phone: OWNER, ownerPhone: OWNER })), 'OPS_REPORT_FORBIDDEN');
     assert.strictEqual(await codeOf(call(ctxOf('998909999999'))), 'OPS_REPORT_FORBIDDEN', 'users ҳужжати йўқ');
     try { await call(ctxOf(USER)); } catch (e) {
@@ -205,9 +207,7 @@ async function main() {
       assert.ok(!/stack|Error:/i.test(e.message), 'фойдаланувчига ички матн чиқмайди');
     }
   });
-  await check('C10 рухсат: superadmin, admin, эга рақами (роли user ҳам, 9 хонали токен ҳам) — OK', async () => {
-    assert.strictEqual(await codeOf(call(ctxOf(SUPER))), 'OK');
-    assert.strictEqual(await codeOf(call(ctxOf(ADMIN))), 'OK');
+  await check('C10 рухсат: фақат эга рақами (роли user ҳам, 9 хонали токен ҳам, users ҳужжати бўлмаса ҳам) — OK', async () => {
     assert.strictEqual(await codeOf(call(ctxOf(OWNER))), 'OK', 'эга рақами, роли user');
     assert.strictEqual(await codeOf(call(ctxOf('912778777'))), 'OK', 'канон 998… га келтирилади');
     await db.collection('users').doc(OWNER).delete();
@@ -224,7 +224,7 @@ async function main() {
       periodMonth: '2026-11', budgetId: 'budget-1', costMinor: 9000, budgetMinor: 3500, currencyCode: 'USD', currencyExponent: 2, lastPublishTimeMs: 5,
     });
     await batch.commit();
-    const res = await call(ctxOf(SUPER));
+    const res = await call(ctxOf(OWNER));
     assert.strictEqual(res.ok, true);
     assert.strictEqual(res.canView, true);
     assert.strictEqual(res.reports.length, 14);
@@ -239,7 +239,7 @@ async function main() {
     assert.strictEqual(res.reportStale, false);
     assert.doesNotThrow(() => JSON.stringify(res));
     nowMs = Date.parse('2026-12-07T06:00:00Z'); // 11:00 Тошкент, 12-06 ҳисоботи йўқ
-    const later = await call(ctxOf(ADMIN));
+    const later = await call(ctxOf(OWNER));
     assert.strictEqual(later.expectedLatestDate, '2026-12-06');
     assert.strictEqual(later.reportStale, true);
   });

@@ -15,7 +15,14 @@
  *     (admin_news `pushDirect: true` → `onAdminNewsCreate` push'ни ТАКРОРЛАМАЙДИ, фақат badge; цикл йўқ),
  *     детерминистик `admin_news/ops_cost_report_daily` (ҳар куни алмашади — ўсмайди). Кунига БИТТА push:
  *     ҳисобот ҳужжатидаги `notifiedAtMs` — қайта ишга тушса (retry) иккинчи push кетмайди. Ҳисобот тузилмаса —
- *     «тузилмади» push'и (эга билсин). Матн уч тилда (users.appLang; йўқ — uz_Cyrl).
+ *     «тузилмади» push'и (эга билсин). Матн уч тилда (users.appLang; йўқ — uz_Cyrl). Push ва банд матни НЕЙТРАЛ
+ *     («Ҳисобот тайёр», ҳолат/кўрсаткич ЙЎҚ — эга 2026-12-25 «тўлиқ маълумот ҳисобот бўлсин, босганда экран очилсин»):
+ *     admin_news'ни rules бўйича admin/superadmin ҳам ўқийди, ҳисоботнинг ўзи эса фақат эга рақамига.
+ *     «Илова пульси» (эга 2026-12-25) — ҳисоботда `pulse`: кечаги янги фойдаланувчилар (users.createdAt), буюртмалар
+ *     (order_index.createdAt — индексдаги барча модуллар), супермаркет буюртмалари (orders type=platform + subtype=
+ *     supermarket, мавжуд (type, createdAt) индекси, select('subtype') — ЯНГИ индекс йўқ), фаол фойдаланувчилар —
+ *     ҲОЗИРЧА ЎЛЧАНМАЙДИ (users.lastActiveAt ни ҳеч ким ёзмайди, 2026-12-25 текширув → NOT_TRACKED, 0 эмас).
+ *     Пульс ҳолатга (OK/HIGH/ANOMALY) таъсир қилмайди — маълумот.
  *     Манба — Cloud Monitoring REST (timeSeries.list, ALIGN_SUM + REDUCE_SUM), ADC токени
  *     firebase-admin орқали (янги пакет йўқ; `googleapis` катта — ҳар cold start'га юк бўлмасин).
  *     Маълумот йўқ ёки API хато — `value: null`, `status: 'UNKNOWN'` (ҲЕЧ ҚАЧОН 0 эмас).
@@ -139,27 +146,14 @@ function messagesOf(key) {
 }
 
 /**
- * Эга push'и матни — уч тил (эга 2026-10-15 қоидаси), иловадаги `opsr_*` калитлари билан бир хил сўзлар.
- * `{date}` — Тошкент куни (YYYY-MM-DD), `{items}` — меъёрдан чиққан кўрсаткичлар рўйхати.
+ * Эга push'и матни — уч тил (эга 2026-10-15 қоидаси), НЕЙТРАЛ: сана + «ҳисобот тайёр» (эга 2026-12-25: тўлиқ маълумот —
+ * ҳисоботда, босилганда экран очилади). Ҳолат/кўрсаткичлар push'га ҳам, admin_news бандига ҳам ЁЗИЛМАЙДИ.
  */
 const PUSH_TEXT = Object.freeze({
   title: ['📊 Кунлик харажат ҳисоботи — {date}', '📊 Kunlik xarajat hisoboti — {date}', '📊 Ежедневный отчёт о расходах — {date}'],
-  OK: ['Ҳаммаси меъёрда. Батафсил — ҳисоботда.', 'Hammasi me\'yorda. Batafsil — hisobotda.', 'Всё в норме. Подробности — в отчёте.'],
-  HIGH: ['Меъёрдан юқори: {items}. Ҳисоботни кўринг.', 'Me\'yordan yuqori: {items}. Hisobotni köring.', 'Выше нормы: {items}. Откройте отчёт.'],
-  ANOMALY: ['Аномалия: {items}! Ҳисоботни кўринг.', 'Anomaliya: {items}! Hisobotni köring.', 'Аномалия: {items}! Откройте отчёт.'],
-  UNKNOWN: ['Номаълум кўрсаткичлар: {items}. Ҳисоботни кўринг.', 'Noma\'lum körsatkiçlar: {items}. Hisobotni köring.', 'Нет данных: {items}. Откройте отчёт.'],
+  body: ['Ҳисобот тайёр. Очиш учун босинг.', 'Hisobot tayyor. Oçiş uçun bosing.', 'Отчёт готов. Нажмите, чтобы открыть.'],
   failedTitle: ['⚠️ Харажат ҳисоботи тузилмади — {date}', '⚠️ Xarajat hisoboti tuzilmadi — {date}', '⚠️ Отчёт о расходах не сформирован — {date}'],
   failedBody: ['Сервер ҳисоботни туза олмади. Логларни текширинг.', 'Server hisobotni tuza olmadi. Loglarni tekşiring.', 'Сервер не смог сформировать отчёт. Проверьте логи.'],
-});
-/** Кўрсаткич номлари (илова `opsr_m_*` / бюджет) — push'да қисқа. */
-const PUSH_LABELS = Object.freeze({
-  firestoreReads: ['Firestore ўқишлар', 'Firestore öqişlar', 'Чтения Firestore'],
-  firestoreWrites: ['Firestore ёзувлар', 'Firestore yozuvlar', 'Записи Firestore'],
-  firestoreDeletes: ['Firestore ўчиришлар', 'Firestore öçirişlar', 'Удаления Firestore'],
-  gen1Executions: ['Функция чақирувлари', 'Funksiya çaqiruvlari', 'Вызовы функций'],
-  cloudRunRequests: ['Cloud Run', 'Cloud Run', 'Cloud Run'],
-  logBytes: ['Логлар ҳажми', 'Loglar hajmi', 'Объём логов'],
-  budget: ['Бюджет', 'Byudjet', 'Бюджет'],
 });
 const LANG_INDEX = Object.freeze({ uz_Cyrl: 0, uz_Latn: 1, ru: 2 });
 
@@ -167,23 +161,12 @@ function fillText(tpl, params) {
   return tpl.replace(/\{(\w+)\}/g, (_, k) => (params[k] === undefined ? `{${k}}` : String(params[k])));
 }
 
-/**
- * Ҳисоботдан push матни (тоза). Умумий ҳолат бўйича: OK — қисқа; HIGH/ANOMALY/UNKNOWN — ўша ҳолатдаги
- * кўрсаткичлар (энг кўпи 3 та, қолгани «+N»). Body ≤ PUSH_BODY_MAX (FCM кесмасин).
- */
+/** Ҳисоботдан push матни (тоза): нейтрал body; `status` фақат FCM data учун (эга қурилмасига), матнда йўқ. */
 function reportPushText(report, lang) {
   const li = LANG_INDEX[i18n.normalizeLang(lang)];
   const r = report || {};
   const status = STATUS_RANK[r.overallStatus] === undefined ? 'UNKNOWN' : r.overallStatus;
-  const metrics = r.metrics || {};
-  const keys = METRIC_KEYS.filter((k) => metrics[k] && metrics[k].status === status);
-  if (r.budget && r.budget.status === status) keys.push('budget');
-  const names = keys.slice(0, 3).map((k) => PUSH_LABELS[k][li]);
-  const items = names.join(', ') + (keys.length > 3 ? ` +${keys.length - 3}` : '');
-  const title = fillText(PUSH_TEXT.title[li], { date: r.date || '' });
-  let body = fillText(PUSH_TEXT[status][li], { items: items || '—' });
-  if (body.length > PUSH_BODY_MAX) body = `${body.slice(0, PUSH_BODY_MAX - 1)}…`;
-  return { title, body, status };
+  return { title: fillText(PUSH_TEXT.title[li], { date: r.date || '' }), body: PUSH_TEXT.body[li], status };
 }
 
 /** Ҳисобот тузилмаганда (тоза). */
@@ -485,7 +468,7 @@ function evaluateBudgets(states, periodMonth, cfg) {
  * @param {Array<object>} p.budgetStates
  * @param {object} p.config — resolveConfig() натижаси
  */
-function buildDailyReport({ window, samples, top, budgetStates, config, generatedAtMs }) {
+function buildDailyReport({ window, samples, top, budgetStates, config, generatedAtMs, pulse }) {
   const metrics = {};
   for (const key of METRIC_KEYS) metrics[key] = evaluateMetric((samples || {})[key], config.norms[key], config);
   const t = top || {};
@@ -525,6 +508,7 @@ function buildDailyReport({ window, samples, top, budgetStates, config, generate
     configSource: config.source,
     configWarnings: config.warnings,
     notCovered: [...NOT_COVERED],
+    pulse: normalizePulse(pulse), // «Илова пульси» (эга 2026-12-25) — маълумот, ҳолатга таъсир қилмайди
     generatedAtMs: Number.isSafeInteger(generatedAtMs) ? generatedAtMs : null,
   };
 }
@@ -728,6 +712,68 @@ async function ingestBudgetMessage({ db, admin, message, messageId, publishTimeM
   });
 }
 
+/** «Илова пульси» калитлари (эга 2026-12-25) — илова `kOpsPulseKeys` билан бир хил тартиб. */
+const PULSE_KEYS = Object.freeze(['newUsers', 'orders', 'smOrders', 'activeUsers']);
+const COL_USERS = 'users';
+const COL_ORDER_INDEX = 'order_index'; // барча модуллар индекси (order_index.js SOURCES + restaurant/business)
+const COL_ORDERS = 'orders';
+const SM_ORDER_TYPE = 'platform'; // supermarket.js placeSupermarketOrder: type 'platform' + subtype 'supermarket'
+const SM_ORDER_SUBTYPE = 'supermarket';
+const PULSE_SELECT_MAX = 5000; // platform буюртмалари/кун шундан ошса — ўқиш қимматлашади → TOO_MANY (сон эмас)
+
+function pulseItem(value, reason) {
+  return { value: Number.isSafeInteger(value) ? value : null, reason: reason || null };
+}
+
+/** Пульсни тўлиқ шаклга келтиради (тоза): йўқ калит → value null + NO_DATA (0 ЭМАС). */
+function normalizePulse(raw) {
+  const p = raw && typeof raw === 'object' ? raw : {};
+  const out = {};
+  for (const k of PULSE_KEYS) {
+    const v = p[k] && typeof p[k] === 'object' ? p[k] : null;
+    out[k] = v && Number.isSafeInteger(v.value) ? pulseItem(v.value, null) : pulseItem(null, (v && v.reason) || 'NO_DATA');
+  }
+  return out;
+}
+
+/**
+ * «Илова пульси» — кечаги (Тошкент куни) сонлар. users/order_index: count() (1 ўқиш / 1000 индекс ёзуви, битта майдон
+ * оралиғи — композит индекс керак эмас); супермаркет: orders type=platform + createdAt оралиғи (мавжуд индекс
+ * (type, createdAt)), select('subtype') — N ўқиш (N = кечаги platform буюртмалари). Хато → null + reason, 0 ЭМАС.
+ * activeUsers — NOT_TRACKED (users.lastActiveAt ёзилмайди; ёзила бошласа шу ерда count қўшилади).
+ */
+async function loadPulse({ db, admin, window }) {
+  const Ts = admin.firestore.Timestamp;
+  const from = Ts.fromMillis(window.startMs);
+  const to = Ts.fromMillis(window.endMs);
+  const count = async (q) => {
+    try {
+      const s = await q.count().get();
+      const n = s.data().count;
+      return Number.isSafeInteger(n) ? pulseItem(n, null) : pulseItem(null, 'NO_DATA');
+    } catch (e) {
+      return pulseItem(null, 'QUERY_FAILED');
+    }
+  };
+  const smOrders = async () => {
+    try {
+      const s = await db.collection(COL_ORDERS).where('type', '==', SM_ORDER_TYPE)
+        .where('createdAt', '>=', from).where('createdAt', '<', to)
+        .select('subtype').limit(PULSE_SELECT_MAX).get();
+      if (s.size >= PULSE_SELECT_MAX) return pulseItem(null, 'TOO_MANY');
+      return pulseItem(s.docs.filter((d) => (d.data() || {}).subtype === SM_ORDER_SUBTYPE).length, null);
+    } catch (e) {
+      return pulseItem(null, 'QUERY_FAILED');
+    }
+  };
+  const [newUsers, orders, sm] = await Promise.all([
+    count(db.collection(COL_USERS).where('createdAt', '>=', from).where('createdAt', '<', to)),
+    count(db.collection(COL_ORDER_INDEX).where('createdAt', '>=', from).where('createdAt', '<', to)),
+    smOrders(),
+  ]);
+  return { newUsers, orders, smOrders: sm, activeUsers: pulseItem(null, 'NOT_TRACKED') };
+}
+
 async function loadConfig(db) {
   const snap = await db.collection(CONFIG_DOC[0]).doc(CONFIG_DOC[1]).get();
   return resolveConfig(snap.exists ? (snap.data() || {}) : null);
@@ -743,15 +789,16 @@ async function runDailyReport({ db, admin, monitoring, nowMs = Date.now(), dateK
   const window = tashkentDayWindow(key);
   if (!window) throw new Error(`DATE_KEY_INVALID:${key}`);
   const config = await loadConfig(db);
-  const [sampleList, top, budgetSnap] = await Promise.all([
+  const [sampleList, top, budgetSnap, pulse] = await Promise.all([
     Promise.all(METRICS.map((m) => monitoring.sum(m.type, window))),
     monitoring.topFunctions(window, config.topFunctionsLimit),
     db.collection(COL_STATE).where('periodMonth', '==', key.slice(0, 7)).limit(10).get(),
+    loadPulse({ db, admin, window }),
   ]);
   const samples = {};
   METRICS.forEach((m, i) => { samples[m.key] = sampleList[i]; });
   const report = buildDailyReport({
-    window, samples, top, budgetStates: budgetSnap.docs.map((d) => d.data() || {}), config, generatedAtMs: nowMs,
+    window, samples, top, budgetStates: budgetSnap.docs.map((d) => d.data() || {}), config, generatedAtMs: nowMs, pulse,
   });
   await db.collection(COL_REPORTS).doc(key).set({
     ...report, generatedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -841,7 +888,7 @@ function attachOpsCostReport(exportsObj, deps) {
         await deps.notifyUserInApp({
           userId: phone, title: txt.title, body: txt.body, category: 'info',
           source: NEWS_SOURCE, dataType: NEWS_SOURCE, screen: NEWS_SOURCE,
-          extraNews: { reportDate: dateKey, reportStatus: txt.status },
+          extraNews: { reportDate: dateKey }, // ҳолат ЙЎҚ: admin_news'ни админлар ҳам ўқийди (эга 2026-12-25)
           extraData: { date: dateKey, status: txt.status },
           newsDocId: NEWS_DOC_ID,
         });
@@ -962,7 +1009,8 @@ module.exports = {
   attachOpsCostReport,
   // тестлар ва tools учун
   MODULE, BUDGET_TOPIC, COL_EVENTS, COL_STATE, COL_REPORTS, CONFIG_DOC, OPS_REPORT_OWNER_PHONES,
-  NEWS_DOC_ID, NEWS_SOURCE, PUSH_BODY_MAX, PUSH_TEXT, PUSH_LABELS, reportPushText, reportFailedPushText,
+  NEWS_DOC_ID, NEWS_SOURCE, PUSH_BODY_MAX, PUSH_TEXT, reportPushText, reportFailedPushText,
+  PULSE_KEYS, SM_ORDER_TYPE, SM_ORDER_SUBTYPE, PULSE_SELECT_MAX, normalizePulse, loadPulse,
   SCHEDULE, TIME_ZONE,
   METRICS, METRIC_KEYS, DEFAULT_CONFIG, NOT_COVERED, REPORT_HISTORY_DAYS,
   currencyExponent, decimalToScaledInt, toMinorUnits, tashkentDate, yesterdayKey, tashkentDayWindow,

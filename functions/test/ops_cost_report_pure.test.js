@@ -307,7 +307,7 @@ async function main() {
     assert.deepStrictEqual(R.OPS_REPORT_OWNER_PHONES, ['998912778777']);
   });
 
-  await check('P15 push матни: уч тил, ҳолат бўйича рўйхат (≤3, қолгани +N), body ≤ 120, номаълум тил → uz_Cyrl, бузуқ ҳисобот → UNKNOWN; «тузилмади» матни', () => {
+  await check('P15 push матни: уч тил, НЕЙТРАЛ body (ҳолат/кўрсаткич йўқ — эга 2026-12-25), сана сарлавҳада, status фақат қайтарилади, body ≤ 120, номаълум тил → uz_Cyrl; «тузилмади» матни', () => {
     const m = (st) => ({ status: st });
     const okMetrics = Object.fromEntries(R.METRIC_KEYS.map((k) => [k, m('OK')]));
     const rep = { date: '2026-12-05', overallStatus: 'OK', metrics: okMetrics, budget: m('OK') };
@@ -315,25 +315,16 @@ async function main() {
     for (const lang of Object.keys(LI)) {
       const t = R.reportPushText(rep, lang);
       assert.ok(t.title.includes('2026-12-05'), lang);
-      assert.strictEqual(t.body, R.PUSH_TEXT.OK[LI[lang]], lang);
+      assert.strictEqual(t.body, R.PUSH_TEXT.body[LI[lang]], lang);
       assert.strictEqual(t.status, 'OK');
+      assert.ok(t.body.length <= R.PUSH_BODY_MAX);
     }
-    assert.strictEqual(R.reportPushText(rep, 'xx').body, R.PUSH_TEXT.OK[0], 'номаълум тил → uz_Cyrl');
-    const bad = { ...rep, overallStatus: 'ANOMALY', metrics: { ...okMetrics, firestoreReads: m('ANOMALY'), firestoreWrites: m('ANOMALY'), logBytes: m('ANOMALY') }, budget: m('ANOMALY') };
+    assert.strictEqual(R.reportPushText(rep, 'xx').body, R.PUSH_TEXT.body[0], 'номаълум тил → uz_Cyrl');
+    const bad = { ...rep, overallStatus: 'ANOMALY', metrics: { ...okMetrics, firestoreWrites: m('ANOMALY') } };
     const a = R.reportPushText(bad, 'uz_Cyrl');
-    assert.strictEqual(a.status, 'ANOMALY');
-    assert.strictEqual(a.body, 'Аномалия: Firestore ўқишлар, Firestore ёзувлар, Логлар ҳажми +1! Ҳисоботни кўринг.');
-    const high = { ...rep, overallStatus: 'HIGH', metrics: { ...okMetrics, gen1Executions: m('HIGH') } };
-    assert.strictEqual(R.reportPushText(high, 'ru').body, 'Выше нормы: Вызовы функций. Откройте отчёт.');
-    const unk = { ...rep, overallStatus: 'UNKNOWN', budget: m('UNKNOWN') };
-    assert.strictEqual(R.reportPushText(unk, 'uz_Latn').body, 'Noma\'lum körsatkiçlar: Byudjet. Hisobotni köring.');
-    const all = { ...rep, overallStatus: 'ANOMALY', metrics: Object.fromEntries(R.METRIC_KEYS.map((k) => [k, m('ANOMALY')])), budget: m('ANOMALY') };
-    for (const lang of Object.keys(LI)) {
-      const b = R.reportPushText(all, lang).body;
-      assert.ok(b.length <= R.PUSH_BODY_MAX, `${lang}: ${b.length}`);
-      assert.ok(b.includes('+4'), b);
-    }
-    for (const st of ['OK', 'HIGH', 'ANOMALY', 'UNKNOWN']) for (const i of [0, 1, 2]) assert.ok(R.PUSH_TEXT[st][i].length <= R.PUSH_BODY_MAX);
+    assert.strictEqual(a.status, 'ANOMALY', 'status FCM data учун қайтарилади');
+    assert.strictEqual(a.body, R.PUSH_TEXT.body[0], 'аномалияда ҳам матн нейтрал');
+    assert.ok(!/аномалия|anomaliya|Firestore/i.test(a.title + a.body), 'ҳолат/кўрсаткич матнда йўқ');
     assert.strictEqual(R.reportPushText(null, 'ru').status, 'UNKNOWN', 'бузуқ ҳисобот — ташланмайди');
     assert.strictEqual(R.reportPushText({ overallStatus: 'WEIRD' }, 'ru').status, 'UNKNOWN');
     const f = R.reportFailedPushText('2026-12-05', 'ru');
@@ -342,6 +333,28 @@ async function main() {
     assert.strictEqual(f.body, R.PUSH_TEXT.failedBody[2]);
     assert.strictEqual(R.NEWS_DOC_ID, 'ops_cost_report_daily');
     assert.strictEqual(R.NEWS_SOURCE, 'ops_cost_report');
+  });
+  await check('P16 «Илова пульси» (эга 2026-12-25): normalizePulse — йўқ/бузуқ → null + NO_DATA (0 эмас), 0 — ҳақиқий сон; buildDailyReport pulse\'ни ўз ичига олади, ҳолатга таъсир қилмайди', () => {
+    assert.deepStrictEqual(R.PULSE_KEYS, ['newUsers', 'orders', 'smOrders', 'activeUsers']);
+    assert.deepStrictEqual(R.normalizePulse(null), {
+      newUsers: { value: null, reason: 'NO_DATA' }, orders: { value: null, reason: 'NO_DATA' },
+      smOrders: { value: null, reason: 'NO_DATA' }, activeUsers: { value: null, reason: 'NO_DATA' },
+    });
+    const p = R.normalizePulse({ newUsers: { value: 3 }, orders: { value: 0 }, smOrders: { value: null, reason: 'QUERY_FAILED' }, activeUsers: { value: 'x' }, junk: 1 });
+    assert.deepStrictEqual(p, {
+      newUsers: { value: 3, reason: null }, orders: { value: 0, reason: null },
+      smOrders: { value: null, reason: 'QUERY_FAILED' }, activeUsers: { value: null, reason: 'NO_DATA' },
+    });
+    const win = R.tashkentDayWindow('2026-12-05');
+    const cfg = R.resolveConfig(null);
+    const rep = R.buildDailyReport({ window: win, samples: {}, top: null, budgetStates: [], config: cfg, generatedAtMs: 1, pulse: { newUsers: { value: 7 } } });
+    assert.strictEqual(rep.pulse.newUsers.value, 7);
+    assert.strictEqual(rep.pulse.orders.reason, 'NO_DATA');
+    const noPulse = R.buildDailyReport({ window: win, samples: {}, top: null, budgetStates: [], config: cfg, generatedAtMs: 1 });
+    assert.deepStrictEqual(noPulse.pulse, R.normalizePulse(null), 'pulse берилмаса — ҳамма UNKNOWN');
+    assert.strictEqual(noPulse.overallStatus, rep.overallStatus, 'пульс ҳолатни ўзгартирмайди');
+    assert.strictEqual(R.SM_ORDER_TYPE, 'platform');
+    assert.strictEqual(R.SM_ORDER_SUBTYPE, 'supermarket');
   });
 
   const failed = results.filter((x) => !x).length;

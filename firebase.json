@@ -147,6 +147,8 @@
         ".env.backup*",
         "tools/backup",
         "tools/backup/**",
+        "**/tools/backup",
+        "**/tools/backup/**",
         "**/*.ndjson"
       ],
       "source": "functions"

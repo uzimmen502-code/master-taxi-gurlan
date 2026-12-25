@@ -859,7 +859,8 @@ function attachIncentives(exportsObj, deps) {
     const actor = await requireAdmin(context);
     const grantId = String((data && data.grantId) || '').trim();
     const reason = String((data && data.reason) || '').trim().slice(0, 300);
-    // + «AVA оилавий бонус» машина гранти: ava_car_<давлат рақами> (рақам — A-Z0-9, 5–12).
+    // + «AVA оилавий бонус» машина гранти: ava_car_<personKey> (M1, 2026-12-25 — биринчи шакл қамрайди); эски шакл
+    // ava_car_<давлат рақами> (A-Z0-9, 5–12) — орқага мослик учун қолди.
     if (!/^[A-Za-z0-9_-]{2,60}_\d{9,15}$/.test(grantId) && !/^ava_car_[A-Z0-9]{5,12}$/.test(grantId)) throw fail('invalid-argument', 'GRANT_NOT_FOUND');
     if (reason.length < 3) throw fail('invalid-argument', 'VALIDATION_reason');
     const grantRef = db.collection(GRANTS).doc(grantId);

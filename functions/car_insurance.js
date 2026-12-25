@@ -1366,7 +1366,7 @@ function attachCarInsurance(exportsObj, deps) {
         return { result, n, goal, pct, uid: target ? target.x.uid : null, userDocId: target ? target.x.userDocId : null };
       });
       // «AVA оилавий бонус» машина бонуси (эга 2026-12-24 D4, Q9/Q10): ҳисоботдаги рақам — тасдиқланган машина ва «AVA орқали
-      // биринчи хизмат». Идемпотент (грант id ava_car_<plateKey>); хато ҳисоботни бузмайди.
+      // биринчи хизмат». Идемпотент (грант id ava_car_<personKey> — бир кишига умрда битта, M1 2026-12-25); хато ҳисоботни бузмайди.
       let carBonus;
       if (typeof deps.onCarServiced === 'function') {
         try {

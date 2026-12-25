@@ -22,7 +22,9 @@
  *     «Илова пульси» (эга 2026-12-25) — ҳисоботда `pulse`: кечаги янги фойдаланувчилар (users.createdAt), буюртмалар
  *     (order_index.createdAt — индексдаги барча модуллар), супермаркет буюртмалари (orders type=platform + subtype=
  *     supermarket, мавжуд (type, createdAt) индекси, select('subtype') — ЯНГИ индекс йўқ), фаол фойдаланувчилар —
- *     ҲОЗИРЧА ЎЛЧАНМАЙДИ (users.lastActiveAt ни ҳеч ким ёзмайди, 2026-12-25 текширув → NOT_TRACKED, 0 эмас).
+ *     users.lastActiveAt ≥ кеча 00:00 (кеча ва бугун эрталаб фаоллар, ҳар бири бир марта; илова Тошкент кунига бир
+ *     марта ёзади — lib/services/user_activity_ping.dart, APK 160 дан; эга 2026-12-25 «рухсат бошла»). Майдон ҳеч
+ *     бир ҳужжатда йўқ (эски клиентлар) → NOT_TRACKED, 0 ЭМАС.
  *     Пульс ҳолатга (OK/HIGH/ANOMALY) таъсир қилмайди — маълумот.
  *     Манба — Cloud Monitoring REST (timeSeries.list, ALIGN_SUM + REDUCE_SUM), ADC токени
  *     firebase-admin орқали (янги пакет йўқ; `googleapis` катта — ҳар cold start'га юк бўлмасин).
@@ -744,7 +746,8 @@ function normalizePulse(raw) {
  * «Илова пульси» — кечаги (Тошкент куни) сонлар. users/order_index: count() (1 ўқиш / 1000 индекс ёзуви, битта майдон
  * оралиғи — композит индекс керак эмас); супермаркет: orders type=platform + createdAt оралиғи (мавжуд индекс
  * (type, createdAt)), select('subtype') — N ўқиш (N = кечаги platform буюртмалари). Хато → null + reason, 0 ЭМАС.
- * activeUsers — NOT_TRACKED (users.lastActiveAt ёзилмайди; ёзила бошласа шу ерда count қўшилади).
+ * activeUsers — users.lastActiveAt ≥ window.startMs, юқори чегарасиз (кеча фаол бўлиб бугун ҳам кирган — бугунги вақт
+ * билан, бир марта саналади); count 0 бўлса битта тешув сўрови (майдон умуман борми): бор → 0, йўқ → NOT_TRACKED.
  */
 async function loadPulse({ db, admin, window }) {
   const Ts = admin.firestore.Timestamp;
@@ -770,12 +773,25 @@ async function loadPulse({ db, admin, window }) {
       return pulseItem(null, 'QUERY_FAILED');
     }
   };
-  const [newUsers, orders, sm] = await Promise.all([
+  const activeUsers = async () => {
+    try {
+      const n = (await db.collection(COL_USERS).where('lastActiveAt', '>=', from).count().get()).data().count;
+      if (!Number.isSafeInteger(n)) return pulseItem(null, 'NO_DATA');
+      if (n > 0) return pulseItem(n, null);
+      // 0 — ҳақиқийми ёки майдон ҳали ёзилмайдими (эски клиентлар)? Битта тешув ўқиш (фақат ҳужжат ID).
+      const any = await db.collection(COL_USERS).where('lastActiveAt', '>', Ts.fromMillis(0)).select().limit(1).get();
+      return any.size > 0 ? pulseItem(0, null) : pulseItem(null, 'NOT_TRACKED');
+    } catch (e) {
+      return pulseItem(null, 'QUERY_FAILED');
+    }
+  };
+  const [newUsers, orders, sm, active] = await Promise.all([
     count(db.collection(COL_USERS).where('createdAt', '>=', from).where('createdAt', '<', to)),
     count(db.collection(COL_ORDER_INDEX).where('createdAt', '>=', from).where('createdAt', '<', to)),
     smOrders(),
+    activeUsers(),
   ]);
-  return { newUsers, orders, smOrders: sm, activeUsers: pulseItem(null, 'NOT_TRACKED') };
+  return { newUsers, orders, smOrders: sm, activeUsers: active };
 }
 
 async function loadConfig(db) {

@@ -155,9 +155,10 @@ async function main() {
     // Пульс манбалари (эга 2026-12-25): Тошкент куни 2026-12-05 = [12-04T19:00Z, 12-05T19:00Z)
     const T = (iso) => admin.firestore.Timestamp.fromMillis(Date.parse(iso));
     const b = db.batch();
-    b.set(db.collection('users').doc('998900000001'), { role: 'user', createdAt: T('2026-12-04T19:00:00Z') }); // ✓ биринчи сония
-    b.set(db.collection('users').doc('998900000002'), { role: 'user', createdAt: T('2026-12-05T18:59:59Z') }); // ✓ охирги сония
-    b.set(db.collection('users').doc('998900000003'), { role: 'user', createdAt: T('2026-12-05T19:00:00Z') }); // ✗ кейинги кун
+    // lastActiveAt (фаоллар, кечадан бери): 1 — кеча ✓, 2 — бугун эрталаб ✓ (юқори чегарасиз), 3 — 2 кун олдин ✗, 4 — майдон йўқ ✗
+    b.set(db.collection('users').doc('998900000001'), { role: 'user', createdAt: T('2026-12-04T19:00:00Z'), lastActiveAt: T('2026-12-05T10:00:00Z') }); // ✓ биринчи сония
+    b.set(db.collection('users').doc('998900000002'), { role: 'user', createdAt: T('2026-12-05T18:59:59Z'), lastActiveAt: T('2026-12-05T20:00:00Z') }); // ✓ охирги сония
+    b.set(db.collection('users').doc('998900000003'), { role: 'user', createdAt: T('2026-12-05T19:00:00Z'), lastActiveAt: T('2026-12-03T10:00:00Z') }); // ✗ кейинги кун
     b.set(db.collection('users').doc('998900000004'), { role: 'user', createdAt: T('2026-12-04T18:59:59Z') }); // ✗ олдинги кун
     b.set(db.collection('order_index').doc('courier_a'), { module: 'courier', createdAt: T('2026-12-05T05:00:00Z') });
     b.set(db.collection('order_index').doc('restaurant_b'), { module: 'restaurant', createdAt: T('2026-12-05T10:00:00Z') });
@@ -187,8 +188,8 @@ async function main() {
       newUsers: { value: 2, reason: null },
       orders: { value: 2, reason: null },
       smOrders: { value: 2, reason: null },
-      activeUsers: { value: null, reason: 'NOT_TRACKED' },
-    }, 'пульс: чегара сониялари, модуллар, subtype, кун чегараси');
+      activeUsers: { value: 2, reason: null },
+    }, 'пульс: чегара сониялари, модуллар, subtype, кун чегараси, фаоллар кечадан бери');
     assert.strictEqual(rep.overallStatus, 'OK', 'пульс ҳолатга таъсир қилмайди');
     // Эга push'и (эга 2026-12-25): фақат эга рақамига, детерминистик admin_news ID, НЕЙТРАЛ матн, белги ҳужжатда.
     assert.strictEqual(notifyCalls.length, 1, 'эга рақамига битта push');
@@ -204,6 +205,19 @@ async function main() {
     assert.deepStrictEqual(n.extraData, { date: '2026-12-05', status: 'OK' });
     const marked = (await db.collection(R.COL_REPORTS).doc('2026-12-05').get()).data();
     assert.strictEqual(marked.notifiedAtMs, nowMs, 'push белгиси ҳисобот ҳужжатида');
+  });
+  await check('C6b пульс фаоллар: оралиқда ҳеч ким йўқ, лекин майдон бор → 0 (ҳақиқий); майдон ҳеч қаерда йўқ → NOT_TRACKED (0 эмас)', async () => {
+    const p1 = await R.loadPulse({ db, admin, window: R.tashkentDayWindow('2027-01-01') });
+    assert.deepStrictEqual(p1.activeUsers, { value: 0, reason: null });
+    const FV = admin.firestore.FieldValue;
+    const us = await db.collection('users').where('lastActiveAt', '>', admin.firestore.Timestamp.fromMillis(0)).get();
+    assert.strictEqual(us.size, 3);
+    const b = db.batch();
+    us.docs.forEach((d) => b.update(d.ref, { lastActiveAt: FV.delete() }));
+    await b.commit();
+    const p2 = await R.loadPulse({ db, admin, window: R.tashkentDayWindow('2026-12-05') });
+    assert.deepStrictEqual(p2.activeUsers, { value: null, reason: 'NOT_TRACKED' }, 'майдон йўқ — 0 эмас');
+    assert.strictEqual(p2.newUsers.value, 2, 'бошқа кўрсаткичлар ўзгармайди');
   });
   await check('C7 қайта ишга тушса — ўша ҳужжат тўлиқ алмашади; маълумот йўқ → null (0 эмас)', async () => {
     monitoring = fakeMonitoring({ ...NORMAL, firestoreWrites: 4900000, logBytes: null, firestoreReads: 'PERMISSION_DENIED' }, { items: null, reason: 'PERMISSION_DENIED' });

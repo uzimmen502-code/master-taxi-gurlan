@@ -157,6 +157,10 @@ async function main() {
     }, { merge: true }));
     await assertSucceeds(own.update({ lastNewsReadAt: now, lastSeenBroadcastSeq: 3 }));
     await assertSucceeds(own.update({ birthDate: '1990-05-05', birthDateSetAt: now }));
+    // «Илова пульси» (эга 2026-12-25): кунига бир марта `lastActiveAt` — эгаси ёзади
+    // (lib/services/user_activity_ping.dart, set+merge). Бегона — йўқ.
+    await assertSucceeds(own.set({ lastActiveAt: now }, { merge: true }));
+    await assertFails(phoneCtx(ATTACKER).doc(`users/${VICTIM}`).set({ lastActiveAt: now }, { merge: true }));
   });
   await seed();
   await check('G5 admin blokni tozalaydi (marshrut admin ekrani) — ruxsat', async () => {

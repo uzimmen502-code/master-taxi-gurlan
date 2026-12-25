@@ -388,10 +388,14 @@ function attachFamilyLinks(exportsObj, deps) {
     const grantRef = db.collection('incentive_grants').doc(grantId);
     const stateRef = db.collection(STATE).doc(personKey);
     const aliasRef = db.collection('device_aliases').doc(personKey);
+    // L10 (REVIEW_pre_C): rollback'дан кейин — янги двигател («AVA оилавий бонус») шу жуфтлик учун берган турмуш ўртоғи
+    // гранти (`relative_link_<pk>_<pairKey>`) бўлса, эски `spouse_link_<pk>` берилмайди (жуфтликка бир марта, D2).
+    const newEngineRef = !isRel && pairKey ? db.collection('incentive_grants').doc(grantIdFor(RELATIVE_PROGRAM, personKey, pairKey)) : null;
     const out = await db.runTransaction(async (t) => {
       const [ps, gs, us, ss, as] = await Promise.all([t.get(programRef(programId)), t.get(grantRef), t.get(user.ref),
         ...(isRel ? [t.get(stateRef), t.get(aliasRef)] : [])]);
       if (gs.exists) return { result: 'duplicate' };
+      if (newEngineRef && (await t.get(newEngineRef)).exists) return { result: 'duplicate' };
       const p = ps.data() || {};
       if (!us.exists || !stageAllows(p, personKey, (us.data() || {}).districtId)) return { result: 'skip', code: 'NOT_IN_STAGE' };
       const rb = await inc.readRegionBudgetInTx(t, db, us.data());

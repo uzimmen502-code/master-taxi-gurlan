@@ -195,5 +195,32 @@ t('M3 ageGapCheck: ота 15 йил роппа-роса ✔, 1 кун кам ✘
   assert.deepStrictEqual(fb.AGE_GAP_YEARS, { parent: 15, grandparent: 30 });
 });
 
+// ── L13: ҳисоб ўчиб куйган (forfeited) грантга бекор қилишдаги қайтариш — counters forfeitedAmount (expiredAmount эмас) ──
+t('L13 commitIncentiveRefundInTx: forfeited грант → refund_forfeit, spent→forfeited; муддати ўтган → spent→expired', () => {
+  const FV = { increment: (n) => ({ inc: n }), serverTimestamp: () => 'TS' };
+  const fakeDb = { collection: (c) => ({ doc: (id) => ({ path: `${c}/${id}`, id }) }) };
+  const run = (status, expMs, programId) => {
+    const ops = [];
+    const t = { update: (ref, d) => ops.push(['u', ref.path, d]), create: (ref, d) => ops.push(['c', ref.path, d]),
+      set: (ref, d) => ops.push(['s', ref.path, d]) };
+    const snap = { exists: true, data: () => ({ status, expiresAt: { toMillis: () => expMs }, remaining: 0, buckets: {} }) };
+    const ctx = { uid: '998900000001', orderId: 'o1', entries: [{ pg: { grantId: 'g1', programId, amount: 700, byBucket: {} },
+      ref: { path: 'incentive_grants/g1' }, snap, ledgerRef: { path: 'incentive_ledger/refund_o1_g1' }, done: false }] };
+    const restored = inc.commitIncentiveRefundInTx(t, fakeDb, { firestore: { FieldValue: FV } }, ctx, { actor: 'x', nowMs: NOW });
+    return { restored, ops };
+  };
+  const f = run('forfeited', NOW + 86400000, 'women_100k');
+  const cnt = f.ops.find((o) => o[1] === 'incentive_programs/women_100k')[2];
+  assert.deepStrictEqual([f.restored, cnt['counters.spentAmount'], cnt['counters.forfeitedAmount'], cnt['counters.expiredAmount']],
+    [0, { inc: -700 }, { inc: 700 }, undefined]);
+  assert.strictEqual(f.ops.find((o) => o[0] === 'c')[2].type, 'refund_forfeit');
+  const e = run('active', NOW - 1000, 'women_100k');
+  const cnt2 = e.ops.find((o) => o[1] === 'incentive_programs/women_100k')[2];
+  assert.deepStrictEqual([cnt2['counters.expiredAmount'], cnt2['counters.forfeitedAmount']], [{ inc: 700 }, undefined]);
+  const fam = run('forfeited', NOW + 86400000, fb.CONFIG_ID);
+  const sh = fam.ops.find((o) => String(o[1]).startsWith('incentive_program_counters/'))[2];
+  assert.deepStrictEqual([sh.counters.spentAmount, sh.counters.forfeitedAmount, sh.counters.expiredAmount], [{ inc: -700 }, { inc: 700 }, undefined]);
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

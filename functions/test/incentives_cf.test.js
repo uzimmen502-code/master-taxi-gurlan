@@ -335,6 +335,17 @@ async function main() {
     assert.strictEqual(validateProgram(women({ audience: { gender: 'female', newUsersSince: Date.UTC(2020, 0, 1) } })).audience.newUsersSinceMs, Date.UTC(2020, 0, 1));
   });
 
+  // L10 (REVIEW_pre_C): rollback'дан кейин эски двигател қайтса — «AVA оилавий бонус» рўйхат грантини (ava_reg) олган одам
+  // women_100k ни ҳам олмасин (умрда бир марта — Q2).
+  await check('L10 ava_reg granti bor ayol women_100k ni da\'vo qila olmaydi (ALREADY_HAD_WELCOME); yo\'q — oladi', async () => {
+    await call('adminUpsertIncentiveProgram', women({ key: 'women_100k', stage: 'public', budgetTotal: 1000000 }), ADMIN);
+    await db.doc(`incentive_grants/ava_reg_${W3}`).set({ uid: W3, programId: 'ava_family_bonus', amount: 50000, status: 'active' });
+    await expectCode(call('claimIncentive', { programId: 'women_100k' }, W3), 'ALREADY_HAD_WELCOME');
+    assert.strictEqual((await db.doc(`incentive_grants/women_100k_${W3}`).get()).exists, false);
+    const r = await call('claimIncentive', { programId: 'women_100k' }, W4);
+    assert.strictEqual(r.amount, 100000);
+  });
+
   await check('K1 maxsus dasturlar (kind / ro\'yxat) — umumiy upsert va bosqich PROGRAM_SPECIAL, hujjat o\'zgarmaydi', async () => {
     const base = { title: { uz_Cyrl: 'С', uz_Latn: 'S', ru: 'С' }, stage: 'off', amount: 50000, buckets: [], counters: { grantedAmount: 0 } };
     await db.doc('incentive_programs/car_insurance_bonus').set({ ...base, kind: 'car_insurance_bonus', key: 'car_insurance_bonus' });

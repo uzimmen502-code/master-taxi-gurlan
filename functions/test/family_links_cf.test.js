@@ -373,6 +373,23 @@ async function main() {
     assert.strictEqual(got.length, 20);
   });
 
+  // L10 (REVIEW_pre_C): rollback'дан кейин эски двигател — янги двигателда турмуш ўртоғи бонусини олган одам
+  // (`relative_link_<pk>_<pairKey>`) эски `spouse_link_<pk>` ни ҳам олмасин.
+  await check('K16 L10 yangi dvigatelda shu juft uchun grant bor -> eski spouse_link duplicate; ikkinchi tomon — oladi', async () => {
+    const S1 = '998912000071'; const S2 = '998912000072';
+    const pk = [S1, S2].sort().join('_');
+    await db.doc('incentive_programs/spouse_link').update({ internalPhones: admin.firestore.FieldValue.arrayUnion(S1, S2) });
+    await db.doc(`users/${S1}`).set({ role: 'user', name: 'Sardor', gender: 'male', birthDate: '1990-01-01' });
+    await db.doc(`users/${S2}`).set({ role: 'user', name: 'Sevara', gender: 'female', birthDate: '1992-01-01' });
+    for (const p of [S1, S2]) await db.doc(`device_aliases/${p}`).set({ phone: p, deviceFingerprintHash: fp(p) });
+    await db.doc(`incentive_grants/relative_link_${S2}_${pk}`).set({ uid: S2, programId: 'ava_family_bonus', bonusKind: 'relative', relation: 'spouse', pairKey: pk, amount: 10000, status: 'active' });
+    await call('inviteSpouse', { name: 'Sevara', birthDate: '1992-01-01', phone: S2 }, S1);
+    const r = await call('respondSpouseInvite', { inviteId: `${S1}_${S2}`, accept: true }, S2);
+    assert.deepStrictEqual([r.result, r.bonus], ['accepted', 'duplicate']);
+    assert.strictEqual(await get(`incentive_grants/spouse_link_${S2}`), undefined);
+    assert.strictEqual((await get(`incentive_grants/spouse_link_${S1}`)).amount, 10000);
+  });
+
   const passed = results.filter(Boolean).length;
   console.log(`\n${passed} passed, ${results.length - passed} failed`);
   process.exit(passed === results.length ? 0 : 1);

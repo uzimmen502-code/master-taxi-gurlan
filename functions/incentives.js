@@ -57,6 +57,8 @@ const TASHKENT_OFFSET_MS = 5 * 3600 * 1000;
 const SPECIAL_PROGRAM_IDS = Object.freeze(['relatives_birthdays', 'spouse_link', 'relative_link', 'car_insurance_bonus', 'ava_family_bonus']);
 /** «AVA оилавий бонус» конфиги (family_bonus.js) — таклиф/claim қилинмайди (сервер ўзи беради). */
 const FAMILY_BONUS_ID = 'ava_family_bonus';
+/** Аёллар 100 000 (эски рўйхат бонуси) — оилавий рўйхат бонуси (ava_reg) билан бир кишига фақат биттаси (L10). */
+const WOMEN_WELCOME_ID = 'women_100k';
 
 /**
  * M2 (REVIEW_pre_C, 2026-12-25): оилавий бонус ҳисоблагичлари конфиг ҳужжатида ЭМАС — `incentive_program_counters/
@@ -528,7 +530,9 @@ function commitIncentiveRefundInTx(t, db, admin, ctx, { actor, nowMs }) {
       programCounterIncInTx(t, db, FieldValue, e.pg.programId, { spentAmount: -e.pg.amount }, { seed: e.pg.grantId });
       restored += e.pg.amount;
     } else if (g) {
-      programCounterIncInTx(t, db, FieldValue, e.pg.programId, { spentAmount: -e.pg.amount, expiredAmount: e.pg.amount }, { seed: e.pg.grantId });
+      // L13: ҳисоб ўчиб куйган грант — forfeitedAmount; муддати ўтган/бекор қилинган — expiredAmount (аввалгидек).
+      const lostKey = g.status === 'forfeited' ? 'forfeitedAmount' : 'expiredAmount';
+      programCounterIncInTx(t, db, FieldValue, e.pg.programId, { spentAmount: -e.pg.amount, [lostKey]: e.pg.amount }, { seed: e.pg.grantId });
     }
     t.create(e.ledgerRef, {
       type: ok ? 'refund' : 'refund_forfeit', uid: ctx.uid, programId: e.pg.programId, grantId: e.pg.grantId,
@@ -653,6 +657,12 @@ function attachIncentives(exportsObj, deps) {
         t.get(progRef), t.get(grantRef), t.get(userRef), t.get(dayRef), t.get(profRef),
       ]);
       if (grantSnap.exists) return { duplicate: true, amount: grantSnap.data().amount };
+      // L10 (REVIEW_pre_C): «AVA оилавий бонус» рўйхат гранти (ava_reg) women_100k ЎРНИГА (D1, Q2) — rollback'дан кейин эски
+      // дастур қайта ёқилса ҳам иккаласи берилмайди (умрда бир марта).
+      if (programId === WOMEN_WELCOME_ID) {
+        const pk = /^\d{9}$/.test(uid) ? `998${uid}` : uid;
+        if ((await t.get(db.collection(GRANTS).doc(`ava_reg_${pk}`))).exists) return { rejected: 'ALREADY_HAD_WELCOME' };
+      }
       if (!progSnap.exists) throw fail('not-found', 'PROGRAM_INVALID');
       if (!userSnap.exists) throw fail('failed-precondition', 'PHONE_REQUIRED');
       const rb = await readRegionBudgetInTx(t, db, userSnap.data());

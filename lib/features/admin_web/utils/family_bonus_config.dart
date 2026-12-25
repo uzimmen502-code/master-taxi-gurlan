@@ -29,6 +29,12 @@ const kFamilyBonusMaxTiers = 10;
 const kFamilyBonusReasonMin = 3;
 const kFamilyBonusReasonMax = 300;
 
+/// Ёш фарқи (эга 2026-12-25): ота-она боладан, бобо-буви набирадан камида шунча йил катта. Сервер юбормаса — шу сукут.
+const kFamilyBonusGapParentYears = 15;
+const kFamilyBonusGapGrandparentYears = 30;
+const kFamilyBonusGapMin = 1;
+const kFamilyBonusGapMax = 100;
+
 /// Поғона: тартиб рақами `count` гача (КУМУЛЯТИВ юқори чегара, «N-гача») — ҳар бирига `amount` сўм.
 class FamilyBonusTier {
   const FamilyBonusTier({required this.count, required this.amount});
@@ -67,9 +73,12 @@ class FamilyBonusConfig {
     this.maxCount,
     this.relations = kFamilyBonusRelations,
     this.retryDays = 30,
+    this.ageGapParentYears = kFamilyBonusGapParentYears,
+    this.ageGapGrandparentYears = kFamilyBonusGapGrandparentYears,
     this.carEnabled = true,
     this.carAmount = 20000,
     this.carCategories = kFamilyBonusCarCategories,
+    this.carOnePerPerson = true,
     this.validityDays = 365,
     this.minOrderAmount = 0,
     this.maxOrderSharePct = 50,
@@ -83,6 +92,7 @@ class FamilyBonusConfig {
     final rel = _m(m['relative']);
     final car = _m(m['car']);
     final spend = _m(m['spend']);
+    final gap = _m(rel['ageGap']);
     final tiersRaw = rel['tiers'];
     return FamilyBonusConfig(
       stage: kFamilyBonusStages.contains(m['stage']) ? '${m['stage']}' : fb.stage,
@@ -103,9 +113,12 @@ class FamilyBonusConfig {
       maxCount: rel.containsKey('maxCount') ? (rel['maxCount'] is num ? (rel['maxCount'] as num).toInt() : null) : fb.maxCount,
       relations: _ls(rel['relations'], fb.relations),
       retryDays: _i(rel['retryDays'], fb.retryDays),
+      ageGapParentYears: _i(gap['parentYears'], fb.ageGapParentYears),
+      ageGapGrandparentYears: _i(gap['grandparentYears'], fb.ageGapGrandparentYears),
       carEnabled: _b(car['enabled'], fb.carEnabled),
       carAmount: _i(car['amount'], fb.carAmount),
       carCategories: _ls(car['categories'], fb.carCategories),
+      carOnePerPerson: _b(car['onePerPerson'], fb.carOnePerPerson),
       validityDays: _i(spend['validityDays'], fb.validityDays),
       minOrderAmount: _i(spend['minOrderAmount'], fb.minOrderAmount),
       maxOrderSharePct: _i(spend['maxOrderSharePct'], fb.maxOrderSharePct),
@@ -126,9 +139,19 @@ class FamilyBonusConfig {
   final int? maxCount;
   final List<String> relations;
   final int retryDays;
+
+  /// Ота-она боладан камида шунча йил катта (`relative.ageGap.parentYears`, 1…100). Шартга тўғри келмаган жуфтликка
+  /// бонус берилмайди — боғланиш эса қолади (текширув серверда).
+  final int ageGapParentYears;
+
+  /// Бобо-буви набирадан камида шунча йил катта (`relative.ageGap.grandparentYears`, 1…100).
+  final int ageGapGrandparentYears;
   final bool carEnabled;
   final int carAmount;
   final List<String> carCategories;
+
+  /// `car.onePerPerson`: true — бир кишига умрда битта машина бонуси; false — ҳар тасдиқланган машинага бир мартадан.
+  final bool carOnePerPerson;
   final int validityDays;
   final int minOrderAmount;
   final int maxOrderSharePct;
@@ -149,12 +172,14 @@ class FamilyBonusConfig {
           'relations': [for (final r in kFamilyBonusRelations) if (relations.contains(r)) r,
             for (final r in relations) if (!kFamilyBonusRelations.contains(r)) r],
           'retryDays': retryDays,
+          'ageGap': {'parentYears': ageGapParentYears, 'grandparentYears': ageGapGrandparentYears},
         },
         'car': {
           'enabled': carEnabled,
           'amount': carAmount,
           'categories': [for (final c in kFamilyBonusCarCategories) if (carCategories.contains(c)) c,
             for (final c in carCategories) if (!kFamilyBonusCarCategories.contains(c)) c],
+          'onePerPerson': carOnePerPerson,
         },
         'spend': {'validityDays': validityDays, 'minOrderAmount': minOrderAmount, 'maxOrderSharePct': maxOrderSharePct},
         'budgetReference': budgetReference,
@@ -220,6 +245,9 @@ List<String> familyBonusConfigErrors(FamilyBonusConfig c) {
   }
   if (c.relations.isEmpty || c.relations.any((r) => !kFamilyBonusRelations.contains(r))) add('relative.relations');
   if (c.retryDays < 1 || c.retryDays > 365) add('relative.retryDays');
+  bool gapOk(int v) => v >= kFamilyBonusGapMin && v <= kFamilyBonusGapMax;
+  if (!gapOk(c.ageGapParentYears)) add('relative.ageGap.parentYears');
+  if (!gapOk(c.ageGapGrandparentYears)) add('relative.ageGap.grandparentYears');
   if (!_money(c.carAmount)) add('car.amount');
   if (c.carCategories.isEmpty || c.carCategories.any((x) => !kFamilyBonusCarCategories.contains(x))) add('car.categories');
   if (c.validityDays < 1 || c.validityDays > 3650) add('spend.validityDays');

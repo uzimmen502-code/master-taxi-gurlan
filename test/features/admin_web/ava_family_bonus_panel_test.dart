@@ -25,9 +25,11 @@ class _Fake extends AdminFamilyBonusService {
   bool conflictOnce;
   int version = 3;
   bool paused = false;
+  bool spendPaused = false;
   int gets = 0;
   final List<(FamilyBonusConfig, String, int)> saves = [];
   final List<(bool, String, int)> pauses = [];
+  final List<(bool, String, int)> spendCalls = [];
 
   @override
   Future<FamilyBonusState> getConfig() async {
@@ -38,6 +40,9 @@ class _Fake extends AdminFamilyBonusService {
       'canEdit': canEdit,
       'version': version,
       'grantsPaused': paused,
+      'spendPaused': spendPaused,
+      'spendPausedAtMs': spendPaused ? 1766570000000 : null,
+      'spendPauses': const [],
       'config': const FamilyBonusConfig(stage: 'public', budgetReference: 5000000).toMap(),
       'defaults': const FamilyBonusConfig().toMap(),
       'counters': {
@@ -78,6 +83,14 @@ class _Fake extends AdminFamilyBonusService {
   }
 
   @override
+  Future<({bool changed, int version})> setSpendPaused(bool p, {required String reason, required int baseVersion}) async {
+    spendCalls.add((p, reason, baseVersion));
+    spendPaused = p;
+    version++;
+    return (changed: true, version: version);
+  }
+
+  @override
   Future<List<FamilyBonusVersion>> listVersions({int limit = 50}) async => [
         FamilyBonusVersion.fromMap({
           'version': 3, 'atMs': 1766570000000, 'by': '***4567', 'reason': 'Ички синов', 'changedKeys': ['stage'],
@@ -86,6 +99,11 @@ class _Fake extends AdminFamilyBonusService {
         FamilyBonusVersion.fromMap({
           'version': 2, 'atMs': 1766560000000, 'by': '***4567', 'reason': 'Тўхтатилди', 'changedKeys': ['grantsPaused'],
           'kind': 'pause', 'stage': 'off', 'grantsPaused': true,
+        }),
+        FamilyBonusVersion.fromMap({
+          'version': 1, 'atMs': 1766550000000, 'by': '***4567', 'reason': 'Текширув',
+          'changedKeys': ['spendPaused', 'relative.ageGap.parentYears', 'car.onePerPerson', 'янги.калит'],
+          'kind': 'spend_pause', 'stage': 'off', 'grantsPaused': false, 'spendPaused': true,
         }),
       ];
 }
@@ -237,6 +255,125 @@ void main() {
     await t.tap(find.byKey(const ValueKey('fb_save')));
     await t.pumpAndSettle();
     expect(f.saves.single.$3, 4);
+  });
+
+  testWidgets('ёш фарқи ва «битта машина бонуси» (эга 2026-12-25): юкланади, чегара хатоси, сақлашда юборилади', (t) async {
+    final f = _Fake();
+    await _pump(t, AvaFamilyBonusPanel(service: f));
+    expect(t.widget<TextField>(find.byKey(const ValueKey('fb_gap_parent'))).controller!.text, '15');
+    expect(t.widget<TextField>(find.byKey(const ValueKey('fb_gap_grand'))).controller!.text, '30');
+    expect(t.widget<Switch>(find.byKey(const ValueKey('fb_car_one_per_person'))).value, isTrue);
+    expect(find.byKey(const ValueKey('fb_car_one_off_hint')), findsNothing);
+    expect(_text(t, 'fb_gap_hint').data, contains('бонус берилмайди'));
+    expect(_text(t, 'fb_gap_hint').data, contains('сақланиб қолади'));
+
+    await t.enterText(find.byKey(const ValueKey('fb_gap_parent')), '18');
+    await t.enterText(find.byKey(const ValueKey('fb_gap_grand')), '0');
+    await t.enterText(find.byKey(const ValueKey('fb_reason')), 'Ёш фарқи кучайтирилди');
+    await t.pump();
+    expect(find.byKey(const ValueKey('fb_errors')), findsOneWidget);
+    expect(find.textContaining('Бобо-буви ёш фарқи: 1–100 йил.'), findsWidgets);
+    expect(_enabled(t, 'fb_save'), isFalse);
+
+    await t.enterText(find.byKey(const ValueKey('fb_gap_grand')), '35');
+    await t.tap(find.byKey(const ValueKey('fb_car_one_per_person')));
+    await t.pump();
+    expect(find.byKey(const ValueKey('fb_car_one_off_hint')), findsOneWidget);
+    expect(_text(t, 'fb_car_one_off_hint').data, contains('бир нечта бонус олиши мумкин'));
+    expect(_enabled(t, 'fb_save'), isTrue);
+    await t.tap(find.byKey(const ValueKey('fb_save')));
+    await t.pumpAndSettle();
+    final (cfg, _, base) = f.saves.single;
+    expect(base, 3);
+    expect(cfg.ageGapParentYears, 18);
+    expect(cfg.ageGapGrandparentYears, 35);
+    expect(cfg.carOnePerPerson, isFalse);
+    expect(cfg.toMap()['relative']['ageGap'], {'parentYears': 18, 'grandparentYears': 35});
+    expect(cfg.toMap()['car']['onePerPerson'], isFalse);
+  });
+
+  testWidgets('Сарфлашни тўхтатиш: алоҳида карта, сабаб шарт, callable, ҳолат ва «қачондан»; форма сақланиб қолади', (t) async {
+    final f = _Fake();
+    await _pump(t, AvaFamilyBonusPanel(service: f));
+    // Иккита алоҳида карта: янги бонус бериш ва берилганини сарфлаш.
+    expect(find.byKey(const ValueKey('fb_pause_card')), findsOneWidget);
+    expect(find.byKey(const ValueKey('fb_spend_card')), findsOneWidget);
+    expect(find.text('Янги бонус бериш'), findsOneWidget);
+    expect(find.text('Берилган бонусни сарфлаш'), findsOneWidget);
+    expect(_text(t, 'fb_spend_status').data, 'Ёқилган — бонус буюртмаларда қўлланмоқда');
+    expect(find.byKey(const ValueKey('fb_spend_since')), findsNothing);
+    final note = _text(t, 'fb_spend_note').data!;
+    expect(note, contains('мижоз ўз пули билан тўлайди'));
+    expect(note, contains('Бекор қилинган буюртмалар бонуси барибир қайтарилади'));
+    expect(note, contains('муддатига қайтариб қўшилади'));
+    expect(note, contains('ҳеч нарса йўқолмайди'));
+    expect(find.descendant(of: find.byKey(const ValueKey('fb_spend_btn')), matching: find.text('Сарфлашни тўхтатиш')), findsOneWidget);
+
+    await t.enterText(find.byKey(const ValueKey('fb_reg_amount')), '70000');
+    await t.tap(find.byKey(const ValueKey('fb_spend_btn')));
+    await t.pumpAndSettle();
+    expect(find.text('Бонус сарфлашни тўхтатасизми?'), findsOneWidget);
+    expect(_enabled(t, 'fb_pause_ok'), isFalse, reason: 'сабаб мажбурий');
+    await t.enterText(find.byKey(const ValueKey('fb_pause_reason')), 'Фирибгарлик текшируви');
+    await t.pump();
+    await t.tap(find.byKey(const ValueKey('fb_pause_ok')));
+    await t.pumpAndSettle();
+    expect(f.spendCalls.single, (true, 'Фирибгарлик текшируви', 3));
+    expect(f.pauses, isEmpty, reason: 'янги бонус беришга тегилмайди');
+    expect(_text(t, 'fb_spend_status').data, 'Тўхтатилган — бонус буюртмаларга қўлланмайди');
+    expect(_text(t, 'fb_spend_since').data, 'Сарф тўхтатилган вақт: 24.12.2025 14:53');
+    expect(_text(t, 'fb_pause_status').data, 'Ёқилган — янги бонуслар берилмоқда');
+    expect(_text(t, 'fb_version').data, '(версия 4)');
+    expect(_text(t, 'fb_msg').data, 'Бонус сарфлаш тўхтатилди.');
+    expect(t.widget<TextField>(find.byKey(const ValueKey('fb_reg_amount'))).controller!.text, '70000');
+    expect(find.descendant(of: find.byKey(const ValueKey('fb_spend_btn')), matching: find.text('Сарфлашни давом эттириш')), findsOneWidget);
+
+    // Давом эттириш — янги версия устига.
+    await t.tap(find.byKey(const ValueKey('fb_spend_btn')));
+    await t.pumpAndSettle();
+    expect(find.text('Бонус сарфлашни давом эттирасизми?'), findsOneWidget);
+    await t.enterText(find.byKey(const ValueKey('fb_pause_reason')), 'Текширув тугади');
+    await t.pump();
+    await t.tap(find.byKey(const ValueKey('fb_pause_ok')));
+    await t.pumpAndSettle();
+    expect(f.spendCalls.last, (false, 'Текширув тугади', 4));
+    expect(_text(t, 'fb_spend_status').data, 'Ёқилган — бонус буюртмаларда қўлланмоқда');
+    expect(find.byKey(const ValueKey('fb_spend_since')), findsNothing);
+    expect(_text(t, 'fb_msg').data, 'Бонус сарфлаш давом эттирилди.');
+  });
+
+  testWidgets('Сарфлашни тўхтатиш: canEdit:false — карта ва «қачондан» кўринади, тугма ўчиқ', (t) async {
+    final ro = _Fake(canEdit: false)..spendPaused = true;
+    await _pump(t, AvaFamilyBonusPanel(service: ro));
+    expect(find.byKey(const ValueKey('fb_spend_card')), findsOneWidget);
+    expect(_text(t, 'fb_spend_status').data, 'Тўхтатилган — бонус буюртмаларга қўлланмайди');
+    expect(find.byKey(const ValueKey('fb_spend_since')), findsOneWidget);
+    expect(_enabled(t, 'fb_spend_btn'), isFalse);
+  });
+
+  testWidgets('Сарфлашни тўхтатиш: тасдиқ ойнаси бекор қилинса — чақирилмайди', (t) async {
+    final f = _Fake();
+    await _pump(t, AvaFamilyBonusPanel(service: f));
+    await t.tap(find.byKey(const ValueKey('fb_spend_btn')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('fb_pause_cancel')));
+    await t.pumpAndSettle();
+    expect(f.spendCalls, isEmpty);
+  });
+
+  testWidgets('тарих: spend_pause қатори ва ўзгарган калитлар тушунарли ёрлиқ билан', (t) async {
+    await _pump(t, AvaFamilyBonusPanel(service: _Fake()));
+    final row = find.byKey(const ValueKey('fb_history_1'));
+    expect(row, findsOneWidget);
+    expect(find.descendant(of: row, matching: find.textContaining('сарфни тўхтатиш/давом эттириш')), findsOneWidget);
+    expect(find.descendant(of: row, matching: find.textContaining('сарф тўхтатилган')), findsOneWidget);
+    final sub = find.descendant(of: row, matching: find.textContaining('Ўзгарган:'));
+    final text = t.widget<Text>(sub).data!;
+    expect(text, contains('Берилган бонусни сарфлаш'));
+    expect(text, contains('Ота-она боладан камида, йил'));
+    expect(text, contains('Бир кишига умрда битта машина бонуси'));
+    expect(text, contains('янги.калит'));
+    expect(find.descendant(of: find.byKey(const ValueKey('fb_history_3')), matching: find.textContaining('Ўзгарган: Босқич')), findsOneWidget);
   });
 
   testWidgets('бюджет: берилган > кўрсатма — қизил огоҳлантириш; автоматик тўхтамаслик ёзилган', (t) async {

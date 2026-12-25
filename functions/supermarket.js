@@ -249,6 +249,10 @@ const MSG = Object.freeze({
   PARTNER_HAS_ACTIVE_ORDERS: ['Бажарилмаган буюртмаларингиз бор. Аввал уларни тайёрлаб топширинг.', "Bajarilmagan buyurtmalaringiz bor. Avval ularni tayyorlab topşiring.", 'У вас есть невыполненные заказы. Сначала подготовьте и передайте их.'],
   PARTNER_LEFT: ['Сиз ҳамкорликни тугатгансиз. Қайта ҳамкор бўлиш учун рўйхатдан ўтинг.', "Siz hamkorlikni tugatgansiz. Qayta hamkor böliş uçun röyxatdan öting.", 'Вы прекратили партнёрство. Чтобы снова стать партнёром, зарегистрируйтесь.'],
   IMAGE_URL_INVALID: ['Расмни иловадан юкланг.', 'Rasmni ilovadan yuklang.', 'Загрузите фото через приложение.'],
+  // Эга 2026-12-25: админ ҳамкорга сотиш ҳуқуқини беради (йўналиш танлови + қисқа созлаш).
+  DIRECTION_UNKNOWN: ['Бундай йўналиш йўқ. Рўйхатни янгилаб, қайта танланг.', 'Bunday yönaliş yöq. Röyxatni yangilab, qayta tanlang.', 'Такого направления нет. Обновите список и выберите заново.'],
+  DIRECTIONS_REQUIRED: ['Камида битта йўналишни танланг ёки «Ҳаммаси»ни белгиланг.', 'Kamida bitta yönalişni tanlang yoki «Hammasi»ni belgilang.', 'Выберите хотя бы одно направление или отметьте «Все».'],
+  GRANT_REQUIRED: ['Бу амал фақат админ рухсат берган ҳамкор учун.', 'Bu amal faqat admin ruxsat bergan hamkor uçun.', 'Это действие доступно только партнёру, которому доступ выдал администратор.'],
 });
 
 function messagesOf(code) {
@@ -1517,6 +1521,8 @@ function attachSupermarket(exportsObj, deps) {
       partnerState: smPartners.partnerAccessState(partnerDoc && partnerDoc.data),
       // Эга 2026-12-08: янги оферта версияси — фақат хабар (ҳамкор сотишда давом этади).
       newerOfferAvailable: smPartners.newerOfferAvailable(partnerDoc && partnerDoc.data),
+      // Эга 2026-12-25: админ рухсати — { byAdmin, needsSetup } (partnerState қийматлари ўзгармайди; эски APK эътиборсиз қолдиради).
+      grant: smPartners.grantView(partnerDoc && partnerDoc.data),
       slots,
       feePercent: feeConfig ? feeConfig.percent : null,
       ...(g.allowed && !feeConfig ? { allowed: false, reason: 'TARIFF_NOT_CONFIGURED', messages: messagesOf('TARIFF_NOT_CONFIGURED') } : {}),
@@ -3368,7 +3374,7 @@ function attachSupermarket(exportsObj, deps) {
       if (forOrders) {
         return {
           id, key: partnerKeyOf(id), companyName: String(x.companyName || '').trim().slice(0, 120),
-          directions: Array.isArray(x.directions) ? x.directions : [], regionId: String(x.regionId || ''),
+          directions: partnerDirectionsLimit(x), regionId: String(x.regionId || ''),
         };
       }
       if (x.status === 'suspended') throw fail('permission-denied', 'PARTNER_SUSPENDED');
@@ -3377,12 +3383,19 @@ function attachSupermarket(exportsObj, deps) {
         // Таклиф вилояти — хизмат вилояти (эга 2026-12-03: туман бошқа вилоят марказига бириктирилган бўлиши мумкин).
         return {
           id, key: partnerKeyOf(id), companyName: String(x.companyName || '').trim().slice(0, 120),
-          directions: Array.isArray(x.directions) ? x.directions : [],
+          directions: partnerDirectionsLimit(x),
           regionId: smPartners.serviceRegionOf(String(x.districtId || ''), String(x.regionId || ''), sr),
         };
       }
     }
     throw fail('permission-denied', 'PARTNER_NOT_APPROVED');
+  }
+  /**
+   * Ҳамкор йўналиш чеклови (эга 2026-12-25): админ «Ҳаммаси» берган (directionsAll) → null — чеклов йўқ
+   * (upsertOfferTx фақат рўйхат бўлса текширади); акс ҳолда танланган рўйхат. Эски ҳужжатларда directionsAll йўқ → рўйхат.
+   */
+  function partnerDirectionsLimit(x) {
+    return x.directionsAll === true ? null : (Array.isArray(x.directions) ? x.directions : []);
   }
   /**
    * 12 ёки 9 хонали id'даги биринчи мавжуд ҳужжат (12 хоналиси устун): {id, ref, data} | null.
@@ -3627,12 +3640,16 @@ function attachSupermarket(exportsObj, deps) {
   }
 
   /** Ҳамкор кўриниши (ўзига ва админга): ички майдонлар ва телефон — фақат шулар. */
-  function partnerView(id, x) {
+  function partnerView(id, x, allDirectionIds = null) {
+    const g = smPartners.grantView(x);
     return {
+      // Эга 2026-12-25: админ рухсати. «Ҳаммаси»да directions — ЖОРИЙ барча йўналишлар (allDirectionIds берилса).
+      // Ким ва қачон бергани / изоҳ бу ерда ЙЎҚ (ҳамкорга кўринмасин) — фақат adminListSmPartners қўшади.
+      grantedByAdmin: g.byAdmin, needsSetup: g.needsSetup, directionsAll: x.directionsAll === true, setupDone: x.setupDone === true,
       partnerId: id, legalStatus: x.legalStatus || '', companyName: x.companyName || '', ownerName: x.ownerName || '',
       regionId: x.regionId || '', districtId: x.districtId || '', address: x.address || '',
       lat: typeof x.lat === 'number' ? x.lat : null, lng: typeof x.lng === 'number' ? x.lng : null,
-      directions: Array.isArray(x.directions) ? x.directions : [], status: x.status || 'active', statusReason: x.statusReason || '',
+      directions: smPartners.directionsOf(x, allDirectionIds), status: x.status || 'active', statusReason: x.statusReason || '',
       state: smPartners.partnerAccessState(x), offerVersion: (x.acceptance && x.acceptance.offerVersion) || '',
       // Эга 2026-12-08: оферта бир марта — қабул қилинган версия ва янги версия хабари (тўсмайди).
       offerAcceptedVersion: (x.acceptance && x.acceptance.offerVersion) || '', newerOfferAvailable: smPartners.newerOfferAvailable(x),
@@ -3683,12 +3700,15 @@ function attachSupermarket(exportsObj, deps) {
     const asked = typeof (data && data.districtId) === 'string' && DISTRICT_RE.test(data.districtId) ? data.districtId : '';
     const districtId = asked || (view && view.districtId) || (w && String(w.data.districtId || '')) || '';
     // Бизнес профили ва туман текшируви бир-бирига боғлиқ эмас — параллел (эга 2026-12-04 «секин очилади»).
-    const [biz, supermarketOpen] = await Promise.all([
+    const [biz, supermarketOpen, allDirectionIds] = await Promise.all([
       p ? null : businessPrefillOf(uid, askedBusiness),
       districtId
         ? supermarketGate(db, { uid, districtId, requireDistrict: true, nowMs: now(), role: 'user', geo: gateGeo }).then((g) => g.allowed === true)
         : null,
+      // Эга 2026-12-25: «Ҳаммаси» берилган ҳамкор — жорий барча йўналишлар (қўшимча ўқиш фақат шу ҳолда).
+      p && p.data.directionsAll === true ? loadDepartmentIds() : null,
     ]);
+    if (view && allDirectionIds) view.directions = allDirectionIds;
     return {
       ok: true,
       offerVersion: smPartners.PARTNER_OFFER_VERSION,
@@ -3697,6 +3717,8 @@ function attachSupermarket(exportsObj, deps) {
       state: smPartners.partnerAccessState(p && p.data),
       offerAcceptedVersion: view ? view.offerAcceptedVersion : '',
       newerOfferAvailable: smPartners.newerOfferAvailable(p && p.data),
+      // Эга 2026-12-25: админ рухсати — needsSetup бўлса илова тўлиқ шакл ўрнига қисқа созлашни очади (state ўзгармайди).
+      grant: smPartners.grantView(p && p.data),
       partner: view,
       // Бизнес объекти (завод/дўкон) маълумоти устун; бўш майдонлар — Улгуржи профилидан.
       prefill: view ? null : (() => {
@@ -3710,6 +3732,23 @@ function attachSupermarket(exportsObj, deps) {
       rates: p ? smPartners.partnerRatesView(rates, p.id) : null,
     };
   });
+
+  /**
+   * Профил сақлангач (рўйхатдан ўтиш ёки қисқа созлаш; эга 2026-12-25 — умумий): таклифлар вилояти янгиланади, ҳамкорликни
+   * тугатиб қайтганнинг яширилган маҳсулотлари тикланади. Идемпотент — ўзгариш йўқ таклифга ёзилмайди.
+   */
+  async function syncPartnerOffersAfterProfile(sellerId, districtId, regionId) {
+    const offerRegion = smPartners.serviceRegionOf(districtId, regionId, await loadServiceRegions());
+    return fanOutPartnerOffers(sellerId, (x) => {
+      const p = {};
+      if (x.smRegionId !== offerRegion) p.smRegionId = offerRegion;
+      if (x.smPartnerLeft === true) {
+        p.smPartnerLeft = false;
+        if (x.smDeleted !== true && x.smPartnerSuspended !== true) p.smStatus = effectiveSmStatus(x.smModeration || 'pending', x.smPartnerStatus || 'active');
+      }
+      return Object.keys(p).length ? p : null;
+    });
+  }
 
   /**
    * «Ҳамкор бўлиш»: { registration, offerVersion, accept:true } → ДАРҲОЛ фаол (эга 2026-12-03). Қайта юбориш — маълумот
@@ -3755,8 +3794,15 @@ function attachSupermarket(exportsObj, deps) {
         const version = (prev && Number.isInteger(prev.version) ? prev.version : 0) + 1;
         const keepAcceptance = !acceptsCurrent && smPartners.offerAccepted(prev);
         if (!acceptsCurrent && !keepAcceptance) throw fail('failed-precondition', 'OFFER_VERSION_CHANGED', { offerVersion: smPartners.PARTNER_OFFER_VERSION });
+        // Эга 2026-12-25: админ рухсат берган ҳамкор (эски APK) тўлиқ шакл юборса — рухсат, «Ҳаммаси» ва АДМИН танлаган
+        // йўналишлар сақланади (шаклдаги йўналишлар эътиборсиз); шаклда манзил ва оферта бор → созлаш тугаган.
+        const granted = smPartners.grantView(prev).byAdmin;
         const doc = {
           ...value,
+          ...(granted ? {
+            grant: prev.grant, directionsAll: prev.directionsAll === true,
+            directions: Array.isArray(prev.directions) ? prev.directions : [], setupDone: true,
+          } : {}),
           sellerId,
           partnerKey: partnerKeyOf(sellerId),
           phone: uid,
@@ -3773,7 +3819,7 @@ function attachSupermarket(exportsObj, deps) {
         t.create(ref.collection('history').doc(`v${version}`), { ...doc, at: ts() });
         t.set(db.collection(ADMIN_AUDIT).doc(), {
           kind: prev ? 'sm_partner_updated' : 'sm_partner_registered', actor: uid, target: `${PARTNERS}/${sellerId}`, version,
-          legalStatus: value.legalStatus, regionId, directions: value.directions, offerVersion: doc.acceptance.offerVersion, at: ts(),
+          legalStatus: value.legalStatus, regionId, directions: doc.directions, offerVersion: doc.acceptance.offerVersion, at: ts(),
         });
         return { version, prevRegion: prev ? String(prev.regionId || '') : '', acceptance: doc.acceptance };
       });
@@ -3782,16 +3828,7 @@ function attachSupermarket(exportsObj, deps) {
     }
     // Вилоят ўзгарса — таклифлар ҳам (эски таклифларда вилоят йўқ бўлса ҳам ёзилади). Хизмат вилояти (эга 2026-12-03).
     // Ҳамкорликни тугатиб қайтган (эга 2026-12-03): яширилган маҳсулотлари тикланади (ўчирилгани/тўхтатилгани — йўқ).
-    const offerRegion = smPartners.serviceRegionOf(value.districtId, regionId, await loadServiceRegions());
-    const offersUpdated = await fanOutPartnerOffers(sellerId, (x) => {
-      const p = {};
-      if (x.smRegionId !== offerRegion) p.smRegionId = offerRegion;
-      if (x.smPartnerLeft === true) {
-        p.smPartnerLeft = false;
-        if (x.smDeleted !== true && x.smPartnerSuspended !== true) p.smStatus = effectiveSmStatus(x.smModeration || 'pending', x.smPartnerStatus || 'active');
-      }
-      return Object.keys(p).length ? p : null;
-    });
+    const offersUpdated = await syncPartnerOffersAfterProfile(sellerId, value.districtId, regionId);
     log({ action: 'partnerRegisterSupermarket', result: 'ok', userId: uid, version: out.version, regionId, offersUpdated, duration: Date.now() - started });
     return {
       ok: true, partnerId: sellerId, state: 'active', version: out.version, offersUpdated,
@@ -3814,8 +3851,11 @@ function attachSupermarket(exportsObj, deps) {
     const raw = snap.docs.map((d) => d.data() || {});
     const [dNames, rNames] = await Promise.all([geoName('geo_districts', raw.map((x) => String(x.districtId || ''))), geoName('geo_regions', raw.map((x) => String(x.regionId || '')))]);
     const partners = snap.docs.map((d, i) => {
-      const v = partnerView(d.id, raw[i]);
-      return { ...v, districtName: dNames[v.districtId] || v.districtId, regionName: rNames[v.regionId] || v.regionId, directionNames: v.directions.map(depName) };
+      const v = partnerView(d.id, raw[i], deps.map((x) => String(x.id)));
+      // Эга 2026-12-25: админ рухсати — ким, қачон, изоҳ (фақат админ рўйхатида).
+      const g = raw[i].grant || {};
+      const grant = v.grantedByAdmin ? { by: String(g.by || ''), atMs: typeof g.atMs === 'number' ? g.atMs : null, note: String(g.note || '') } : null;
+      return { ...v, grant, districtName: dNames[v.districtId] || v.districtId, regionName: rNames[v.regionId] || v.regionId, directionNames: v.directions.map(depName) };
     }).sort((a, b) => (b.registeredAtMs || 0) - (a.registeredAtMs || 0));
     const counts = { total: partners.length, active: 0, suspended: 0, offer_update: 0, left: 0 };
     for (const x of partners) if (has(counts, x.state)) counts[x.state] += 1;
@@ -3857,6 +3897,224 @@ function attachSupermarket(exportsObj, deps) {
     });
     log({ action: 'adminSetSmPartnerStatus', result: 'ok', userId: actor, partnerId, status, changed: out.changed, offersUpdated });
     return { ok: true, ...out, offersUpdated };
+  });
+
+  // ══════════════ Админ ҳамкорга сотиш ҳуқуқини беради (эга 2026-12-25) ══════════════
+  // Оқим: админ телефон бўйича фойдаланувчини топади → йўналишлар («Ҳаммаси» ёки танланганлари) → рухсат. Ҳамкор шакл
+  // тўлдирмайди — қисқа созлаш (ном, туман, манзил, харита нуқтаси + оферта) → сотади. СТИР / мақом / эга исми сўралмайди.
+  // Ўзи рўйхатдан ўтиш йўли (partnerRegisterSupermarket) ЎЗГАРМАЙДИ. Ҳар амал — тарих (history/v{n}) + admin_audit.
+
+  /** Админ киритган телефон → канон uid (12 хона; 9 хона → 998 қўшилади). Нотўғри — INVALID_REQUEST. */
+  function grantPhoneUid(v) {
+    const uid = canonicalUid(typeof v === 'string' || typeof v === 'number' ? String(v) : '');
+    if (!/^\d{12}$/.test(uid)) throw fail('invalid-argument', 'INVALID_REQUEST');
+    return uid;
+  }
+  /** Таксономиядаги жорий йўналишлар id'лари. */
+  async function loadDepartmentIds() {
+    const s = await db.collection(TAXONOMY_DOC[0]).doc(TAXONOMY_DOC[1]).get();
+    return departmentIdsOf(s.exists ? s.data() : null);
+  }
+  /** { directionsAll, directions[] } → { directionsAll, directions } (таксономиядан); хато — DIRECTIONS_REQUIRED / DIRECTION_UNKNOWN. */
+  async function directionChoiceOrThrow(data) {
+    const c = smPartners.validateDirectionChoice(data, { departmentIds: await loadDepartmentIds() });
+    if (!c.ok) throw fail('invalid-argument', c.code, c.direction ? { direction: c.direction } : {});
+    return { directionsAll: c.directionsAll, directions: c.directions };
+  }
+  /** Қисқа созлаш фақат админ рухсат берган ФАОЛ ҳамкорга (ҳолат ҳам транзакция ичида қайта текширилади). */
+  function assertGrantSetupAllowed(x) {
+    if (!x) throw fail('permission-denied', 'GRANT_REQUIRED');
+    if (x.status === 'suspended') throw fail('permission-denied', 'PARTNER_SUSPENDED');
+    if (x.status === 'left') throw fail('permission-denied', 'PARTNER_LEFT');
+    if (x.status !== 'active' || !smPartners.grantView(x).byAdmin) throw fail('permission-denied', 'GRANT_REQUIRED');
+  }
+
+  /**
+   * Админ: { phone } → фойдаланувчи (uid, исм, туман) ва мавжуд ҳамкор ҳолати. Ортиқча шахсий маълумот ЙЎҚ (манзил, ҳамён,
+   * ҳужжат қайтарилмайди). Қидирув admin_audit'га ёзилади (топилмаса — рақам сақланмайди).
+   */
+  exportsObj.adminFindUserForSmGrant = functions.https.onCall(async (data, context) => {
+    const actor = await requireAdmin(context);
+    const uid = grantPhoneUid(data && data.phone);
+    const [user, p] = await Promise.all([userDocRef(uid), partnerDocOf(uid)]);
+    await db.collection(ADMIN_AUDIT).add({ kind: 'sm_partner_grant_lookup', actor, target: user ? `users/${uid}` : '', found: !!user, at: ts() });
+    log({ action: 'adminFindUserForSmGrant', result: 'ok', userId: actor, found: !!user });
+    if (!user) return { ok: true, found: false, user: null, partner: null };
+    const districtId = String(user.data.districtId || '').trim();
+    const [dSnap, allDirectionIds] = await Promise.all([
+      DISTRICT_RE.test(districtId) ? db.collection('geo_districts').doc(districtId).get() : null,
+      p && p.data.directionsAll === true ? loadDepartmentIds() : null,
+    ]);
+    const dd = dSnap && dSnap.exists ? (dSnap.data() || {}) : null;
+    return {
+      ok: true,
+      found: true,
+      user: {
+        uid, name: String(user.data.name || user.data.fullName || '').trim().slice(0, 80),
+        districtId, districtName: dd ? String(dd.nameUz || dd.name || districtId) : districtId,
+      },
+      partner: p ? {
+        state: smPartners.partnerAccessState(p.data), grantedByAdmin: smPartners.grantView(p.data).byAdmin,
+        directionsAll: p.data.directionsAll === true, directions: smPartners.directionsOf(p.data, allDirectionIds),
+      } : null,
+    };
+  });
+
+  /**
+   * Админ: { phone, directionsAll, directions[], note } → сотиш ҳуқуқи. Ҳужжат йўқ / 'left' / 'deleted' → фаол, созлаш
+   * кутилади (setupDone:false, оферта қабули ЙЎҚ — ҳамкор қисқа созлашда қабул қилади). Тўхтатилган → PARTNER_SUSPENDED
+   * (админ аввал мавжуд «Фаоллаштириш»дан фойдаланади). Аллақачон фаол ҳамкор → маълумоти ўчмайди: йўналишлар ва grant.
+   * Идемпотент: бир хил мазмун (йўналишлар + изоҳ) — ёзилмайди. Ҳужжат id: ҳамкор id → Улгуржи id → uid (мавжуд қоида).
+   */
+  exportsObj.adminGrantSmPartner = functions.https.onCall(async (data, context) => {
+    const started = Date.now();
+    const actor = await requireAdmin(context);
+    const uid = grantPhoneUid(data && data.phone);
+    const note = typeof (data && data.note) === 'string' ? data.note.trim().slice(0, LIMITS.reason) : '';
+    const [choice, user, p, w] = await Promise.all([directionChoiceOrThrow(data), userDocRef(uid), partnerDocOf(uid), wholesaleDocOf(uid)]);
+    if (!user) throw fail('not-found', 'USER_NOT_FOUND');
+    const sellerId = p ? p.id : (w ? w.id : uid); // таклиф калити мавжуд id'дан (эски таклифлар йўқолмасин)
+    const ref = db.collection(PARTNERS).doc(sellerId);
+    let out;
+    try {
+      out = await db.runTransaction(async (t) => {
+        const cur = await t.get(ref);
+        const prev = cur.exists ? (cur.data() || {}) : null;
+        if (prev && prev.status === 'suspended') throw fail('failed-precondition', 'PARTNER_SUSPENDED');
+        const fresh = !prev || prev.status === 'left' || prev.status === 'deleted';
+        if (!fresh && smPartners.grantView(prev).byAdmin && smPartners.sameDirectionChoice(prev, choice) && String(prev.grant.note || '') === note) {
+          return { changed: false, created: false, version: prev.version || 0, doc: prev };
+        }
+        const version = (prev && Number.isInteger(prev.version) ? prev.version : 0) + 1;
+        const grant = { byAdmin: true, by: actor, atMs: now(), note };
+        let doc;
+        if (fresh) {
+          // Аввалги маълумот (чиқиб кетган ҳамкор) ўчмайди — қисқа созлашда янгиланади; оферта қабули қайтадан.
+          doc = {
+            ...(prev || {}), sellerId, partnerKey: partnerKeyOf(sellerId), phone: uid, status: 'active', statusReason: '',
+            grant, ...choice, setupDone: false, version, updatedAt: ts(), updatedBy: actor,
+            registeredAt: prev && prev.registeredAt ? prev.registeredAt : ts(),
+          };
+          delete doc.acceptance;
+          t.set(ref, doc);
+        } else {
+          // Фаол ҳамкор: офертани қабул қилган ва маълумоти тўлиқ бўлса созлаш талаб қилинмайди.
+          const patch = {
+            grant, ...choice, setupDone: prev.setupDone === true || smPartners.partnerActive(prev), version, updatedAt: ts(), updatedBy: actor,
+          };
+          doc = { ...prev, ...patch };
+          t.update(ref, patch);
+        }
+        t.create(ref.collection('history').doc(`v${version}`), { ...doc, at: ts() });
+        t.set(db.collection(ADMIN_AUDIT).doc(), {
+          kind: 'sm_partner_granted', actor, target: `${PARTNERS}/${sellerId}`, version, created: fresh,
+          prevStatus: prev ? (prev.status || 'active') : '', directionsAll: choice.directionsAll, directions: choice.directions, note, at: ts(),
+        });
+        return { changed: true, created: fresh, version, doc };
+      });
+    } catch (e) {
+      rethrow(e, 'adminGrantSmPartner', { userId: actor });
+    }
+    log({ action: 'adminGrantSmPartner', result: 'ok', userId: actor, partnerId: sellerId, changed: out.changed, created: out.created, version: out.version, directionsAll: choice.directionsAll, duration: Date.now() - started });
+    return {
+      ok: true, changed: out.changed, created: out.created, partnerId: sellerId, version: out.version,
+      state: smPartners.partnerAccessState(out.doc), grantedByAdmin: true, ...choice,
+      setupDone: out.doc.setupDone === true, needsSetup: smPartners.grantView(out.doc).needsSetup,
+    };
+  });
+
+  /**
+   * Админ: { partnerId, directionsAll, directions[] } — исталган ҳамкорнинг йўналишлари (ўзи рўйхатдан ўтган ҳам).
+   * Бир хил танлов — noop. Тарих + admin_audit (аввалги ва янги танлов).
+   */
+  exportsObj.adminSetSmPartnerDirections = functions.https.onCall(async (data, context) => {
+    const actor = await requireAdmin(context);
+    const partnerId = String((data && data.partnerId) || '').trim();
+    if (!/^\d{9,12}$/.test(partnerId)) throw fail('invalid-argument', 'INVALID_REQUEST');
+    const choice = await directionChoiceOrThrow(data);
+    const ref = db.collection(PARTNERS).doc(partnerId);
+    let out;
+    try {
+      out = await db.runTransaction(async (t) => {
+        const cur = await t.get(ref);
+        if (!cur.exists) throw fail('not-found', 'PARTNER_NOT_FOUND');
+        const prev = cur.data() || {};
+        if (smPartners.sameDirectionChoice(prev, choice)) return { changed: false, version: prev.version || 0 };
+        const version = (Number.isInteger(prev.version) ? prev.version : 0) + 1;
+        const patch = { ...choice, version, updatedAt: ts(), updatedBy: actor };
+        t.update(ref, patch);
+        t.create(ref.collection('history').doc(`v${version}`), { ...prev, ...patch, at: ts() });
+        t.set(db.collection(ADMIN_AUDIT).doc(), {
+          kind: 'sm_partner_directions_set', actor, target: `${PARTNERS}/${partnerId}`, version,
+          before: { directionsAll: prev.directionsAll === true, directions: Array.isArray(prev.directions) ? prev.directions : [] },
+          after: choice, at: ts(),
+        });
+        return { changed: true, version };
+      });
+    } catch (e) {
+      rethrow(e, 'adminSetSmPartnerDirections', { userId: actor, partnerId });
+    }
+    log({ action: 'adminSetSmPartnerDirections', result: 'ok', userId: actor, partnerId, changed: out.changed, version: out.version, directionsAll: choice.directionsAll });
+    return { ok: true, partnerId, ...out, ...choice };
+  });
+
+  /**
+   * Ҳамкор (фақат админ рухсат берган ва фаол): { companyName, regionId, districtId, address, lat, lng, accept, offerVersion }
+   * — қисқа созлаш ва кейинги таҳрир. Майдон қоидалари рўйхатдан ўтишдагидек (sm_partners.validateGrantSetup); вилоят —
+   * туман ҳужжатидан. Оферта: аввал қабул қилинмаган бўлса accept:true + жорий версия ШАРТ; қабул қилинган — сақланади.
+   * Телефон дарвозаси — рўйхатдан ўтишдагидек. Бир хил маълумот — noop. Тарих + admin_audit `sm_partner_setup`.
+   */
+  exportsObj.partnerCompleteGrantSetup = functions.https.onCall(async (data, context) => {
+    const started = Date.now();
+    const uid = callerUidOrThrow(context);
+    const p = await partnerDocOf(uid);
+    assertGrantSetupAllowed(p && p.data);
+    const acceptsCurrent = !!data && data.accept === true && data.offerVersion === smPartners.PARTNER_OFFER_VERSION;
+    if (!acceptsCurrent && !smPartners.offerAccepted(p.data)) {
+      throw fail('failed-precondition', 'OFFER_VERSION_CHANGED', { offerVersion: smPartners.PARTNER_OFFER_VERSION });
+    }
+    if (deps.phoneGate) await deps.phoneGate.assertVerifiedFor(uid, 'partnerCompleteGrantSetup');
+    const d = trimDeep(data) || {};
+    const v = smPartners.validateGrantSetup(Object.fromEntries(smPartners.GRANT_SETUP_KEYS.map((k) => [k, d[k]])));
+    if (!v.ok) throw fail('invalid-argument', 'REGISTRATION_INVALID', { errors: v.errors });
+    const value = v.value;
+    const distSnap = await db.collection('geo_districts').doc(value.districtId).get();
+    const regionId = distSnap.exists ? String((distSnap.data() || {}).regionId || '') : '';
+    if (!regionId || regionId !== value.regionId) throw fail('invalid-argument', 'REGISTRATION_INVALID', { errors: ['DISTRICT_REGION_MISMATCH districtId'] });
+    let out;
+    try {
+      out = await db.runTransaction(async (t) => {
+        const cur = await t.get(p.ref);
+        const prev = cur.exists ? (cur.data() || {}) : null;
+        assertGrantSetupAllowed(prev);
+        const keepAcceptance = smPartners.offerAccepted(prev);
+        if (!keepAcceptance && !acceptsCurrent) throw fail('failed-precondition', 'OFFER_VERSION_CHANGED', { offerVersion: smPartners.PARTNER_OFFER_VERSION });
+        const acceptance = keepAcceptance ? prev.acceptance
+          : { method: 'in_app_offer', offerVersion: smPartners.PARTNER_OFFER_VERSION, acceptedBy: uid, acceptedAtMs: now() };
+        if (keepAcceptance && prev.setupDone === true && smPartners.GRANT_SETUP_KEYS.every((k) => prev[k] === value[k])) {
+          return { changed: false, version: prev.version || 0, acceptance };
+        }
+        const version = (Number.isInteger(prev.version) ? prev.version : 0) + 1;
+        const patch = { ...value, acceptance, setupDone: true, version, updatedAt: ts(), updatedBy: uid };
+        t.update(p.ref, patch);
+        t.create(p.ref.collection('history').doc(`v${version}`), { ...prev, ...patch, at: ts() });
+        t.set(db.collection(ADMIN_AUDIT).doc(), {
+          kind: 'sm_partner_setup', actor: uid, target: `${PARTNERS}/${p.id}`, version, first: prev.setupDone !== true,
+          regionId, districtId: value.districtId, offerVersion: acceptance.offerVersion, at: ts(),
+        });
+        return { changed: true, version, acceptance };
+      });
+    } catch (e) {
+      rethrow(e, 'partnerCompleteGrantSetup', { userId: uid });
+    }
+    // Ҳар чақирувда (қайта уриниш ҳам) — идемпотент: таклифлар вилояти; чиқиб кетиб қайтганнинг маҳсулотлари тикланади.
+    const offersUpdated = await syncPartnerOffersAfterProfile(p.id, value.districtId, regionId);
+    log({ action: 'partnerCompleteGrantSetup', result: 'ok', userId: uid, changed: out.changed, version: out.version, regionId, offersUpdated, duration: Date.now() - started });
+    return {
+      ok: true, changed: out.changed, partnerId: p.id, state: 'active', version: out.version, offersUpdated,
+      offerAcceptedVersion: out.acceptance.offerVersion, newerOfferAvailable: smPartners.newerOfferAvailable({ acceptance: out.acceptance }),
+      grant: { byAdmin: true, needsSetup: false },
+    };
   });
 
   /** Админ: ставкалар + танлов учун рўйхатлар (йўналиш/категория/гуруҳ номлари, ҳамкорлар). */

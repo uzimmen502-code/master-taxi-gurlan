@@ -92,19 +92,15 @@ const PARTNER_OFFER_TEXT = Object.freeze({
 const REG_KEYS = ['legalStatus', 'companyName', 'ownerName', 'regionId', 'districtId', 'address', 'lat', 'lng', 'directions', 'stir', 'businessId'];
 
 /**
- * Рўйхатдан ўтиш маълумоти (соф). departmentIds — таксономиядаги йўналишлар (бўш — текширилмайди эмас: рад).
- * @returns {{ok:boolean, errors:string[], value?:object}}
+ * Дўкон номи ва жойи (вилоят, туман, манзил, харитадаги нуқта) — ЯГОНА қоида (эга 2026-12-25): ўзи рўйхатдан ўтиш
+ * (validateRegistration) ва админ рухсатидан кейинги қисқа созлаш (validateGrantSetup) бир хил текширади.
  */
-function validateRegistration(d, { departmentIds = [] } = {}) {
-  if (!isPlainObject(d)) return { ok: false, errors: ['REG_NOT_OBJECT'] };
-  const errors = [];
-  const err = (code, p) => { if (errors.length < 30) errors.push(p ? `${code} ${p}` : code); };
-  for (const k of Object.keys(d)) if (!REG_KEYS.includes(k)) err('UNKNOWN_KEY', k);
-  if (!LEGAL_STATUSES.includes(d.legalStatus)) err('LEGAL_STATUS_INVALID', 'legalStatus');
+function companyNameOf(d, err) {
   const companyName = str(d.companyName);
   if (companyName.length < 2 || companyName.length > 120) err('COMPANY_NAME_INVALID', 'companyName');
-  const ownerName = str(d.ownerName);
-  if (ownerName.length < 3 || ownerName.length > 120) err('OWNER_NAME_INVALID', 'ownerName');
+  return companyName;
+}
+function placeFieldsOf(d, err) {
   const regionId = str(d.regionId);
   if (!DISTRICT_RE.test(regionId)) err('REGION_INVALID', 'regionId');
   const districtId = str(d.districtId);
@@ -114,6 +110,23 @@ function validateRegistration(d, { departmentIds = [] } = {}) {
   const { lat, lng } = d;
   if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng)
       || lat < LAT_MIN || lat > LAT_MAX || lng < LNG_MIN || lng > LNG_MAX) err('LOCATION_REQUIRED', 'lat');
+  return { regionId, districtId, address, lat, lng };
+}
+
+/**
+ * Рўйхатдан ўтиш маълумоти (соф). departmentIds — таксономиядаги йўналишлар (бўш — текширилмайди эмас: рад).
+ * @returns {{ok:boolean, errors:string[], value?:object}}
+ */
+function validateRegistration(d, { departmentIds = [] } = {}) {
+  if (!isPlainObject(d)) return { ok: false, errors: ['REG_NOT_OBJECT'] };
+  const errors = [];
+  const err = (code, p) => { if (errors.length < 30) errors.push(p ? `${code} ${p}` : code); };
+  for (const k of Object.keys(d)) if (!REG_KEYS.includes(k)) err('UNKNOWN_KEY', k);
+  if (!LEGAL_STATUSES.includes(d.legalStatus)) err('LEGAL_STATUS_INVALID', 'legalStatus');
+  const companyName = companyNameOf(d, err);
+  const ownerName = str(d.ownerName);
+  if (ownerName.length < 3 || ownerName.length > 120) err('OWNER_NAME_INVALID', 'ownerName');
+  const { regionId, districtId, address, lat, lng } = placeFieldsOf(d, err);
   const dirs = Array.isArray(d.directions) ? d.directions.map(str) : null;
   if (!dirs || dirs.length < 1 || dirs.length > DIRECTIONS_MAX) err('DIRECTIONS_REQUIRED', 'directions');
   else {
@@ -138,6 +151,66 @@ function validateRegistration(d, { departmentIds = [] } = {}) {
 }
 
 const STIR_RE = /^\d{9}$/;
+
+// ══════════════════════ АДМИН РУХСАТИ (эга 2026-12-25) ══════════════════════
+/** Қисқа созлаш майдонлари (админ рухсат берган ҳамкор): СТИР, ҳуқуқий мақом, эга исми СЎРАЛМАЙДИ. */
+const GRANT_SETUP_KEYS = Object.freeze(['companyName', 'regionId', 'districtId', 'address', 'lat', 'lng']);
+
+/**
+ * Қисқа созлаш маълумоти (соф) — қоидалар рўйхатдан ўтишдагидек (companyNameOf / placeFieldsOf).
+ * @returns {{ok:boolean, errors:string[], value?:object}}
+ */
+function validateGrantSetup(d) {
+  if (!isPlainObject(d)) return { ok: false, errors: ['REG_NOT_OBJECT'] };
+  const errors = [];
+  const err = (code, p) => { if (errors.length < 30) errors.push(p ? `${code} ${p}` : code); };
+  const companyName = companyNameOf(d, err);
+  const place = placeFieldsOf(d, err);
+  if (errors.length) return { ok: false, errors };
+  return { ok: true, errors, value: { companyName, ...place } };
+}
+
+/**
+ * Админ танлови (соф): { directionsAll, directions[] } → текширилган танлов. «Ҳаммаси» — рўйхат шарт эмас; ҳужжатга
+ * ўша пайтдаги барча йўналишлар нусхаси ёзилади (код орқага қайтарилса ҳам ҳамкор тўсилиб қолмасин), ҳисоб-китобда эса
+ * directionsAll устун. Такрор id'лар бирлаштирилади.
+ * @returns {{ok:true, directionsAll:boolean, directions:string[]}|{ok:false, code:string, direction?:string}}
+ */
+function validateDirectionChoice(d, { departmentIds = [] } = {}) {
+  const x = isPlainObject(d) ? d : {};
+  if (x.directionsAll === true) return { ok: true, directionsAll: true, directions: [...departmentIds] };
+  if (x.directionsAll != null && x.directionsAll !== false) return { ok: false, code: 'INVALID_REQUEST' };
+  const dirs = Array.isArray(x.directions) ? [...new Set(x.directions.map(str))] : null;
+  if (!dirs || dirs.length < 1 || dirs.length > DIRECTIONS_MAX) return { ok: false, code: 'DIRECTIONS_REQUIRED' };
+  const bad = dirs.find((v) => !DIRECTION_RE.test(v) || !departmentIds.includes(v));
+  if (bad !== undefined) return { ok: false, code: 'DIRECTION_UNKNOWN', direction: bad.slice(0, 40) };
+  return { ok: true, directionsAll: false, directions: dirs };
+}
+
+/** Ҳужжатдаги танлов янги танлов билан бир хилми (тартиб муҳим эмас; «Ҳаммаси»да нусха солиштирилмайди). */
+function sameDirectionChoice(p, choice) {
+  const x = p || {};
+  if ((x.directionsAll === true) !== (choice.directionsAll === true)) return false;
+  if (choice.directionsAll === true) return true;
+  const a = Array.isArray(x.directions) ? x.directions : [];
+  return a.length === choice.directions.length && choice.directions.every((v) => a.includes(v));
+}
+
+/** Кўринишдаги йўналишлар: «Ҳаммаси» ва жорий рўйхат берилган бўлса — жорий барча id'лар; акс ҳолда ҳужжатдагиси. */
+function directionsOf(p, allDirectionIds) {
+  const x = p || {};
+  if (x.directionsAll === true && Array.isArray(allDirectionIds)) return [...allDirectionIds];
+  return Array.isArray(x.directions) ? x.directions : [];
+}
+
+/**
+ * Админ рухсати ҳолати клиентга: { byAdmin, needsSetup }. Эски ҳужжатларда grant йўқ → иккаласи false.
+ * needsSetup — админ рухсат берган ФАОЛ ҳамкор қисқа созлашни (манзил + оферта) ҳали тугатмаган.
+ */
+function grantView(p) {
+  const byAdmin = !!p && isPlainObject(p.grant) && p.grant.byAdmin === true;
+  return { byAdmin, needsSetup: byAdmin && p.status === 'active' && !(p.setupDone === true && offerAccepted(p)) };
+}
 
 /**
  * Бизнес объекти (завод/дўкон, `businesses/{id}`) → рўйхатдан ўтиш формасига олдиндан тўлдириш (соф). Эга 2026-12-03
@@ -573,5 +646,6 @@ module.exports = {
   PARTNER_OFFER_VERSION, PARTNER_OFFER_TEXT,
   validateRegistration, partnerActive, offerAccepted, newerOfferAvailable, partnerAccessState, prefillFromWholesale, prefillFromBusiness, farmerProfileView, directionAllowed,
   STIR_RE,
+  GRANT_SETUP_KEYS, validateGrantSetup, validateDirectionChoice, sameDirectionChoice, directionsOf, grantView,
   validateCommissionRates, commissionRatesOf, resolveCommission, partnerRatesView,
 };

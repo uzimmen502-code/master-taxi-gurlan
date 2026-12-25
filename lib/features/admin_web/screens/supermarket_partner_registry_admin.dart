@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/admin_supermarket_service.dart';
+import 'supermarket_partner_grant_admin.dart';
 
 /// Фоиз матни → бутун bps (соф; float ишлатилмайди — 8-банд): '8' → 800, '2,5' → 250, '' → null, нотўғри → -1.
 int? smPercentToBps(String raw) {
@@ -148,7 +149,7 @@ class _SmPartnerRegistrySectionState extends State<SmPartnerRegistrySection> {
       final ok = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: Text('«${p['companyName']}» — вақтинча тўхтатиш'),
+          title: Text('«${smAdminPartnerName(p)}» — вақтинча тўхтатиш'),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             const Text('Ҳамкорнинг барча маҳсулотлари харидорлардан яширилади. Ҳамкор ўзи қайта ёқа олмайди.'),
             TextField(key: const ValueKey('smpa_reason'), controller: ctl, autofocus: true, decoration: const InputDecoration(labelText: 'Сабаб')),
@@ -176,6 +177,109 @@ class _SmPartnerRegistrySectionState extends State<SmPartnerRegistrySection> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// «Ҳамкор қўшиш» (эга 2026-12-25): телефон бўйича топиб, Супермаркетда сотиш ҳуқуқини бериш.
+  Future<void> _grant() async {
+    final name = await showSmGrantPartnerDialog(context, widget.service);
+    if (name == null || !mounted) return;
+    setState(() => _msg = 'Рухсат берилди: $name');
+    await _load();
+  }
+
+  /// «Йўналишлар» (эга 2026-12-25): ҳамкор қайси йўналишларда сота олишини админ бошқаради.
+  Future<void> _editDirections(Map<String, dynamic> p) async {
+    final ok = await showSmPartnerDirectionsDialog(context, widget.service, p);
+    if (ok != true || !mounted) return;
+    setState(() => _msg = 'Йўналишлар сақланди');
+    await _load();
+  }
+
+  static String _t(Object? v) => v == null ? '' : '$v'.trim();
+
+  /// Ҳамкор қатори (эга 2026-12-25, намуна 2-экран): ном + белгилар («Админ рухсати», ҳолат, «Манзил: кутилмоқда»,
+  /// оферта), остида маълумот қатори ва тугмалар («Йўналишлар», «Тўхтатиш» / «Фаоллаштириш»).
+  Widget _partnerCard(Map<String, dynamic> p) {
+    final id = '${p['partnerId']}';
+    final granted = p['grantedByAdmin'] == true;
+    // Админ қўшган ҳамкор қисқа созлашни (дўкон номи, манзил) ҳали тугатмаган.
+    final waitingSetup = granted && p['setupDone'] != true;
+    final state = _stateLabels['${p['state']}'];
+    final stateColor = state?.$2 ?? Colors.black54;
+    final dirs = (p['directionNames'] ?? p['directions']) is List ? (p['directionNames'] ?? p['directions']) as List : const [];
+    final grant = p['grant'] is Map ? p['grant'] as Map : const {};
+    final legal = _t(p['legalStatus']);
+    final line = [
+      if (legal.isNotEmpty) kSmLegalLabels[legal] ?? legal,
+      _t(p['ownerName']),
+      // Номлар (эга 2026-12-03); эски сервер — id.
+      [p['districtName'] ?? p['districtId'], p['regionName'] ?? p['regionId']].where((x) => _t(x).isNotEmpty).join(', '),
+      p['directionsAll'] == true ? 'йўналишлар: ҳаммаси' : dirs.join(', '),
+      if (_t(grant['note']).isNotEmpty) 'Изоҳ: ${_t(grant['note'])}',
+      if (_t(p['statusReason']).isNotEmpty) 'Сабаб: ${p['statusReason']}',
+    ].where((x) => x.isNotEmpty).join(' · ');
+    return Card(
+      key: ValueKey('smpa_$id'),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 10, 6),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            Text(smAdminPartnerName(p), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+            if (granted)
+              SmAdminTag(
+                key: ValueKey('smpa_grant_$id'),
+                text: 'Админ рухсати',
+                background: SmAdminTag.grantBackground,
+                foreground: SmAdminTag.grantForeground,
+              ),
+            SmAdminTag(
+              key: ValueKey('smpa_state_$id'),
+              text: state?.$1 ?? '${p['state']}',
+              background: stateColor.withValues(alpha: 0.12),
+              foreground: Color.lerp(stateColor, Colors.black, 0.35)!,
+            ),
+            if (waitingSetup)
+              SmAdminTag(
+                key: ValueKey('smpa_setup_$id'),
+                text: 'Манзил: кутилмоқда',
+                background: SmAdminTag.waitBackground,
+                foreground: SmAdminTag.waitForeground,
+              ),
+            smOfferBadge(
+              key: ValueKey('smpa_offer_$id'),
+              acceptedVersion: p['offerAcceptedVersion'],
+              newer: p['newerOfferAvailable'] == true,
+            ),
+          ]),
+          if (line.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(line, style: const TextStyle(color: Colors.black54, fontSize: 13)),
+            ),
+          Wrap(spacing: 4, children: [
+            // Чиқиб кетган ҳамкорга йўналиш белгиланмайди (қайта қўшиш — «Ҳамкор қўшиш»).
+            if (p['state'] != 'left')
+              TextButton(
+                key: ValueKey('smpa_dirs_$id'),
+                onPressed: _busy ? null : () => _editDirections(p),
+                child: const Text('Йўналишлар'),
+              ),
+            if (p['status'] == 'suspended')
+              TextButton(
+                key: ValueKey('smpa_activate_$id'),
+                onPressed: _busy ? null : () => _setStatus(p, 'active'),
+                child: const Text('Фаоллаштириш'),
+              )
+            else
+              TextButton(
+                key: ValueKey('smpa_suspend_$id'),
+                onPressed: _busy ? null : () => _setStatus(p, 'suspended'),
+                child: const Text('Тўхтатиш', style: TextStyle(color: Colors.red)),
+              ),
+          ]),
+        ]),
+      ),
+    );
   }
 
   Future<void> _setFlow(bool v) async {
@@ -211,7 +315,16 @@ class _SmPartnerRegistrySectionState extends State<SmPartnerRegistrySection> {
   Widget build(BuildContext context) {
     if (!_loaded && _msg == null) return const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()));
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('Супермаркет ҳамкорлари', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+      Row(children: [
+        const Expanded(child: Text('Супермаркет ҳамкорлари', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
+        // Эга 2026-12-25: админ телефон рақами бўйича ҳамкор қўшади (ўзи рўйхатдан ўтиш йўли аввалгидек қолади).
+        FilledButton.icon(
+          key: const ValueKey('smpa_grant_add'),
+          onPressed: _busy ? null : _grant,
+          icon: const Icon(Icons.person_add_alt_1, size: 18),
+          label: const Text('Ҳамкор қўшиш'),
+        ),
+      ]),
       const Text('Ариза йўқ: рўйхатдан ўтиб офертани қабул қилган сотувчи дарҳол фаол. Админ тўхтата олади.',
           style: TextStyle(color: Colors.black54)),
       const SizedBox(height: 8),
@@ -251,44 +364,7 @@ class _SmPartnerRegistrySectionState extends State<SmPartnerRegistrySection> {
         TextButton(key: const ValueKey('smpa_low_pct_save'), onPressed: _busy ? null : _savePct, child: const Text('Сақлаш')),
       ]),
       if (_partners.isEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('Ҳали ҳамкор йўқ')),
-      for (final p in _partners)
-        Card(
-          key: ValueKey('smpa_${p['partnerId']}'),
-          child: ListTile(
-            title: Text('${p['companyName']}'),
-            subtitle: Text([
-              kSmLegalLabels['${p['legalStatus']}'] ?? '${p['legalStatus']}',
-              '${p['ownerName']}',
-              // Номлар (эга 2026-12-03); эски сервер — id.
-              [p['districtName'] ?? p['districtId'], p['regionName'] ?? p['regionId']].where((x) => '${x ?? ''}'.isNotEmpty).join(', '),
-              ((p['directionNames'] ?? p['directions']) is List ? (p['directionNames'] ?? p['directions']) as List : const []).join(', '),
-              if ('${p['statusReason'] ?? ''}'.isNotEmpty) 'Сабаб: ${p['statusReason']}',
-            ].where((x) => x.isNotEmpty).join(' · ')),
-            trailing: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-              smOfferBadge(
-                key: ValueKey('smpa_offer_${p['partnerId']}'),
-                acceptedVersion: p['offerAcceptedVersion'],
-                newer: p['newerOfferAvailable'] == true,
-              ),
-              Chip(
-                label: Text(_stateLabels['${p['state']}']?.$1 ?? '${p['state']}'),
-                labelStyle: TextStyle(color: _stateLabels['${p['state']}']?.$2 ?? Colors.black54, fontSize: 12),
-              ),
-              if (p['status'] == 'suspended')
-                TextButton(
-                  key: ValueKey('smpa_activate_${p['partnerId']}'),
-                  onPressed: _busy ? null : () => _setStatus(p, 'active'),
-                  child: const Text('Фаоллаштириш'),
-                )
-              else
-                TextButton(
-                  key: ValueKey('smpa_suspend_${p['partnerId']}'),
-                  onPressed: _busy ? null : () => _setStatus(p, 'suspended'),
-                  child: const Text('Тўхтатиш', style: TextStyle(color: Colors.red)),
-                ),
-            ]),
-          ),
-        ),
+      for (final p in _partners) _partnerCard(p),
       if (_msg != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_msg!, key: const ValueKey('smpa_msg'))),
     ]);
   }

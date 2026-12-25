@@ -11,6 +11,7 @@ import '../business_map/screens/business_product_form_screen.dart';
 import '../gold_market/domain/gold_market.dart' show isGoldMarket;
 import '../gold_market/open_gold_market.dart' show openGoldListingForm;
 import '../supermarket/data/supermarket_repository.dart' show FirebaseSupermarketApi, SupermarketAccessCache;
+import '../supermarket/domain/sm_access.dart' show kSmPartnerSetupHint;
 import '../supermarket/domain/sm_taxonomy.dart' show kSmMarketDirections;
 import '../supermarket/partner/sm_partner_registration.dart' show SmPartnerRegInfo;
 import '../supermarket/partner/sm_partner_screen.dart' show SmPartnerQuickAddScreen;
@@ -41,8 +42,9 @@ Future<String> _smPartnerStateHint() async {
   try {
     if (!ServiceConfigHolder.isVisible('supermarket')) return 'none';
     final stale = SupermarketAccessCache.peekStale();
-    if (stale != null) return stale.partnerState;
-    return (await SupermarketAccessCache.get(FirebaseSupermarketApi())).partnerState;
+    // Эга 2026-12-25: админ рухсат берган, қисқа созлашни тугатмаган ҳамкор — [kSmPartnerSetupHint] («фаол» эмас).
+    if (stale != null) return stale.partnerHint;
+    return (await SupermarketAccessCache.get(FirebaseSupermarketApi())).partnerHint;
   } catch (e) {
     debugPrint('[OpenNewProduct] SM_PARTNER_STATE_HINT_FAILED: $e');
     return 'none';
@@ -133,7 +135,7 @@ Future<void> openNewProduct(
         ? Future.value('none')
         : (smPartnerState ?? _smPartnerStateHint)().then((s) {
             // «Фаол» белгиси — сервер ҳолати шу заҳоти; қарор барибир сервердан.
-            if (s == 'active') startReg();
+            if (s == 'active' || s == kSmPartnerSetupHint) startReg();
             return s;
           });
     // Дискдаги ҳолат «фаол» — сервер ҳолати белгини кутмай (эга 2026-12-22).
@@ -157,7 +159,9 @@ Future<void> openNewProduct(
               : (title: title, kind: 'product', priceUnitWire: BusinessTypeProfile.forBusiness(business).defaultPriceUnit.wire),
         );
     final preTitle = (title ?? '').trim();
-    screen = smDirection && state == 'active'
+    // Эга 2026-12-25: админ рухсат берган ҳамкор созлашни тугатмаган бўлса ҳам тез йўл очилади — у сервер ҳолатига
+    // қараб шакл ўрнида ҚИСҚА созлаш экранини кўрсатади (шу бозор йўналиши берилмаган бўлса — бозор шакли).
+    screen = smDirection && (state == 'active' || state == kSmPartnerSetupHint)
         ? SmPartnerQuickAddScreen(
             market: m,
             prefill: preTitle.isEmpty ? null : SmOfferPrefill(name: preTitle),

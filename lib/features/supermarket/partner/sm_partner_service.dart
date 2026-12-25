@@ -591,6 +591,10 @@ class SmPartnerRegDisk {
             'state': info.state,
             'supermarketOpen': info.supermarketOpen,
             'partner': info.partner == null ? null : {if (dirs != null) 'directions': dirs},
+            // Эга 2026-12-25: админ рухсати белгилари (фақат икки мантиқий қиймат — шахсий маълумот йўқ): қисқа созлаш
+            // тугамаган ҳамкор дискдан «фаол» бўлиб ўқилмасин ([SmPartnerRegInfo.isActive]).
+            if (info.grantedByAdmin || info.grantNeedsSetup)
+              'grant': {'byAdmin': info.grantedByAdmin, 'needsSetup': info.grantNeedsSetup},
           }));
     } catch (e) {
       debugPrint('[SmPartner] SMP_REG_DISK_WRITE_FAILED: $e');
@@ -652,6 +656,37 @@ class SmPartnerService {
     SmPartnerRegCache.invalidate();
     try {
       await _call('partnerRegisterSupermarket', {'offerVersion': offerVersion, 'accept': true, 'registration': registration});
+    } finally {
+      SmPartnerRegCache.invalidate();
+    }
+  }
+
+  /// Админ рухсат берган ҳамкорнинг қисқа созлаши ва кейинги таҳрири (эга 2026-12-25; сервер
+  /// `partnerCompleteGrantSetup` — сукут ҳудудда, `partnerRegisterSupermarket` каби): дўкон номи, туман, манзил,
+  /// харитадаги жой. СТИР, ҳуқуқий мақом ва йўналишлар ЮБОРИЛМАЙДИ (йўналишларни админ бошқаради). [accept] —
+  /// «Ҳамкорлик шартларини қабул қиламан» белгиси (сервер: қабул ҳали йўқ бўлса `accept:true` + жорий версия шарт).
+  Future<void> completeGrantSetup({
+    required String companyName,
+    required String regionId,
+    required String districtId,
+    required String address,
+    required double? lat,
+    required double? lng,
+    required bool accept,
+    required String offerVersion,
+  }) async {
+    SmPartnerRegCache.invalidate();
+    try {
+      await _call('partnerCompleteGrantSetup', {
+        'companyName': companyName,
+        'regionId': regionId,
+        'districtId': districtId,
+        'address': address,
+        'lat': lat,
+        'lng': lng,
+        'accept': accept,
+        'offerVersion': offerVersion,
+      });
     } finally {
       SmPartnerRegCache.invalidate();
     }

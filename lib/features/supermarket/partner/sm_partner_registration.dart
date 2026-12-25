@@ -8,6 +8,7 @@ import '../../../repositories/service_config_repository.dart';
 import '../../wholesale/widgets/ship_from_fields.dart';
 import '../data/supermarket_repository.dart';
 import '../domain/sm_taxonomy.dart';
+import 'sm_grant_setup_screen.dart';
 import 'sm_partner_screen.dart';
 import 'sm_partner_service.dart';
 
@@ -30,7 +31,23 @@ class SmPartnerRegInfo {
     this.rates,
     this.newerOfferAvailable = false,
     this.offerAcceptedVersion = '',
+    this.grantedByAdmin = false,
+    this.grantNeedsSetup = false,
   });
+
+  /// Админ берган рухсат (эга 2026-12-25; сервер `grant: {byAdmin, needsSetup}` — хом қийматлар; эски жавобда `grant`
+  /// йўқ — иккаласи false ва ҳаммаси аввалгидек). Қарор учун — [isAdminGranted] ва [needsSetup].
+  final bool grantedByAdmin;
+  final bool grantNeedsSetup;
+
+  /// Ҳамкорлик админ рухсати билан берилган ва ҳужжат амалда (эга 2026-12-25): бу ҳамкор тўлиқ рўйхатдан ўтиш шаклини
+  /// (СТИР, ҳуқуқий мақом) КЎРМАЙДИ — маълумоти қисқа экранда. Чиқиб кетган (`left`) ёки ҳужжатсиз (`none`) — одатдаги
+  /// ўзи рўйхатдан ўтиш йўли (янги рухсатни админ беради).
+  bool get isAdminGranted => grantedByAdmin && (state == 'active' || state == 'offer_update' || state == 'suspended');
+
+  /// Админ рухсат берган, лекин ҳамкор қисқа созлашни (дўкон номи, манзил, харита, шартлар) ҳали тугатмаган
+  /// (эга 2026-12-25). Тўхтатилган ҳамкорда — йўқ (сервер созлашни фақат `status:'active'` ҳужжатга қабул қилади).
+  bool get needsSetup => grantNeedsSetup && (state == 'active' || state == 'offer_update');
 
   /// Ҳамкор қабул қилган оферта версияси (сервер; эски жавобда йўқ — бўш).
   final String offerAcceptedVersion;
@@ -54,7 +71,8 @@ class SmPartnerRegInfo {
   final bool? supermarketOpen;
   final Map<String, dynamic>? rates;
 
-  bool get isActive => state == 'active';
+  /// Эга 2026-12-25: қисқа созлаш тугамагунча ҳамкор «фаол» ҳисобланмайди (сервер ҳолати `active` бўлса ҳам).
+  bool get isActive => state == 'active' && !needsSetup;
   List<String> textFor(String lang) => text[lang] ?? text['uz_Cyrl'] ?? const [];
 
   /// Ҳамкор танлаган йўналишлар (сервер `partner.directions`); йўқ — `null`.
@@ -67,8 +85,12 @@ class SmPartnerRegInfo {
   /// (тўхтатилган, янги офертани кутаётган, чиққан — йўқ), шу бозор йўналишини танлаган ([SmTaxonomy.departmentForMarket];
   /// сервер `directionAllowed` ҳам шуни талаб қилади). Туманида Супермаркет ёпиқ бўлса — йўқ: маҳсулот ҳеч кимга
   /// кўринмай қолмасин (бозор шакли аввалгидек).
-  bool usesSmFormFor(String market, SmTaxonomy tx) {
-    if (!isActive || supermarketOpen == false) return false;
+  bool usesSmFormFor(String market, SmTaxonomy tx) => isActive && inSmDirection(market, tx);
+
+  /// Шу бозор ҳамкорга берилган Супермаркет йўналишидами ва тумани ёпиқ эмасми — ҳолатдан ҚАТЪИ НАЗАР
+  /// (эга 2026-12-25: бозор «+»ида қисқа созлаш фақат шу бозор йўналиши берилган ҳамкорга кўрсатилади).
+  bool inSmDirection(String market, SmTaxonomy tx) {
+    if (supermarketOpen == false) return false;
     final dep = tx.departmentForMarket(market);
     return dep != null && (directions?.contains(dep) ?? false);
   }
@@ -78,6 +100,7 @@ class SmPartnerRegInfo {
 
   factory SmPartnerRegInfo.fromMap(Map m) {
     final t = m['text'] is Map ? m['text'] as Map : const {};
+    final g = m['grant'] is Map ? m['grant'] as Map : const {};
     return SmPartnerRegInfo(
       offerVersion: '${m['offerVersion'] ?? ''}',
       text: {for (final e in t.entries) if (e.value is List) '${e.key}': [for (final s in e.value as List) '$s']},
@@ -88,6 +111,8 @@ class SmPartnerRegInfo {
       rates: m['rates'] is Map ? Map<String, dynamic>.from(m['rates'] as Map) : null,
       newerOfferAvailable: m['newerOfferAvailable'] == true,
       offerAcceptedVersion: '${m['offerAcceptedVersion'] ?? ''}',
+      grantedByAdmin: g['byAdmin'] == true,
+      grantNeedsSetup: g['needsSetup'] == true,
     );
   }
 }
@@ -324,10 +349,31 @@ class _SmPartnerRegisterScreenState extends State<SmPartnerRegisterScreen> {
         errorText: _problems[problemKey] == null ? null : context.tr(_problems[problemKey]!),
       );
 
+  /// Қисқа экрандан кейин (эга 2026-12-25) — рўйхатдан ўтгандан кейингидек: кабинет ёки `true` билан ёпиш.
+  Future<void> _afterGrantSetup() async {
+    if (!mounted) return;
+    if (widget.openCabinet) {
+      await Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => SmPartnerScreen(offerPrefill: widget.offerPrefill)));
+    } else {
+      Navigator.pop(context, true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final info = _info;
     final lang = context.contentLang;
+    // Эга 2026-12-25: админ рухсат берган ҳамкор тўлиқ шаклни (СТИР, ҳуқуқий мақом) кўрмайди — шу экран ўрнида
+    // қисқа созлаш / маълумот экрани.
+    if (!_loading && info != null && info.isAdminGranted) {
+      return SmGrantSetupScreen(
+        info: info,
+        service: _svc,
+        geoRepository: widget.geoRepository,
+        taxonomy: _tx,
+        onDone: _afterGrantSetup,
+      );
+    }
     return Scaffold(
       appBar: AppBar(title: Text(context.tr(info != null && info.partner != null ? 'smpr_title_edit' : 'smpr_title'))),
       body: _loading

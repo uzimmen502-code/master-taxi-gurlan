@@ -696,6 +696,52 @@ class AdminSupermarketService {
   /// Қолдиқ огоҳлантириши (эга 2026-12-03): ҳамкор киритган миқдорнинг шу фоизи қолганда сотувчига хабар (1..90).
   Future<void> setSmLowStockPct(int pct) => _call('adminSetSmPartnerFlow', {'lowStockPct': pct});
 
+  // ── Админ рухсати (эга 2026-12-25): телефон бўйича ҳамкор қўшиш, йўналишларни бошқариш ──
+
+  /// Телефон → фойдаланувчи: `{ok, found, user:{uid, name, districtId, districtName}, partner:{state, grantedByAdmin,
+  /// directionsAll, directions}|null}`. Ортиқча шахсий маълумот қайтмайди. [phone] — 9 ёки 12 рақам.
+  Future<Map<String, dynamic>> findUserForSmGrant(String phone) => _callData('adminFindUserForSmGrant', {'phone': phone});
+
+  /// Супермаркетда сотиш ҳуқуқини бериш (сервер: идемпотент, history + admin_audit `sm_partner_granted`).
+  /// [directionsAll] бўлса рўйхат юборилмайди. Хатолар: USER_NOT_FOUND, DIRECTION_UNKNOWN, PARTNER_SUSPENDED.
+  Future<Map<String, dynamic>> grantSmPartner({
+    required String phone,
+    required bool directionsAll,
+    List<String> directions = const [],
+    String note = '',
+  }) =>
+      _callData('adminGrantSmPartner', {
+        'phone': phone,
+        'directionsAll': directionsAll,
+        'directions': directionsAll ? const <String>[] : directions,
+        'note': note,
+      });
+
+  /// Ҳамкор йўналишларини ўзгартириш (исталган ҳамкор; сервер: history + admin_audit `sm_partner_directions_set`).
+  Future<Map<String, dynamic>> setSmPartnerDirections(
+    String partnerId, {
+    required bool directionsAll,
+    List<String> directions = const [],
+  }) =>
+      _callData('adminSetSmPartnerDirections', {
+        'partnerId': partnerId,
+        'directionsAll': directionsAll,
+        'directions': directionsAll ? const <String>[] : directions,
+      });
+
+  /// Йўналишлар рўйхати (id + Кирилл ном) — `taxonomy/supermarket` ([SmTaxonomy.departments]: сервер бермаса — сукут
+  /// рўйхат; номи йўқ бўлса — [defaultDepartmentNames], у ҳам йўқ — id).
+  Future<List<({String id, String name})>> loadSmDirections() async {
+    final tx = SmTaxonomy.fromMap(await loadTaxonomyRaw());
+    final out = <({String id, String name})>[];
+    for (final d in tx.departments) {
+      var name = (d.names['uz_Cyrl'] ?? '').trim();
+      if (name.isEmpty) name = (await defaultDepartmentNames(d.id))['uz_Cyrl'] ?? '';
+      out.add((id: d.id, name: name.isEmpty ? d.id : name));
+    }
+    return out;
+  }
+
   /// Ставкалар + танлов рўйхатлари (йўналиш/категория/гуруҳ номлари, ҳамкорлар).
   Future<Map<String, dynamic>> getSmCommission() => _callData('adminGetSmCommission', const {});
 

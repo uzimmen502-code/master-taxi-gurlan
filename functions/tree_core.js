@@ -695,24 +695,35 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady, 
     return true;
   }
 
-  /// Foydalanuvchi uchun komponent + "Men" tugunini ta'minlash (inline, idempotent).
-  async function ensureTreeForUid(uid) {
+  /**
+   * «Мен» тугунини АТОМАР таъминлаш — ЯГОНА яратиш жойи (эга 2026-12-25 «160 дан олдин тузат»; 22-банд).
+   * Symptom: production'да шажара ишлатувчи 216 кишидан 90 тасида иккинчи «Мен» тугуни (ҳақиқийсидан 0–2 с фарқ билан).
+   * Root cause: «users ўқи → treePersonId йўқ → авто-id тугун → users'га ёз» транзакциясиз эди ва ИККИ жойда такрорланган
+   * (бу ерда ва `ensureMyTree`да): рўйхатдан ўтишда `onUserProfileReady` ва илова чақируви бир вақтда ишлаб, ҳар бири
+   * тугун яратарди; users'га охиргиси ёзиларди, биринчиси етим қоларди.
+   * Fix: `treePersonId` маълум бўлса — ҳеч нарса (ўқиш ҳам, ёзув ҳам йўқ: аввалгидек). Йўқ бўлса — транзакция: users
+   * ҚАЙТА ўқилади; ҳали ҳам йўқ бўлсагина тугун ва `users.treePersonId` (+ йўқ бўлса `treeComponentId`) БИРГА ёзилади.
+   * Ютқазган уриниш қайта ўқиб, мавжуд id'ни олади (битта ғолиб). Тугун майдонлари аввалгидек.
+   * [u] — чақирувчи ҳозиргина ўқиган `users/{uid}`. Қайтаради: { selfId, componentId, created, user } — `user`:
+   * энг янги ҳужжат маълумоти (транзакцияда ёзилган майдонлар билан). Тест: test/tree_self_race_cf.test.js.
+   */
+  async function ensureSelfNode(uid, u) {
+    const known = u || {};
+    if (known.treePersonId) {
+      return { selfId: known.treePersonId, componentId: known.treeComponentId || treeComponentIdFor(uid), created: false, user: known };
+    }
     const userRef = db.collection('users').doc(uid);
-    const snap = await userRef.get();
-    const u = snap.data() || {};
-    const componentId = u.treeComponentId || treeComponentIdFor(uid);
-    const updates = {};
-    if (!u.treeComponentId) updates.treeComponentId = componentId;
-    let selfId = u.treePersonId || null;
-    if (!selfId) {
+    return db.runTransaction(async (t) => {
+      const cur = (await t.get(userRef)).data() || {};
+      const componentId = cur.treeComponentId || treeComponentIdFor(uid);
+      if (cur.treePersonId) return { selfId: cur.treePersonId, componentId, created: false, user: cur };
       const selfRef = db.collection('tree_persons').doc();
-      selfId = selfRef.id;
-      await selfRef.set({
-        fullName: String(u.name || u.fullName || u.displayName || 'Мен'),
-        photoUrl: String(u.photoUrl || u.avatar || ''),
+      t.set(selfRef, {
+        fullName: String(cur.name || cur.fullName || cur.displayName || 'Мен'),
+        photoUrl: String(cur.photoUrl || cur.avatar || ''),
         photoPath: '',
-        gender: String(u.gender || ''),
-        birthDate: u.birthDate || null,
+        gender: String(cur.gender || ''),
+        birthDate: cur.birthDate || null,
         fatherId: null,
         motherId: null,
         spouseId: null,
@@ -723,8 +734,22 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady, 
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
       });
-      updates.treePersonId = selfId;
-    }
+      const patch = { treePersonId: selfRef.id };
+      if (!cur.treeComponentId) patch.treeComponentId = componentId;
+      t.set(userRef, patch, { merge: true });
+      return { selfId: selfRef.id, componentId, created: true, user: { ...cur, ...patch } };
+    });
+  }
+
+  /// Foydalanuvchi uchun komponent + "Men" tugunini ta'minlash (inline, idempotent; «Мен» — [ensureSelfNode], атомар).
+  async function ensureTreeForUid(uid) {
+    const userRef = db.collection('users').doc(uid);
+    const snap = await userRef.get();
+    const ens = await ensureSelfNode(uid, snap.data() || {});
+    const u = ens.user;
+    const { componentId, selfId } = ens;
+    const updates = {};
+    if (!u.treeComponentId) updates.treeComponentId = componentId;
     if (selfId && isUserProfileReady(u)) {
       await syncSelfRelativePerson(uid, selfId, u);
     }
@@ -1362,7 +1387,7 @@ function makeTreeCore({ db, admin, functions, canonicalUid, isUserProfileReady, 
     treeForeignNodeError, stripServerFields, writeTreeHistory, TREE_BACKFILL_VERSION,
     TREE_GET_ALL_CHUNK, getDocsByPath, backfillTreePersons, resolveTreeRedirect,
     resolveTreeRedirects, rewriteRelativePersonRefs, rewriteComponentRelativeRefs, snapshotRelativePersonDoc,
-    restoreRelativePersonDoc, undoRelativeRefChanges, deleteRelativePersonDocAdmin, ensureTreeForUid,
+    restoreRelativePersonDoc, undoRelativeRefChanges, deleteRelativePersonDocAdmin, ensureTreeForUid, ensureSelfNode,
     // S1: diff, 3 томонлама бирлаштириш, шахсий нусхалар.
     TREE_SHARED_FIELDS, TREE_LINK_FIELDS, TREE_NAME_PARTS, TREE_SAME_DAY_MS, sameVal, treeNameKey, treeDateSame,
     treeSharedOf, treeChangedFields, personalCopyPatch, syncPersonalCopies,

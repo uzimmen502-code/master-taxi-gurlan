@@ -1,0 +1,359 @@
+/**
+ * Иккиланган «Мен» тугунларини тозалаш воситаси (tools/cleanup_duplicate_self_nodes.js; эга 2026-12-25 «160 дан олдин
+ * тузат») — Firestore Emulator устида; ҲАҚИҚИЙ триггерлар ва callable'лар `.run()` орқали.
+ *
+ *   firebase emulators:exec --only firestore --project demo-dupself --config <cfg> "node test/cleanup_duplicate_self_nodes_tool.test.js"
+ *
+ * Қулф:
+ *   C1 DRY RUN — 0 ёзув (ҳамма ҳужжатлар updateTime ўзгармайди), backup/аудит йўқ, режа: ўчириладиган ва қолдириладиганлар
+ *   C2 --apply — фақат нусха (тугун + isSelf ёзув + туғилган кун индекси) ўчади; ҳақиқий «Мен», users, бошқа одамлар
+ *      ТЕГИЛМАЙДИ; ўз туғилган куни индекси нусхани кўрсатса — ҳақиқий «Мен»га кўчади; backup, аудит, прогресс; қайта юриш — 0
+ *   C3 рад этиш ҳолатлари (ҳар бири сабаб коди билан, ёзувсиз): боғланиш, ишора (тугун/ёзув), комплект, бегона яратган,
+ *      таклиф, расм, redirect, ноаниқ кўрсаткич, claim, ўз маълумоти, вафот белгиси, индекс санаси; эскирган-тегилмаган — ўчади
+ *   C4 --verify (0 камчилик) → --restore DRY (0 ёзув) → --restore --apply (айнан аввалги ҳолат) → verify камчиликни кўради
+ *   C5 ўчиришдан кейинги триггерлар зарарсиз (ҳақиқий «Мен» ва индекс бутун, тарихга ёзув йўқ); индекс кўчирилмаса — триггер
+ *      ўз туғилган куни индексини ўчириб юборарди (нима учун восита кўчиради)
+ *   C6 қулфлар: --project мажбурий; production'да --apply фақат --confirm-production <project> билан
+ *   C7 пойга: скандан кейин users.treePersonId ўзгарса — рад (SELF_POINTER_CHANGED); ўчирилгани қайта сўралса — gone
+ *   C8 ҳақиқий шакл: ensureMyTree яратган «Мен» + нусха → оила кўринишида «боғланмаган» қатор; тозалашдан кейин йўқ,
+ *      ensureMyTree/getFamilyView ўша «Мен»ни қайтаради
+ */
+'use strict';
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+
+process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:18080';
+process.env.GCLOUD_PROJECT = process.env.GCLOUD_PROJECT || 'demo-dupself';
+process.env.FUNCTIONS_EMULATOR = 'true';
+if (!/^demo-/.test(process.env.GCLOUD_PROJECT)) throw new Error('demo-* loyiha kerak');
+const PROJECT = process.env.GCLOUD_PROJECT;
+
+const fns = require('../index.js');
+const admin = require('firebase-admin');
+const tool = require('../tools/cleanup_duplicate_self_nodes');
+
+const db = admin.firestore();
+const TS = admin.firestore.Timestamp;
+const deps = tool.makeDeps(PROJECT, { admin });
+const BACKUP_DIR = path.join(__dirname, '..', 'tools', 'backup');
+
+const results = [];
+const check = async (name, fn) => {
+  try { await fn(); results.push(true); console.log(`PASS - ${name}`); } catch (e) {
+    results.push(false); console.log(`FAIL - ${name} :: ${e && e.stack ? e.stack.split('\n').slice(0, 6).join(' | ') : e}`);
+  }
+};
+async function clearEmulator() {
+  const res = await fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/emulator/v1/projects/${PROJECT}/databases/(default)/documents`, { method: 'DELETE' });
+  if (!res.ok) throw new Error(`emulator clear: HTTP ${res.status}`);
+}
+const quiet = async (fn) => {
+  const orig = console.log; const origWarn = console.warn;
+  console.log = () => {}; console.warn = () => {};
+  try { return await fn(); } finally { console.log = orig; console.warn = origWarn; }
+};
+function cleanFiles() {
+  if (!fs.existsSync(BACKUP_DIR)) return;
+  for (const f of fs.readdirSync(BACKUP_DIR)) if (f.startsWith(`dupself_${PROJECT}`)) fs.unlinkSync(path.join(BACKUP_DIR, f));
+}
+const ctxOf = (p) => ({ auth: { uid: `uid_${p}`, token: { phone_number: `+${p}` } } });
+
+/** Ҳамма тегишли ҳужжатлар: йўл → updateTime (ёзув бўлса ўзгаради). */
+const TOP = ['users', 'tree_persons', 'tree_redirects', 'tree_link_invites', 'tree_history', 'holiday_self_birthday_index',
+  'holiday_birthday_index', 'admin_audit'];
+async function stamp() {
+  const out = {};
+  const snaps = await Promise.all([...TOP.map((c) => db.collection(c).get()), db.collectionGroup('people').get(), db.collectionGroup('photos').get()]);
+  for (const s of snaps) for (const d of s.docs) out[d.ref.path] = d.updateTime.valueOf();
+  return out;
+}
+const T0 = Date.UTC(2026, 7, 14, 9, 0, 0);
+const at = (ms) => TS.fromMillis(ms);
+const BIRTH = at(Date.UTC(1990, 2, 12));
+
+/**
+ * Ҳақиқий «Мен» (S) + нусха (D) — production'да кўрилган шакл: D ҳақиқийсидан ≤2 с олдин яратилган, майдонлари бир хил.
+ * [o]: dup=false (нусхасиз); nodeD/recD/nodeS/recS/user — устидан ёзиладиган майдонлар.
+ */
+async function seedUser(U, o = {}) {
+  const S = `S_${U}`; const D = `D_${U}`;
+  const cmp = `cmp_${U}`;
+  const node = (createdMs) => ({ fullName: `Ism ${U.slice(-3)}`, photoUrl: '', photoPath: '', gender: 'male', birthDate: BIRTH,
+    fatherId: null, motherId: null, spouseId: null, claimedBy: U, ownerUid: U, componentId: cmp, createdBy: U,
+    createdAt: at(createdMs), updatedAt: at(createdMs + 1000) });
+  const rec = (createdMs) => ({ fullName: `Ism ${U.slice(-3)}`, photoUrl: '', gender: 'male', birthDate: BIRTH, phone: `+${U}`,
+    address: '', relationDegree: 'Мен', isSelf: true, createdAt: at(createdMs + 500), updatedAt: at(createdMs + 500) });
+  const b = db.batch();
+  b.set(db.doc(`users/${U}`), { name: `Ism ${U.slice(-3)}`, phone: `+${U}`, gender: 'male', treeComponentId: cmp, treePersonId: S, ...(o.user || {}) });
+  b.set(db.doc(`tree_persons/${S}`), { ...node(T0 + 2000), ...(o.nodeS || {}) });
+  b.set(db.doc(`relatives/${U}/people/${S}`), { ...rec(T0 + 2000), ...(o.recS || {}) });
+  if (o.dup !== false) {
+    b.set(db.doc(`tree_persons/${D}`), { ...node(T0), ...(o.nodeD || {}) });
+    b.set(db.doc(`relatives/${U}/people/${D}`), { ...rec(T0), ...(o.recD || {}) });
+  }
+  await b.commit();
+  return { U, S, D };
+}
+const exists = async (p) => (await db.doc(p).get()).exists;
+const dataOf = async (p) => (await db.doc(p).get()).data();
+const run = (args = {}) => quiet(() => tool.runClean(deps, { project: PROJECT, ...args }));
+const rowOf = (r, U) => r.rows.filter((x) => x.uid === U);
+
+const A = '998903000001'; const B = '998903000002'; const C = '998903000003'; const E = '998903000004';
+async function seedBase() {
+  await clearEmulator();
+  cleanFiles();
+  const a = await seedUser(A);
+  const b = await seedUser(B, { recD: { notes: 'Ўзим ёзган изоҳ' } }); // нусхада ўз маълумоти — тегилмайди
+  const c = await seedUser(C, { dup: false });
+  const e = await seedUser(E);
+  await db.doc(`holiday_self_birthday_index/${E}`).set({ ownerId: E, personId: e.D, md: '03-12', updatedAt: at(T0) });
+  await db.doc(`holiday_birthday_index/${E}_${e.D}`).set({ ownerId: E, personId: e.D, md: '03-12', updatedAt: at(T0) });
+  return { a, b, c, e };
+}
+
+async function main() {
+  await check('C1 DRY RUN - 0 yozuv, reja: 2 o\'chiriladi, 1 qoladi', async () => {
+    const { a, b, e } = await seedBase();
+    const before = await stamp();
+    const r = await run();
+    assert.deepStrictEqual(await stamp(), before, 'DRY RUN ҳеч нарса ёзмаслиги керак');
+    assert.strictEqual(r.apply, false);
+    assert.deepStrictEqual(r.scan, { nodes: 7, claimers: 4, usersWithDuplicates: 3, candidates: 3 });
+    assert.deepStrictEqual(r.byStatus, { delete: 2, skip: 1 });
+    assert.deepStrictEqual(r.byCode, { DUP_HAS_OWN_DATA: 1 });
+    assert.deepStrictEqual(r.byReason, { identical: 2 });
+    assert.deepStrictEqual(rowOf(r, A).map((x) => [x.dupId, x.selfId, x.status]), [[a.D, a.S, 'delete']]);
+    assert.deepStrictEqual(rowOf(r, B)[0].fields, ['notes']);
+    assert.strictEqual(rowOf(r, B)[0].dupId, b.D);
+    assert.strictEqual(rowOf(r, E)[0].selfIndexMoved, true);
+    assert.strictEqual(rowOf(r, E)[0].birthdayIndex, true);
+    assert.strictEqual(rowOf(r, E)[0].dupId, e.D);
+    assert.strictEqual(r.backupFile, '');
+    assert.strictEqual((await db.collection('admin_audit').get()).size, 0);
+    assert.ok(!fs.existsSync(BACKUP_DIR) || !fs.readdirSync(BACKUP_DIR).some((f) => f.startsWith(`dupself_${PROJECT}`)), 'DRY RUN файл ёзмайди');
+  });
+
+  await check('C2 --apply - faqat nusxa o\'chadi; haqiqiy «Men», users, boshqalar tegilmaydi; backup + audit; qayta yurish 0', async () => {
+    const { a, b, c, e } = await seedBase();
+    const before = await stamp();
+    const r = await run({ apply: true });
+    const after = await stamp();
+    assert.deepStrictEqual(r.byStatus, { deleted: 2, skip: 1 });
+    // Ўчганлар — айнан шулар:
+    const gone = Object.keys(before).filter((p) => !(p in after)).sort();
+    assert.deepStrictEqual(gone, [`holiday_birthday_index/${E}_${e.D}`, `relatives/${A}/people/${a.D}`, `relatives/${E}/people/${e.D}`,
+      `tree_persons/${a.D}`, `tree_persons/${e.D}`].sort());
+    // Ўзгарганлар — фақат E'нинг ўз туғилган куни индекси; янги — фақат аудит ҳужжати:
+    const changed = Object.keys(after).filter((p) => p in before && after[p] !== before[p]);
+    assert.deepStrictEqual(changed, [`holiday_self_birthday_index/${E}`]);
+    assert.deepStrictEqual(Object.keys(after).filter((p) => !(p in before)), [`admin_audit/tree_dup_self_${r.runId}`]);
+    const idx = await dataOf(`holiday_self_birthday_index/${E}`);
+    assert.strictEqual(idx.personId, e.S);
+    assert.strictEqual(idx.md, '03-12');
+    // Ҳақиқий «Мен» ва қолганлар — жойида:
+    for (const p of [`tree_persons/${a.S}`, `relatives/${A}/people/${a.S}`, `tree_persons/${b.D}`, `relatives/${B}/people/${b.D}`,
+      `tree_persons/${c.S}`, `users/${A}`]) assert.ok(await exists(p), p);
+    assert.strictEqual((await dataOf(`users/${A}`)).treePersonId, a.S);
+    // Backup: ҳар ўчган/ўзгарган ҳужжатнинг before-image'и
+    assert.ok(r.backupFile && fs.existsSync(r.backupFile));
+    const lines = fs.readFileSync(r.backupFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    assert.deepStrictEqual(lines.map((l) => l.path).sort(), [...gone, `holiday_self_birthday_index/${E}`].sort());
+    assert.strictEqual(lines.find((l) => l.path === `holiday_self_birthday_index/${E}`).data.personId, e.D);
+    assert.strictEqual(lines.find((l) => l.path === `tree_persons/${a.D}`).data.claimedBy, A);
+    // Аудит (бир юриш — бир ҳужжат) ва прогресс
+    const audit = await dataOf(`admin_audit/tree_dup_self_${r.runId}`);
+    assert.strictEqual(audit.kind, tool.AUDIT_KIND);
+    assert.strictEqual(audit.deleted, 2);
+    assert.deepStrictEqual(audit.rows.map((x) => [x.uid, x.dupId, x.selfId, x.why]).sort(), [[A, a.D, a.S, 'identical'], [E, e.D, e.S, 'identical']]);
+    const prog = JSON.parse(fs.readFileSync(path.join(BACKUP_DIR, `dupself_${PROJECT}.progress.json`), 'utf8'));
+    assert.strictEqual(prog.runId, r.runId);
+    assert.strictEqual(prog.processed, 3);
+    // Қайта юриш: фақат қолдирилган номзод, янги ўчириш йўқ
+    const mid = await stamp();
+    const again = await run({ apply: true });
+    assert.deepStrictEqual(again.byStatus, { skip: 1 });
+    assert.deepStrictEqual(await stamp(), mid);
+    assert.strictEqual(again.backupFile, '');
+  });
+
+  await check('C3 rad etish holatlari (sabab kodi bilan, yozuvsiz); eskirgan-tegilmagan nusxa o\'chadi', async () => {
+    await clearEmulator();
+    cleanFiles();
+    const day = 24 * 3600 * 1000;
+    const u = (n) => `9989040000${String(n).padStart(2, '0')}`;
+    const want = {};
+    await seedUser(u(1), { nodeD: { spouseId: 'X1' } }); want[u(1)] = 'DUP_HAS_LINKS';
+    const k2 = await seedUser(u(2)); await db.doc('tree_persons/K2').set({ fullName: 'Bola', fatherId: k2.D, ownerUid: u(2), componentId: `cmp_${u(2)}` });
+    want[u(2)] = 'DUP_REFERENCED';
+    const k3 = await seedUser(u(3)); await db.doc('relatives/998909999999/people/Q3').set({ fullName: 'Qarindosh', motherId: k3.D });
+    want[u(3)] = 'DUP_REFERENCED';
+    await seedUser(u(4), { nodeD: { componentId: 'cmp_OTHER' } }); want[u(4)] = 'COMPONENT_DIFFERS';
+    await seedUser(u(5), { nodeD: { createdBy: '998909999998' } }); want[u(5)] = 'DUP_NOT_OWN';
+    const k6 = await seedUser(u(6)); await db.doc('tree_link_invites/I6').set({ fromNodeId: k6.D, fromUid: u(6), status: 'declined' });
+    want[u(6)] = 'DUP_IN_INVITE';
+    const k7 = await seedUser(u(7)); await db.doc(`relatives/${u(7)}/people/${k7.D}/photos/P1`).set({ url: 'x' });
+    want[u(7)] = 'DUP_HAS_PHOTOS';
+    const k8 = await seedUser(u(8)); await db.doc('tree_redirects/OLD8').set({ to: k8.D });
+    want[u(8)] = 'DUP_REDIRECT';
+    await seedUser(u(9), { user: { treePersonId: '' } }); want[u(9)] = 'SELF_POINTER_UNCLEAR'; // иккала тугун ҳам номзод — иккаласи рад
+    await seedUser(u(10)); await db.doc('tree_link_invites/I10').set({ toUid: u(10), status: 'claiming', fromNodeId: 'X10' });
+    want[u(10)] = 'CLAIM_IN_PROGRESS';
+    await seedUser(u(11), { nodeD: { fullName: 'Boshqa Ism', updatedAt: at(T0 + day) }, recD: { fullName: 'Boshqa Ism' } });
+    want[u(11)] = 'DUP_HAS_OWN_DATA'; // фарқ бор ВА кейин тегилган
+    await seedUser(u(12), { nodeD: { isDeceased: true } }); want[u(12)] = 'DUP_HAS_OWN_DATA';
+    const k13 = await seedUser(u(13), { nodeD: { birthDate: at(Date.UTC(1991, 0, 1)) }, recD: { birthDate: at(Date.UTC(1991, 0, 1)) } });
+    await db.doc(`holiday_self_birthday_index/${u(13)}`).set({ ownerId: u(13), personId: k13.D, md: '01-01' });
+    want[u(13)] = 'SELF_BIRTHDAY_INDEX_MISMATCH';
+    await seedUser(u(14), { nodeD: { claimLock: { inviteId: 'I14', started: true } } }); want[u(14)] = 'CLAIM_IN_PROGRESS';
+    await seedUser(u(15), { recD: { isSelf: false } }); want[u(15)] = 'REC_NOT_SELF';
+    // Ижобий: эскирган профил нусхаси (исм/расм кейин ўзгарган), D яратилгандан кейин тегилмаган → ўчади
+    const ok = await seedUser(u(20), { nodeD: { fullName: 'Eski Ism', photoUrl: 'https://x/old.jpg' }, recD: { fullName: 'Eski Ism', photoUrl: 'https://x/old.jpg', address: 'Eski manzil' } });
+
+    const before = await stamp();
+    const dry = await run();
+    assert.deepStrictEqual(await stamp(), before);
+    for (const [uid, code] of Object.entries(want)) {
+      const rows = rowOf(dry, uid);
+      assert.ok(rows.length >= 1 && rows.every((x) => x.status === 'skip' && x.code === code),
+        `${uid.slice(-2)}: кутилган ${code}, чиқди ${JSON.stringify(rows.map((x) => [x.status, x.code]))}`);
+    }
+    assert.strictEqual(rowOf(dry, u(9)).length, 2);
+    assert.deepStrictEqual(rowOf(dry, u(11))[0].fields, ['fullName']);
+    assert.strictEqual(rowOf(dry, u(11))[0].untouched, false);
+    assert.deepStrictEqual(rowOf(dry, u(12))[0].fields, ['isDeceased']);
+    assert.deepStrictEqual([rowOf(dry, u(20))[0].status, rowOf(dry, u(20))[0].reason, rowOf(dry, u(20))[0].fields],
+      ['delete', 'stale_profile', ['address', 'fullName', 'photoUrl']]);
+
+    const r = await run({ apply: true });
+    assert.deepStrictEqual(r.byStatus, { skip: Object.keys(want).length + 1, deleted: 1 });
+    const after = await stamp();
+    assert.deepStrictEqual(Object.keys(before).filter((p) => !(p in after)).sort(), [`relatives/${u(20)}/people/${ok.D}`, `tree_persons/${ok.D}`]);
+    assert.deepStrictEqual(Object.keys(after).filter((p) => p in before && after[p] !== before[p]), [], 'рад этилганларга тегилмаган');
+    assert.strictEqual((await dataOf(`tree_persons/${ok.S}`)).fullName, `Ism ${u(20).slice(-3)}`);
+  });
+
+  await check('C4 --verify 0 kamchilik; --restore DRY 0 yozuv; --restore --apply avvalgi holat; verify kamchilikni ko\'radi', async () => {
+    const { a, e } = await seedBase();
+    const paths = [`tree_persons/${a.D}`, `relatives/${A}/people/${a.D}`, `tree_persons/${e.D}`, `relatives/${E}/people/${e.D}`,
+      `holiday_birthday_index/${E}_${e.D}`, `holiday_self_birthday_index/${E}`];
+    const orig = {};
+    for (const p of paths) orig[p] = await dataOf(p);
+    const r = await run({ apply: true });
+    const v = await quiet(() => tool.runVerify(deps, { project: PROJECT, backup: r.backupFile }));
+    assert.deepStrictEqual([v.checked, v.bad, v.wouldDelete, v.skipped], [2, 0, 0, 1]);
+
+    const mid = await stamp();
+    const dry = await quiet(() => tool.runRestore(deps, { project: PROJECT, restore: r.backupFile }));
+    assert.deepStrictEqual(dry, { docs: 6, applied: 0, kept: 0 });
+    assert.deepStrictEqual(await stamp(), mid, 'restore DRY ёзмайди');
+
+    const done = await quiet(() => tool.runRestore(deps, { project: PROJECT, restore: r.backupFile, apply: true }));
+    assert.deepStrictEqual(done, { docs: 6, applied: 6, kept: 0 });
+    for (const p of paths) assert.deepStrictEqual(await dataOf(p), orig[p], `${p} айнан тикланиши керак`);
+    assert.strictEqual((await dataOf(`holiday_self_birthday_index/${E}`)).personId, e.D);
+    const v2 = await quiet(() => tool.runVerify(deps, { project: PROJECT, backup: r.backupFile }));
+    assert.deepStrictEqual([v2.checked, v2.bad, v2.wouldDelete], [2, 2, 2]);
+    // Мавжуд ҳужжат устидан ёзилмайди (иккинчи марта тиклаш — фақат индекс):
+    const twice = await quiet(() => tool.runRestore(deps, { project: PROJECT, restore: r.backupFile, apply: true }));
+    assert.deepStrictEqual(twice, { docs: 6, applied: 1, kept: 5 });
+    // Тиклангандан кейин қайта тозалаш мумкин:
+    assert.deepStrictEqual((await run({ apply: true })).byStatus, { deleted: 2, skip: 1 });
+  });
+
+  await check('C5 o\'chirishdan keyingi triggerlar zararsiz; indeks ko\'chirilmasa trigger o\'z tug\'ilgan kuni indeksini o\'chirardi', async () => {
+    const { e } = await seedBase();
+    const recRef = db.doc(`relatives/${E}/people/${e.D}`);
+    const beforeSnap = await recRef.get();
+    await run({ apply: true });
+    const afterSnap = await recRef.get();
+    assert.strictEqual(afterSnap.exists, false);
+    const st = await stamp();
+    await quiet(() => fns.onRelativePersonWrite.run({ before: beforeSnap, after: afterSnap }, { params: { uid: E, pid: e.D } }));
+    await quiet(() => fns.onRelativeBirthdayIndex.run({ before: beforeSnap, after: afterSnap }, { params: { ownerId: E, personId: e.D } }));
+    assert.deepStrictEqual(await stamp(), st, 'триггерлар ҳеч нарса ёзмаслиги керак');
+    assert.strictEqual((await dataOf(`holiday_self_birthday_index/${E}`)).personId, e.S);
+    assert.strictEqual((await db.collection('tree_history').get()).size, 0);
+
+    // Назорат: индекс кўчирилмасдан ёзув ўчса — триггер фойдаланувчининг ўз туғилган куни индексини ўчиради.
+    const X = '998903000009';
+    const x = await seedUser(X);
+    await db.doc(`holiday_self_birthday_index/${X}`).set({ ownerId: X, personId: x.D, md: '03-12' });
+    const xRef = db.doc(`relatives/${X}/people/${x.D}`);
+    const xb = await xRef.get();
+    await xRef.delete();
+    const xa = await xRef.get();
+    await quiet(() => fns.onRelativeBirthdayIndex.run({ before: xb, after: xa }, { params: { ownerId: X, personId: x.D } }));
+    assert.strictEqual(await exists(`holiday_self_birthday_index/${X}`), false);
+  });
+
+  await check('C6 qulflar: --project majburiy; production --apply faqat --confirm-production bilan', async () => {
+    assert.throws(() => tool.assertWriteAllowed({ project: '' }, {}), /--project majburiy/);
+    assert.throws(() => tool.assertWriteAllowed({ project: 'p', apply: true }, {}), /confirm-production/);
+    assert.throws(() => tool.assertWriteAllowed({ project: 'p', apply: true, confirmProduction: 'other' }, {}), /confirm-production/);
+    assert.throws(() => tool.assertWriteAllowed({ project: 'p', apply: true, restore: 'f.ndjson' }, {}), /confirm-production/);
+    assert.strictEqual(tool.assertWriteAllowed({ project: 'p', apply: true, confirmProduction: 'p' }, {}), true);
+    assert.strictEqual(tool.assertWriteAllowed({ project: 'p' }, {}), false);
+    assert.strictEqual(tool.assertWriteAllowed({ project: 'p', apply: true, verify: true }, {}), false);
+    assert.strictEqual(tool.assertWriteAllowed({ project: 'demo-x', apply: true }, { FIRESTORE_EMULATOR_HOST: '127.0.0.1:1' }), true);
+    const a = tool.parseArgs(['--project', 'p', '--apply', '--limit', '5', '--confirm-production', 'p', '--uid', '998901234567']);
+    assert.deepStrictEqual([a.project, a.apply, a.limit, a.confirmProduction, a.uid, a.verify], ['p', true, 5, 'p', '998901234567', false]);
+  });
+
+  await check('C7 poyga: skandan keyin users.treePersonId o\'zgarsa rad; o\'chirilgani qayta so\'ralsa gone; --limit va --uid', async () => {
+    const { a, e } = await seedBase();
+    const scan = await tool.scanCandidates(deps);
+    const candA = scan.candidates.find((x) => x.uid === A);
+    await db.doc(`users/${A}`).set({ treePersonId: a.D }, { merge: true }); // скан ва ўчириш орасида ўзгарди
+    const before = await stamp();
+    const r = await quiet(() => tool.cleanOne(deps, candA, { apply: true, runId: 'race' }));
+    assert.deepStrictEqual([r.status, r.code], ['skip', 'SELF_POINTER_CHANGED']);
+    assert.deepStrictEqual(await stamp(), before);
+    // --uid: фақат шу одам; --limit: биринчи N номзод
+    const only = await run({ apply: true, uid: E });
+    assert.deepStrictEqual([only.total, only.byStatus], [1, { deleted: 1 }]);
+    assert.strictEqual(await exists(`tree_persons/${e.D}`), false);
+    const gone = await quiet(() => tool.cleanOne(deps, { uid: E, dupId: e.D, selfId: e.S }, { apply: true, runId: 'race' }));
+    assert.deepStrictEqual([gone.status, gone.code], ['gone', 'DUP_MISSING']);
+    const lim = await run({ limit: 1 });
+    assert.strictEqual(lim.total, 1);
+  });
+
+  await check('C8 haqiqiy shakl: ensureMyTree «Men»i + nusxa -> «bog\'lanmagan» qator; tozalashdan keyin yo\'q', async () => {
+    await clearEmulator();
+    cleanFiles();
+    const U = '998903000050';
+    await db.doc(`users/${U}`).set({ name: 'Dilshod Rahimov', phone: `+${U}`, gender: 'male', birthDate: BIRTH });
+    const first = await quiet(() => fns.ensureMyTree.run({}, ctxOf(U)));
+    const S = first.personId;
+    // Пойга қолдирган нусха: ўша майдонлар, бошқа id, бир неча сония олдин.
+    const node = await dataOf(`tree_persons/${S}`); const rec = await dataOf(`relatives/${U}/people/${S}`);
+    const tN = node.createdAt.toMillis(); const D = 'DUPauto0000000000001';
+    await db.doc(`tree_persons/${D}`).set({ ...node, createdAt: at(tN - 1500), updatedAt: at(tN - 1000) });
+    await db.doc(`relatives/${U}/people/${D}`).set({ ...rec, createdAt: at(tN - 1200), updatedAt: at(tN - 1200) });
+    const view1 = await quiet(() => fns.getFamilyView.run({}, ctxOf(U)));
+    assert.deepStrictEqual(view1.rows.filter((x) => x.id === D).map((x) => x.code), ['unlinked'], 'нусха оила кўринишида «боғланмаган» бўлиб чиқади');
+
+    const r = await run({ apply: true });
+    assert.deepStrictEqual([r.byStatus, r.byReason], [{ deleted: 1 }, { identical: 1 }]);
+    const view2 = await quiet(() => fns.getFamilyView.run({}, ctxOf(U)));
+    assert.strictEqual(view2.selfId, S);
+    assert.deepStrictEqual(view2.rows.filter((x) => x.code === 'unlinked'), []);
+    assert.deepStrictEqual(view2.rows.filter((x) => x.isSelf).map((x) => x.id), [S]);
+    const again = await quiet(() => fns.ensureMyTree.run({}, ctxOf(U)));
+    assert.strictEqual(again.personId, S);
+    assert.strictEqual((await db.collection('tree_persons').where('claimedBy', '==', U).get()).size, 1);
+    assert.strictEqual((await db.collection(`relatives/${U}/people`).where('isSelf', '==', true).get()).size, 1);
+    const v = await quiet(() => tool.runVerify(deps, { project: PROJECT, backup: r.backupFile }));
+    assert.deepStrictEqual([v.checked, v.bad, v.remaining], [1, 0, 0]);
+  });
+
+  await clearEmulator();
+  cleanFiles();
+  const failed = results.filter((x) => !x).length;
+  console.log(`\n${results.length - failed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });

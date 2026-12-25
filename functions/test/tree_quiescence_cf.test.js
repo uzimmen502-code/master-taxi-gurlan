@@ -36,6 +36,9 @@
  *       Ёзув тўсиғи (эга 2026-12-25 «шу версияда қил»): 73 → 74 — T1'дан кейин таклиф 1 марта ўқилади (тўсиқ учун
  *       `updateTime`; транзакция уни қайтармайди). Кейинги ёзувлар шу вақтни занжирлаб боради — бошқа ўқиш йўқ.
  *       Компонент ҳажмига боғлиқ эмас.
+ *       «Мен» пойгаси (эга 2026-12-25 «160 дан олдин тузат»): 74 → 75 — «Мен» тугуни энди транзакцияда яратилади
+ *       (tree_core.ensureSelfNode: users қайта ўқилади, +1) — фақат шажараси ЙЎҚ одамда, умрида бир марта; шажараси бор
+ *       одамда ўқиш ўзгармаган (tree_ensure_reads_cf, R1–R3). Компонент ҳажмига боғлиқ эмас.
  */
 'use strict';
 const assert = require('assert');
@@ -420,10 +423,10 @@ async function main() {
     assert.deepStrictEqual([r.status, r.personId], ['accepted', 'nU']);
     return m;
   };
-  await check('R4 claim (yangi foydalanuvchi, bonus bilan) <= 74 o\'qish; taklif qiluvchi oilasi 5 -> 65 tugun - o\'qish o\'zgarmaydi', async () => {
+  await check('R4 claim (yangi foydalanuvchi, bonus bilan) <= 75 o\'qish; taklif qiluvchi oilasi 5 -> 65 tugun - o\'qish o\'zgarmaydi', async () => {
     const small = await claimCost(0);
     const big = await claimCost(60);
-    assert.ok(small.reads <= 74, `reads ${small.reads} ${JSON.stringify(small.by)} big ${big.reads} ${JSON.stringify(big.by)}`);
+    assert.ok(small.reads <= 75, `reads ${small.reads} ${JSON.stringify(small.by)} big ${big.reads} ${JSON.stringify(big.by)}`);
     assert.deepStrictEqual([big.reads, big.nodeDocs], [small.reads, small.nodeDocs], `small ${JSON.stringify(small)}, big ${JSON.stringify(big)}`);
     console.log(`  R4 claim: reads=${small.reads} nodeDocs=${small.nodeDocs} writes=${small.writes}`);
   });

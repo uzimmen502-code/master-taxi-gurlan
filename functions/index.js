@@ -43,7 +43,7 @@ const {
   treeClaimedLockedError, treeNodeEditable, treeUsersInComp, treeForeignNodeError, stripServerFields,
   writeTreeHistory, TREE_BACKFILL_VERSION, getDocsByPath, backfillTreePersons, resolveTreeRedirect,
   resolveTreeRedirects, rewriteRelativePersonRefs, rewriteComponentRelativeRefs, snapshotRelativePersonDoc,
-  restoreRelativePersonDoc, undoRelativeRefChanges, deleteRelativePersonDocAdmin, ensureTreeForUid,
+  restoreRelativePersonDoc, undoRelativeRefChanges, deleteRelativePersonDocAdmin, ensureTreeForUid, ensureSelfNode,
   TREE_SHARED_FIELDS, TREE_LINK_FIELDS, TREE_NAME_PARTS, sameVal, treeNameKey, treeDateSame, treeSharedOf,
   treeChangedFields, syncPersonalCopies,
 } = treeCore;
@@ -19521,36 +19521,18 @@ exports.ensureMyTree = functions.https.onCall(async (data, context) => {
   const userRef = db.collection('users').doc(uid);
   const userSnap = await userRef.get();
   const u = userSnap.data() || {};
-  let componentId = u.treeComponentId || treeComponentIdFor(uid);
+
+  // "Men" tuguni — атомар, ягона жой (tree_core.ensureSelfNode; эга 2026-12-25: бир вақтдаги чақирувлар иккинчи «Мен»
+  // яратарди). `treePersonId` бор бўлса аввалгидек: қўшимча ўқиш/ёзув йўқ. Янги тугунда `users.treePersonId` (ва йўқ бўлса
+  // `treeComponentId`) транзакциянинг ўзида ёзилади — қуйидаги `updates`га кирмайди.
+  const ens = await ensureSelfNode(uid, u);
+  let componentId = ens.componentId;
+  let selfId = ens.selfId;
 
   const updates = {};
-  if (!u.treeComponentId) updates.treeComponentId = componentId;
+  if (!ens.user.treeComponentId) updates.treeComponentId = componentId;
 
-  // "Men" tuguni
-  let selfId = u.treePersonId || null;
-  if (!selfId) {
-    const selfRef = db.collection('tree_persons').doc();
-    selfId = selfRef.id;
-    await selfRef.set({
-      fullName: String(u.name || u.fullName || u.displayName || 'Мен'),
-      photoUrl: String(u.photoUrl || u.avatar || ''),
-      photoPath: '',
-      gender: String(u.gender || ''),
-      birthDate: u.birthDate || null,
-      fatherId: null,
-      motherId: null,
-      spouseId: null,
-      claimedBy: uid,
-      ownerUid: uid,
-      componentId,
-      createdBy: uid,
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-    });
-    updates.treePersonId = selfId;
-  }
-
-  await syncSelfRelativePerson(uid, selfId, u, componentId);
+  await syncSelfRelativePerson(uid, selfId, ens.user, componentId);
 
   // S1 §10.3 (PROPOSED): узилиб қолган «Ҳа, бу менман» claim'и (`claiming`) — давом эттирилади (1 сўров; жавоб ўзгармайди).
   try {

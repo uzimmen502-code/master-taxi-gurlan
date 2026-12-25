@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:ava_gurlan/features/logistics/domain/logistics_models.dart' show RecipientPin;
 import 'package:ava_gurlan/features/supermarket/data/supermarket_repository.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_access.dart';
@@ -155,6 +157,22 @@ class FakeSupermarketApi implements SupermarketApi {
     if (r is Future<SmPlaceResult>) return await r;
     if (r is Exception) throw r;
     return r as SmPlaceResult;
+  }
+
+  /// `previewSupermarketIncentive`: сўралган товар суммалари. [previewIncentiveFn] берилмаса — хато (сервер жавоб
+  /// бермади): экран аввалги тахминга қайтади. [previewGate] — жавобни ушлаб туриш.
+  final previewCalls = <int>[];
+  int Function(int goodsTotal)? previewIncentiveFn;
+  Completer<void>? previewGate;
+
+  @override
+  Future<int> previewIncentive(int goodsTotal) async {
+    previewCalls.add(goodsTotal);
+    final gate = previewGate;
+    if (gate != null) await gate.future;
+    final fn = previewIncentiveFn;
+    if (fn == null) throw const SmCallError('sm_err_generic', 'NOT_FOUND');
+    return fn(goodsTotal);
   }
 
   /// Етишмовчилик: `respondSupermarketShortage` чақирувлари.

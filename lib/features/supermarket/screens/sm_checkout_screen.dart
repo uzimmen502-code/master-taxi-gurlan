@@ -190,12 +190,85 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
   /// Сервер «маблағ етмайди» деса — етишмаган сумма (`details.required - details.balance`), бўлмаса 0.
   int _serverShort = 0;
 
-  /// Бонус ҚОПЛАШИ МУМКИН бўлган энг кўп сумма (тахмин: бонус қолдиғи, товар суммасидан ошмайди). Ҳақиқийси
-  /// серверда (туркум/улуш чегаралари) — етмаса сервер рад этади ва тўлдириш тугмаси чиқади.
-  int get _bonusEstimate => smBonusEstimate(incentive: _incentive, goodsTotal: _c.totals.goodsTotal);
+  // ── Бонус: сервер ҳисоби (эга 2026-12-25 «тўлов экранини тузат») ──
+  // Аввал экран min(бонус қолдиғи, товар суммаси) кўрсатарди — сервер қоидаларини (буюртманинг ≤50%, энг кам буюртма,
+  // сарфни тўхтатиш) билмасди: экранда кўп, ечилганда кам. Энди сумма сервердан (`previewSupermarketIncentive` —
+  // буюртмадаги билан бир ҳисоб); қоида иловада ТАКРОРЛАНМАЙДИ. Жавоб келмаса — аввалги тахмин (харидор тўсилмайди).
+
+  /// Сўров юборилган товар суммаси ва бонус қолдиғи (null — сўралмаган: бонус ёки товар йўқ).
+  int? _pvGoods;
+  int _pvIncentive = 0;
+
+  /// Шу сўровга сервер жавоби (null — ҳали келмаган).
+  int? _pvValue;
+
+  /// Жавоб келмади (хато ёки [kSmBonusPreviewTimeout]) — аввалги тахмин ишлатилади; кечиккан жавоб келса — қабул қилинади.
+  bool _pvFailed = false;
+  int _pvSeq = 0;
+  Timer? _pvTimer;
+
+  /// Товар суммаси ёки бонус қолдиғи ўзгарган бўлса — серверда қайта сўрайди ([build] бошида; ўзгармаса — ҳеч нарса).
+  void _syncBonusPreview() {
+    final goods = _c.totals.goodsTotal;
+    if (_incentive <= 0 || goods <= 0) {
+      if (_pvGoods == null) return;
+      _pvSeq++;
+      _pvTimer?.cancel();
+      _pvGoods = null;
+      _pvValue = null;
+      _pvFailed = false;
+      return;
+    }
+    if (_pvGoods == goods && _pvIncentive == _incentive) return;
+    final seq = ++_pvSeq;
+    _pvGoods = goods;
+    _pvIncentive = _incentive;
+    _pvValue = null;
+    _pvFailed = false;
+    _pvTimer?.cancel();
+    _pvTimer = Timer(kSmBonusPreviewTimeout, () {
+      if (mounted && seq == _pvSeq && _pvValue == null) setState(() => _pvFailed = true);
+    });
+    unawaited(_c.api.previewIncentive(goods).then((v) {
+      if (!mounted || seq != _pvSeq) return; // эски сўров жавоби — янги суммага қўлланмайди
+      _pvTimer?.cancel();
+      setState(() {
+        _pvValue = v < 0 ? 0 : v;
+        _pvFailed = false;
+      });
+    }, onError: (Object e) {
+      debugPrint('[Supermarket] SM_BONUS_PREVIEW_FAILED: $e');
+      if (!mounted || seq != _pvSeq) return;
+      _pvTimer?.cancel();
+      setState(() => _pvFailed = true);
+    }));
+  }
+
+  bool get _pvCurrent => _pvGoods == _c.totals.goodsTotal && _pvIncentive == _incentive;
+
+  /// Бонус қолдиғи бор, лекин сервер ҳисоби ҳали келмаган (қаторлар кўрсатилмайди — номаълум сумма ёзилмайди).
+  bool get _bonusPending =>
+      smBonusEstimate(incentive: _incentive, goodsTotal: _c.totals.goodsTotal) > 0 &&
+      !(_pvCurrent && (_pvValue != null || _pvFailed));
+
+  /// Буюртмада бонусдан қопланадиган сумма: сервер ҳисоби (бонус қолдиғи ва товар суммасидан ошмайди); жавоб кутилаётганда
+  /// — 0; жавоб келмаган бўлса — аввалги тахмин ([smBonusEstimate]; етмаса сервер рад этади ва тўлдириш тугмаси чиқади).
+  int get _bonusEstimate {
+    final local = smBonusEstimate(incentive: _incentive, goodsTotal: _c.totals.goodsTotal);
+    if (local <= 0) return 0;
+    if (!_pvCurrent) return 0;
+    final v = _pvValue;
+    if (v != null) return v < local ? v : local;
+    return _pvFailed ? local : 0;
+  }
+
+  /// Ҳамён бонуссиз етмайди ва бонус ҳисоби ҳали келмаган — тасдиқ кутади (етиш-етмаслиги номаълум). Ҳамён тўлиқ
+  /// етса кутилмайди: ечиладиган сумма кўрсатилганидан ошмайди.
+  bool get _waitBonus => _bonusPending && _lastBalance != null && _lastBalance! < _c.totals.holdEstimate;
 
   /// Ҳамёнда етишмаётган сумма (баланс маълум бўлса; бонус ҳисобга олинган, тахминий — якуний текширув серверда).
-  int get _shortfall => _lastBalance == null ? 0 : _c.totals.holdEstimate - _bonusEstimate - _lastBalance!;
+  int get _shortfall =>
+      _lastBalance == null || _bonusPending ? 0 : _c.totals.holdEstimate - _bonusEstimate - _lastBalance!;
 
   Future<void> _refreshAccess() async {
     final d = _c.deliveryArea.districtId;
@@ -341,6 +414,7 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
   void dispose() {
     _balanceSub?.cancel();
     _incentiveSub?.cancel();
+    _pvTimer?.cancel();
     for (final t in [_mahalla, _street, _house, _landmark, _phone, _giftName, _giftPhone, _giftMsg]) {
       t.dispose();
     }
@@ -478,6 +552,8 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
           _errorMessages = itemKey != null ? const {} : e.messages;
           _errorName = itemKey != null ? badName : '';
           _serverShort = e.key == 'sm_err_insufficient_funds' ? smServerShortfall(e.details) : 0;
+          // Бонус кутилгандан кам қўлланди — олдиндан ҳисоб эскирган: кейинги чизишда қайта сўралади.
+          if (e.key == 'sm_err_insufficient_funds') _pvGoods = null;
         });
       }
       // Вақт ўтиб кетган / туман ёпилган — янги вақтлар.
@@ -521,6 +597,7 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
     final access = _c.access;
     final t = _c.totals;
     final hasWeighed = t.weighedTotal > 0;
+    _syncBonusPreview();
     return AvaBubbleScope(hidden: true, child: Scaffold(
       backgroundColor: c.bg,
       appBar: AppBar(title: Text(context.tr('sm_checkout_title'))),
@@ -726,7 +803,7 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
           FilledButton(
             key: const ValueKey('sm_confirm'),
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-            onPressed: _submitting || !_baseOk || _shortfall > 0 ? null : _submit,
+            onPressed: _submitting || !_baseOk || _shortfall > 0 || _waitBonus ? null : _submit,
             child: _submitting
                 ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
                 : Text(
@@ -792,6 +869,10 @@ class _Field extends StatelessWidget {
   }
 }
 
+/// Бонус олдиндан ҳисоби шу вақтда келмаса — аввалги тахминга қайтилади (экран осилиб қолмайди).
+const Duration kSmBonusPreviewTimeout = Duration(seconds: 8);
+
+/// ЗАХИРА тахмин (сервер ҳисоби келмаганда — эга 2026-12-25; асосий сумма: `previewSupermarketIncentive`).
 /// Бонус қоплаши МУМКИН бўлган энг кўп сумма: қолдиқ, товар суммасидан ошмайди (етказиш ҳақи бонусдан эмас —
 /// AVA дўкони қоидаси билан бир хил, INFERRED). Якуний қиймат серверда.
 int smBonusEstimate({required int incentive, required int goodsTotal}) {

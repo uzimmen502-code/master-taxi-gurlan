@@ -70,6 +70,11 @@ abstract class SupermarketApi {
   Future<SmAccess> getAccess({String? districtId, bool withDates = false});
   Future<SmPlaceResult> placeOrder(Map<String, dynamic> payload);
 
+  /// `previewSupermarketIncentive` → шу товар суммасига буюртмада ҚЎЛЛАНАДИГАН бонус (сўм). Ҳисоб серверда, буюртмадаги
+  /// билан бир йўл (буюртманинг ≤50%, энг кам буюртма, сарфни тўхтатиш — эга 2026-12-25 «тўлов экранини тузат»):
+  /// қоида иловада такрорланмайди. Хато — [SmCallError].
+  Future<int> previewIncentive(int goodsTotal);
+
   /// `respondSupermarketShortage` → `{ok, refund, debit, total, duplicate?}`. Хато — [SmCallError].
   Future<SmShortageResult> respondShortage(Map<String, dynamic> payload);
 }
@@ -191,6 +196,14 @@ class FirebaseSupermarketApi implements SupermarketApi, SmRawCatalogApi {
   @override
   Future<SmPlaceResult> placeOrder(Map<String, dynamic> payload) async =>
       SmPlaceResult.fromMap(await _call('placeSupermarketOrder', payload));
+
+  @override
+  Future<int> previewIncentive(int goodsTotal) async {
+    final r = await _call('previewSupermarketIncentive', {'goodsTotal': goodsTotal});
+    final v = r is Map ? r['incentiveTotal'] : null;
+    if (v is! num || v < 0) throw const SmCallError('sm_err_generic', 'SM_BONUS_PREVIEW_BAD_RESPONSE');
+    return v.toInt();
+  }
 
   @override
   Future<SmShortageResult> respondShortage(Map<String, dynamic> payload) async =>

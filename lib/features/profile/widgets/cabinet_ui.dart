@@ -403,6 +403,7 @@ class CabinetRow extends StatelessWidget {
     this.subtitle,
     this.danger = false,
     this.showChevron = true,
+    this.badge = false,
   });
 
   final IconData icon;
@@ -411,6 +412,9 @@ class CabinetRow extends StatelessWidget {
   final VoidCallback onTap;
   final bool danger;
   final bool showChevron;
+
+  /// «Янги» нуқтаси (`›` олдида) — масалан кўрилмаган кунлик ҳисобот (эга 2026-12-25).
+  final bool badge;
 
   @override
   Widget build(BuildContext context) {
@@ -465,6 +469,15 @@ class CabinetRow extends StatelessWidget {
                       ],
                     ),
                   ),
+                  if (badge) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      key: const ValueKey('cabinet-row-badge'),
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(color: c.danger, shape: BoxShape.circle),
+                    ),
+                  ],
                   if (showChevron) ...[
                     const SizedBox(width: 8),
                     Icon(Icons.chevron_right_rounded, color: c.ink3),

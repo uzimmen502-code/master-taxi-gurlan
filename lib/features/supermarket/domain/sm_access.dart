@@ -94,6 +94,10 @@ class SmFarmerDirect {
   }
 }
 
+/// Иловадаги олдиндан саралаш белгиси (сервер ҳолати ЭМАС; эга 2026-12-25): админ рухсат берган ҳамкор қисқа созлашни
+/// ҳали тугатмаган — «фаол» эмас, лекин маҳсулот қўшиш йўллари уни қисқа созлаш экранига олиб боради.
+const kSmPartnerSetupHint = 'grant_setup';
+
 class SmAccess {
   const SmAccess({
     required this.allowed,
@@ -109,7 +113,16 @@ class SmAccess {
     this.farmerDirect = SmFarmerDirect.off,
     this.regionId = '',
     this.partnerState = 'none',
+    this.partnerNeedsSetup = false,
   });
+
+  /// Админ рухсат берган ҳамкор қисқа созлашни ҳали тугатмаган (эга 2026-12-25; сервер `grant.needsSetup`; эски
+  /// сервер — false). Бундай ҳамкор «фаол» деб қаралмайди — [partnerHint].
+  final bool partnerNeedsSetup;
+
+  /// Олдиндан саралаш белгиси (фақат тезлик учун — қарор `partnerGetSmRegistration`дан): созлаш кутилаётган бўлса
+  /// [kSmPartnerSetupHint], акс ҳолда [partnerState].
+  String get partnerHint => partnerNeedsSetup ? kSmPartnerSetupHint : partnerState;
 
   /// Харидор вилояти (эга 2026-12-03: каталог вилоят бўйича); эски сервер — бўш (сузгич ишламайди).
   final String regionId;
@@ -189,6 +202,9 @@ class SmAccess {
       farmerDirect: SmFarmerDirect.fromMap(raw['farmerDirect']),
       regionId: raw['regionId']?.toString() ?? '',
       partnerState: raw['partnerState']?.toString() ?? 'none',
+      partnerNeedsSetup: raw['grant'] is Map &&
+          (raw['grant'] as Map)['needsSetup'] == true &&
+          const {'active', 'offer_update'}.contains(raw['partnerState']?.toString()),
     );
   }
 }

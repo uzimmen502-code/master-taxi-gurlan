@@ -17,12 +17,15 @@ import '../../tv_market/services/tv_clip_link.dart';
 import '../../wholesale/models/wholesale_product.dart';
 import '../../wholesale/repositories/wholesale_products_repository.dart';
 import '../../wholesale/services/wholesale_storage_service.dart';
+import '../../../repositories/service_config_repository.dart';
+import 'sm_grant_setup_screen.dart';
 import 'sm_partner_cabinet.dart';
 import 'sm_partner_import_screen.dart';
 import 'sm_partner_offer_video_tile.dart';
 import 'sm_partner_orders_screen.dart';
 import 'sm_partner_registration.dart';
 import '../data/supermarket_repository.dart';
+import '../domain/sm_access.dart' show kSmPartnerSetupHint;
 import '../domain/sm_offer.dart';
 import '../domain/sm_taxonomy.dart';
 import '../domain/sm_variety.dart';
@@ -45,7 +48,11 @@ class SmPartnerScreen extends StatefulWidget {
       this.offerPrefill,
       this.loadMarketProducts,
       this.partnerStateHint,
-      this.initialRegistration});
+      this.initialRegistration,
+      this.geoRepository});
+
+  /// Тест учун: қисқа созлаш экранидаги вилоят/туман рўйхати (эга 2026-12-25); сукут — Firestore `geo_*`.
+  final ServiceConfigRepository? geoRepository;
 
   /// Ҳозиргина сервердан олинган ҳамкор ҳолати (2-тўлқин, эга 2026-12-15): тез йўлдан ([SmPartnerQuickAddScreen])
   /// кабинетга ўтилганда биринчи юклашда `partnerGetSmRegistration` қайта чақирилмайди. Кейинги юклашлар — сервердан.
@@ -180,7 +187,8 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
       }));
       // Маҳсулотлар — ҳолат олдиндан «active» маълум бўлса шу заҳоти (ҳолат жавоби кутилмайди); хато бўлса ва сервер
       // ҳолати ҳам фаол бўлса — пастда хато кўрсатилади. Ҳолат маълум эмас — аввалгидек ҳолатдан кейин.
-      final hint = _lastState ?? widget.partnerStateHint ?? SupermarketAccessCache.peekStale()?.partnerState;
+      // Эга 2026-12-25: қисқа созлаш кутилаётган ҳамкор «active» белгиси бермайди ([SmAccess.partnerHint]).
+      final hint = _lastState ?? widget.partnerStateHint ?? SupermarketAccessCache.peekStale()?.partnerHint;
       final Future<({List<SmPartnerOffer>? offers, Object? error})>? earlyOffersF = hint == 'active'
           ? _svc.myOffers().then((o) => (offers: o, error: null), onError: (Object e) => (offers: null, error: e))
           : null;
@@ -205,7 +213,7 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
       final tx = first[0] as SmTaxonomy;
       final reg = first[1] as SmPartnerRegInfo;
       if (gen != _loadGen) return;
-      _lastState = reg.state;
+      _lastState = reg.needsSetup ? kSmPartnerSetupHint : reg.state;
       if (!reg.isActive) {
         if (mounted) {
           setState(() {
@@ -244,6 +252,13 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
 
   String _err(Object e) => smpErrorText(context, e);
 
+  /// Қисқа созлаш тугади (эга 2026-12-25, «кейин дарҳол маҳсулот қўшади»): кабинет сервердан қайта юкланади ва
+  /// ҳамкор фаол бўлса — маҳсулот қўшиш шакли бир марта очилади (кўчириш бўлса — тўлдирилган ҳолда).
+  Future<void> _afterGrantSetup() async {
+    await _load();
+    if (mounted && _reg != null && _reg!.isActive) unawaited(_edit(null, widget.offerPrefill));
+  }
+
   Future<void> _run(Future<void> Function() job) async {
     if (_busy) return;
     setState(() {
@@ -261,11 +276,15 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
 
   /// Ҳамкор маълумотини таҳрирлаш (мақом, манзил, йўналишлар) — ўша рўйхатдан ўтиш саҳифаси.
   Future<void> _editProfile() async {
+    final reg = _reg;
     final saved = await Navigator.push<bool>(
       context,
       // Кабинет ҳозиргина юклаган ҳолат ва таксономия берилади (эга 2026-12-07 «кеч очилади»): шакл дарҳол очилади.
+      // Эга 2026-12-25: админ рухсат берган ҳамкор — қисқа экран (СТИР ва мақом сўралмайди, йўналишлар фақат кўрсатилади).
       MaterialPageRoute(
-          builder: (_) => SmPartnerRegisterScreen(
+          builder: (_) => reg != null && reg.isAdminGranted
+              ? SmGrantSetupScreen(info: reg, service: _svc, geoRepository: widget.geoRepository, taxonomy: _tx)
+              : SmPartnerRegisterScreen(
               service: _svc,
               loadTaxonomy: widget.loadTaxonomy ?? (_tx.departments.isEmpty ? null : () async => _tx),
               initialInfo: _reg,
@@ -435,9 +454,25 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : !active
-              ? (_ordersTotal > 0
-                  ? ListView(padding: const EdgeInsets.all(12), children: [_ordersRow(context), _JoinCard(info: _reg!, onDone: _load, service: _svc, taxonomy: _tx)])
-                  : _JoinCard(info: _reg!, onDone: _load, service: _svc, taxonomy: _tx))
+              // Эга 2026-12-25: админ рухсат берган ҳамкор — рўйхатдан ўтиш картаси ўрнида қисқа созлаш.
+              ? _reg!.needsSetup
+                  ? ListView(
+                      key: const ValueKey('smp_grant_setup'),
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                      children: [
+                        if (_ordersTotal > 0) _ordersRow(context),
+                        SmGrantSetupForm(
+                          info: _reg!,
+                          service: _svc,
+                          geoRepository: widget.geoRepository,
+                          taxonomy: _tx,
+                          onDone: _afterGrantSetup,
+                        ),
+                      ],
+                    )
+                  : (_ordersTotal > 0
+                  ? ListView(padding: const EdgeInsets.all(12), children: [_ordersRow(context), _JoinCard(info: _reg!, onDone: _load, service: _svc, taxonomy: _tx, geoRepository: widget.geoRepository)])
+                  : _JoinCard(info: _reg!, onDone: _load, service: _svc, taxonomy: _tx, geoRepository: widget.geoRepository))
               : RefreshIndicator(
                   onRefresh: _load,
                   child: ListView(
@@ -1860,7 +1895,11 @@ class SmPartnerQuickAddScreen extends StatefulWidget {
       this.addVideo,
       this.registration,
       this.loadCachedRegistration,
-      this.saveCachedRegistration});
+      this.saveCachedRegistration,
+      this.geoRepository});
+
+  /// Тест учун: қисқа созлаш экранидаги вилоят/туман рўйхати (эга 2026-12-25); сукут — Firestore `geo_*`.
+  final ServiceConfigRepository? geoRepository;
 
   /// Бозор «+»и аллақачон бошлаган ҳолат сўрови (2-тўлқин, эга 2026-12-15): биринчи юклашда шу кутилади —
   /// `partnerGetSmRegistration` иккинчи марта чақирилмайди. «Қайта уриниш» — сервердан янгиси.
@@ -1900,6 +1939,10 @@ class _SmPartnerQuickAddScreenState extends State<SmPartnerQuickAddScreen> {
   late final SmPartnerService _svc = widget.service ?? SmPartnerService();
   ({SmTaxonomy tx, List<String>? dirs})? _ready;
   String? _error;
+
+  /// Админ рухсат берган ҳамкор қисқа созлашни тугатмаган (эга 2026-12-25): шакл ўрнида созлаш экрани; тугагач —
+  /// ҳолат сервердан қайта олинади ва шу саҳифада маҳсулот шакли очилади.
+  ({SmPartnerRegInfo reg, SmTaxonomy tx})? _setup;
   // Каталог (навлар) шакл билан параллел бошланади, лекин шакл уни кутмайди.
   late final Future<List<(String, SmVarietyRef)>> _usedF = _loadUsed();
 
@@ -1938,6 +1981,21 @@ class _SmPartnerQuickAddScreenState extends State<SmPartnerQuickAddScreen> {
   bool _usesSmForm(SmPartnerRegInfo reg, SmTaxonomy tx) {
     final market = widget.market;
     return market != null && widget.marketForm != null ? reg.usesSmFormFor(market, tx) : reg.isActive;
+  }
+
+  /// Қисқа созлаш ШУ ЕРДА кўрсатиладими (эга 2026-12-25): созлаш тугамаган; бозор «+»ида — фақат шу бозор йўналиши
+  /// берилган бўлса (акс ҳолда аввалгидек бозорнинг ўз шакли).
+  bool _setupHere(SmPartnerRegInfo reg, SmTaxonomy tx) {
+    if (!reg.needsSetup) return false;
+    final market = widget.market;
+    return market == null || widget.marketForm == null || reg.inSmDirection(market, tx);
+  }
+
+  /// Созлаш сақланди — ҳолат сервердан янгидан (кеш тозаланган), кейин маҳсулот шакли.
+  Future<void> _afterSetup() async {
+    if (!mounted) return;
+    setState(() => _setup = null);
+    await _load();
   }
 
   /// Сервер ҳолати Супермаркет шаклини бермаса — саҳифа алмаштирилади (`true`): бозор шакли ёки кабинет.
@@ -2009,6 +2067,11 @@ class _SmPartnerQuickAddScreenState extends State<SmPartnerQuickAddScreen> {
       _saveCached(reg);
       debugPrint('[SmPartnerQuickAdd] ready state=${reg.state} ms=${sw.elapsedMilliseconds}');
       final tx = r[0] as SmTaxonomy;
+      if (_setupHere(reg, tx)) {
+        debugPrint('[SmPartnerQuickAdd] grant setup needed state=${reg.state} market=${widget.market}');
+        setState(() => _setup = (reg: reg, tx: tx));
+        return;
+      }
       if (_routeAway(reg, tx)) return;
       setState(() => _ready = (tx: tx, dirs: reg.directions));
     } catch (e) {
@@ -2030,6 +2093,13 @@ class _SmPartnerQuickAddScreenState extends State<SmPartnerQuickAddScreen> {
       if (!_usesSmForm(reg, tx) || !reg.isActive) {
         if (ModalRoute.of(context)?.isCurrent == false) {
           debugPrint('[SmPartnerQuickAdd] SMP_QUICK_ADD_SWAP_SKIPPED state=${reg.state} (route not current)');
+          return;
+        }
+        if (_setupHere(reg, tx)) {
+          setState(() {
+            _ready = null;
+            _setup = (reg: reg, tx: tx);
+          });
           return;
         }
         if (_routeAway(reg, tx)) return;
@@ -2058,6 +2128,19 @@ class _SmPartnerQuickAddScreenState extends State<SmPartnerQuickAddScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final setup = _setup;
+    if (setup != null) {
+      return SmGrantSetupScreen(
+        key: const ValueKey('smp_quick_setup'),
+        info: setup.reg,
+        service: _svc,
+        geoRepository: widget.geoRepository,
+        taxonomy: setup.tx,
+        onDone: _afterSetup,
+        // Бозор «+»и: созламасдан ҳам бозорга эълон бериш тўсилмасин.
+        onMarketForm: widget.marketForm == null ? null : () => _openMarketForm(widget.prefill?.name ?? ''),
+      );
+    }
     final ready = _ready;
     if (ready != null) {
       return SmPartnerOfferDialog(
@@ -2149,7 +2232,10 @@ Future<void> _openSupport(BuildContext context) async {
 
 /// Ҳамкор эмас / тўхтатилган / янги оферта (эга 2026-12-03): таклифлар ўрнига — рўйхатдан ўтишга чақирув.
 class _JoinCard extends StatelessWidget {
-  const _JoinCard({required this.info, required this.onDone, this.service, this.taxonomy});
+  const _JoinCard({required this.info, required this.onDone, this.service, this.taxonomy, this.geoRepository});
+
+  /// Тест учун (қисқа экрандаги туман рўйхати).
+  final ServiceConfigRepository? geoRepository;
 
   final SmPartnerRegInfo info;
   final Future<void> Function() onDone;
@@ -2202,7 +2288,11 @@ class _JoinCard extends StatelessWidget {
                 final ok = await Navigator.push<bool>(
                   context,
                   MaterialPageRoute(
-                      builder: (_) => SmPartnerRegisterScreen(
+                      // Эга 2026-12-25: админ рухсат берган ҳамкор (масалан, янги офертани қабул қилиши керак) —
+                      // тўлиқ шакл эмас, қисқа экран.
+                      builder: (_) => info.isAdminGranted
+                          ? SmGrantSetupScreen(info: info, service: service, geoRepository: geoRepository, taxonomy: taxonomy)
+                          : SmPartnerRegisterScreen(
                           service: service,
                           initialInfo: info,
                           loadTaxonomy: taxonomy == null || taxonomy!.departments.isEmpty ? null : () async => taxonomy!,
@@ -2268,7 +2358,8 @@ class _PartnerHeader extends StatelessWidget {
                 Text('${p['companyName'] ?? ''}', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: c.ink)),
                 const SizedBox(height: 2),
                 Text(
-                  [context.tr('smpr_legal_${p['legalStatus'] ?? ''}'), ...dirNames].join(' · '),
+                  // Эга 2026-12-25: админ рухсат берган ҳамкорда ҳуқуқий мақом йўқ — фақат йўналишлар.
+                  [if ('${p['legalStatus'] ?? ''}'.isNotEmpty) context.tr('smpr_legal_${p['legalStatus']}'), ...dirNames].join(' · '),
                   style: TextStyle(color: c.ink2, fontSize: 14),
                 ),
               ]),
@@ -2286,7 +2377,8 @@ class _PartnerHeader extends StatelessWidget {
                   key: const ValueKey('smp_rate'), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
             ),
           // Эга 2026-12-03: СТИР ҳамкорликда мажбурий — аввал рўйхатдан ўтганларга эслатма (профилни таҳрирлаш — ўша форма).
-          if ('${p['stir'] ?? ''}'.trim().isEmpty)
+          // Эга 2026-12-25: админ рухсат берган ҳамкордан СТИР сўралмайди — эслатма ҳам йўқ.
+          if ('${p['stir'] ?? ''}'.trim().isEmpty && !info.isAdminGranted)
             Container(
               key: const ValueKey('smp_stir_missing'),
               margin: const EdgeInsets.only(top: 6, right: 8),

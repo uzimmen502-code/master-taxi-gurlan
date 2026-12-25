@@ -273,16 +273,17 @@ async function main() {
     await profileWrite(CB, { carPlate: '90A123BC' });
     const cl = await get('car_bonus_plates/90A123BC');
     assert.deepStrictEqual([cl.personKey, cl.status], [CA, 'claimed']);
-    assert.strictEqual(await get('incentive_grants/ava_car_90A123BC'), undefined, 'пул ҳали йўқ');
+    assert.strictEqual(await get(`incentive_grants/ava_car_${CA}`), undefined, 'пул ҳали йўқ');
     const today = h.dateKeyOf(Date.now());
     const r = await call('insuranceSubmitServiceReport', { centerId: 'ava_gurlan', date: today, plates: ['90 A 123 BC'] }, SA);
     assert.strictEqual(r.results[0].carBonus, 'granted');
-    const g = await get('incentive_grants/ava_car_90A123BC');
-    assert.deepStrictEqual([g.uid, g.amount, g.buckets, g.bonusKind, g.configVersion], [CA, 20000, { 'battery+oil+tire': 20000 }, 'car', 1]);
+    const g = await get(`incentive_grants/ava_car_${CA}`); // M1: бир кишига умрда битта (грант id — шахс)
+    assert.deepStrictEqual([g.uid, g.amount, g.buckets, g.bonusKind, g.configVersion, g.plateKey], [CA, 20000, { 'battery+oil+tire': 20000 }, 'car', 1, '90A123BC']);
+    assert.strictEqual((await get('car_bonus_plates/90A123BC')).status, 'activated');
     assert.strictEqual((await get(`users/${CB}`)).incentiveBalance, 50000, 'оила аъзосига машина бонуси йўқ');
     const r2 = await call('insuranceSubmitServiceReport', { centerId: 'ava_gurlan', date: today, plates: ['90A123BC'] }, SA);
     assert.strictEqual(r2.results[0].carBonus, 'duplicate');
-    assert.strictEqual((await db.collection('incentive_ledger').where('grantId', '==', 'ava_car_90A123BC').get()).size, 1);
+    assert.strictEqual((await db.collection('incentive_ledger').where('grantId', '==', `ava_car_${CA}`).get()).size, 1);
     const c = await adminCounters();
     assert.deepStrictEqual([c.car.claimedCount, c.car.grantedAmount, c.car.grantedCount], [1, 20000, 1]);
     assert.strictEqual(await cfgWriteMs(), w0, 'M2: даъво/грант конфигни ёзмайди');
@@ -298,7 +299,48 @@ async function main() {
     await profileWrite(CB, { carPlate: '30 Z 555 ZZ' });
     const today = h.dateKeyOf(Date.now());
     await run(() => Promise.all([1, 2].map(() => fns.insuranceSubmitServiceReport.run({ centerId: 'ava_gurlan', date: today, plates: ['30Z555ZZ'] }, ctxOf(SA)))));
-    assert.strictEqual((await db.collection('incentive_ledger').where('grantId', '==', 'ava_car_30Z555ZZ').get()).size, 1);
+    assert.strictEqual((await db.collection('incentive_ledger').where('grantId', '==', `ava_car_${CB}`).get()).size, 1);
+  });
+  // M1 (эга 2026-12-25): бир кишига умрда БИТТА машина бонуси; фақат AVA сервис ходими ҳисоботида рақам тасдиқланганда.
+  await check('C5 M1 машина бонусини олган одам бошқа рақам киритса — даъво йўқ (ALREADY_HAD_CAR_BONUS), рақам бошқага бўш; ҳисоботда — no_claim', async () => {
+    await profileWrite(CA, { carPlate: '40 C 444 CC' });
+    assert.strictEqual(await get('car_bonus_plates/40C444CC'), undefined);
+    assert.ok(logs.some((l) => l.includes('ALREADY_HAD_CAR_BONUS')));
+    const today = h.dateKeyOf(Date.now());
+    const r = await call('insuranceSubmitServiceReport', { centerId: 'ava_gurlan', date: today, plates: ['40C444CC'] }, SA);
+    assert.strictEqual(r.results[0].carBonus, 'no_claim');
+    assert.strictEqual((await db.collection('incentive_grants').where('uid', '==', CA).where('bonusKind', '==', 'car').get()).size, 1);
+    const CD = '998917200004';
+    await newUser(CD, { ...VERIFIED(CD), birthDate: birthYearsAgo(33) });
+    await profileWrite(CD, { carPlate: '40C444CC' });
+    assert.strictEqual((await get('car_bonus_plates/40C444CC')).personKey, CD);
+  });
+  await check('C6 M1 рақам алмаштирилса олдинги (фаоллашмаган) даъво бўшайди — бошқа одам олади; иккаласи ҳам биттадан', async () => {
+    const CE = '998917200005'; const CF = '998917200006';
+    await newUser(CE, { ...VERIFIED(CE), birthDate: birthYearsAgo(30) });
+    await newUser(CF, { ...VERIFIED(CF), birthDate: birthYearsAgo(31) });
+    await profileWrite(CE, { carPlate: '10 K 101 KA' });
+    await profileWrite(CE, { carPlate: '10 K 202 KA' });
+    assert.deepStrictEqual([(await get('car_bonus_plates/10K101KA')).status, (await get('car_bonus_plates/10K202KA')).personKey],
+      ['released', CE]);
+    await profileWrite(CF, { carPlate: '10K101KA' });
+    assert.deepStrictEqual([(await get('car_bonus_plates/10K101KA')).personKey, (await get('car_bonus_plates/10K101KA')).status], [CF, 'claimed']);
+    const today = h.dateKeyOf(Date.now());
+    const r = await call('insuranceSubmitServiceReport', { centerId: 'ava_gurlan', date: today, plates: ['10K101KA', '10K202KA'] }, SA);
+    assert.deepStrictEqual(r.results.map((x) => x.carBonus), ['granted', 'granted']);
+    assert.deepStrictEqual([(await get(`incentive_grants/ava_car_${CF}`)).plateKey, (await get(`incentive_grants/ava_car_${CE}`)).plateKey],
+      ['10K101KA', '10K202KA']);
+  });
+  await check('C7 M1/L13 ҳисоб ўчганда фаоллашмаган даъво бўшайди (releaseCarPlateClaimsForPerson), фаоллашгани тегилмайди; 2× идемпотент', async () => {
+    const CG = '998917200007';
+    await newUser(CG, { ...VERIFIED(CG), birthDate: birthYearsAgo(30) });
+    await profileWrite(CG, { carPlate: '77 G 777 GG' });
+    const a = await fb.releaseCarPlateClaimsForPerson(db, admin, CG);
+    const b = await fb.releaseCarPlateClaimsForPerson(db, admin, CG);
+    assert.deepStrictEqual([a, b], [1, 0]);
+    assert.strictEqual((await get('car_bonus_plates/77G777GG')).status, 'released');
+    assert.strictEqual(await fb.releaseCarPlateClaimsForPerson(db, admin, CA), 0);
+    assert.strictEqual((await get('car_bonus_plates/90A123BC')).status, 'activated');
   });
   await check('C4 claimCarProfileBonus — доимий ёпиқ (эски илова коди CAR_BONUS_PAUSED), созлама ёқса ҳам', async () => {
     await db.doc('settings/oil_change').set({ carProfileBonusEnabled: true });

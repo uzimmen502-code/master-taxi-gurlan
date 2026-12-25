@@ -413,6 +413,30 @@ async function readFamilyBonusCounters(db) {
   return inc.readProgramCounters(db, CONFIG_ID, s.exists ? s.data() : null);
 }
 
+/**
+ * M1/L13: ҳисоб ўчганда шу одамнинг ФАОЛЛАШМАГАН машина рақами даъволари бўшайди (`released`, account_deleted) — рақам
+ * қайта берилса ёки ҳақиқий эгаси киритса банд бўлиб қолмасин. Фаоллашган даъво (машинага бонус берилган) — тегилмайди.
+ * Идемпотент. → бўшатилганлар сони.
+ */
+async function releaseCarPlateClaimsForPerson(db, admin, personKeyRaw) {
+  const personKey = personKeyOf(personKeyRaw);
+  if (!personKey) return 0;
+  const FV = admin.firestore.FieldValue;
+  const snap = await db.collection(CAR_PLATES).where('personKey', '==', personKey).where('status', '==', 'claimed').limit(50).get();
+  let n = 0;
+  for (const d of snap.docs) {
+    const ok = await db.runTransaction(async (t) => {
+      const s = await t.get(d.ref);
+      const x = s.exists ? (s.data() || {}) : {};
+      if (x.status !== 'claimed' || x.personKey !== personKey) return false;
+      t.update(d.ref, { status: 'released', releasedReason: 'account_deleted', releasedAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp() });
+      return true;
+    });
+    if (ok) n += 1;
+  }
+  return n;
+}
+
 // ══════════════════════ CLOUD ҚИСМИ ══════════════════════
 
 /**
@@ -749,7 +773,13 @@ function attachFamilyBonus(exportsObj, deps) {
   }
 
   // ── 3.3 Машина бонуси ──
-  /** Машина рақами даъвоси: биринчи киритган ютади (t.create; мавжуд бўлса тегмайди). Пул ҳали берилмайди. */
+  // M1 (эга 2026-12-25): бир кишига умрда БИТТА машина бонуси (грант id `ava_car_<personKey>`); бир машинага ҳам битта
+  // (`car_bonus_plates/{plateKey}.status = activated`). Пул фақат мавжуд оқимда — AVA сервис ходими
+  // (insuranceSubmitServiceReport: admin/superadmin ёки reporterPhones'даги staff/finance) ҳисоботида рақам келганда.
+  /**
+   * Машина рақами даъвоси: биринчи киритган ютади. Шу одамнинг олдинги ФАОЛЛАШМАГАН даъволари бўшатилади (`released`) —
+   * бир киши бир вақтда битта рақамни банд қилади. Машина бонусини олган одам — янги даъво йўқ. Пул ҳали берилмайди.
+   */
   async function claimCarPlate(userDocId, userData) {
     const personKey = personKeyOf(userDocId);
     const plateKey = normalizePlate((userData || {}).carPlate);
@@ -757,19 +787,31 @@ function attachFamilyBonus(exportsObj, deps) {
     const cfg = await readConfig();
     if (!engineActive(cfg) || !editableOf(cfg, 0).car.enabled) return { result: 'skip', code: 'PROGRAM_OFF' };
     const ref = db.collection(CAR_PLATES).doc(plateKey);
+    const personGrantRef = db.collection(GRANTS).doc(`${CAR_PREFIX}_${personKey}`);
+    const mineQ = db.collection(CAR_PLATES).where('personKey', '==', personKey).where('status', '==', 'claimed').limit(10);
     const r = await db.runTransaction(async (t) => {
-      const s = await t.get(ref);
-      if (s.exists) return { result: (s.data() || {}).personKey === personKey ? 'own' : 'taken' };
-      t.create(ref, { plateKey, personKey, uid: String(userDocId), status: 'claimed', createdAt: ts(), updatedAt: ts() });
+      const [s, pg, mine] = await Promise.all([t.get(ref), t.get(personGrantRef), t.get(mineQ)]);
+      if (pg.exists) return { result: 'skip', code: 'ALREADY_HAD_CAR_BONUS' };
+      const x = s.exists ? (s.data() || {}) : null;
+      const free = !x || x.status === 'released';
+      if (!free && x.personKey !== personKey) return { result: 'taken' };
+      let released = 0;
+      for (const d of mine.docs) {
+        if (d.id === plateKey) continue;
+        t.update(d.ref, { status: 'released', releasedReason: 'plate_changed', releasedAt: ts(), updatedAt: ts() });
+        released += 1;
+      }
+      if (!free) return { result: 'own', released };
+      t.set(ref, { plateKey, personKey, uid: String(userDocId), status: 'claimed', createdAt: ts(), updatedAt: ts() });
       inc.programCounterIncInTx(t, db, FV, CONFIG_ID, { 'car.claimedCount': 1 }, { seed: `${CAR_PLATES}_${plateKey}` });
-      return { result: 'claimed' };
+      return { result: 'claimed', released };
     });
-    log({ action: 'claimCarPlate', bonusKind: 'car', result: r.result, userId: tail(personKey) });
+    log({ action: 'claimCarPlate', bonusKind: 'car', result: r.result, errorCode: r.code, released: r.released || 0, userId: tail(personKey) });
     return r;
   }
 
   /**
-   * Фаоллашув — сервис маркази ҳисоботида рақам (Q9/Q10). → { result: granted|no_claim|duplicate|not_eligible|skip, code? }.
+   * Фаоллашув — AVA сервис маркази ҳисоботида рақам (Q9/Q10). → { result: granted|no_claim|duplicate|not_eligible|skip, code? }.
    */
   async function activateCarBonus({ plateKey, reportId, centerId, date }) {
     const started = now();
@@ -782,24 +824,27 @@ function attachFamilyBonus(exportsObj, deps) {
     const gate0 = commonGate(cfg0, 'car');
     if (gate0) return done({ result: 'skip', code: gate0 });
     const claimRef = db.collection(CAR_PLATES).doc(plateKey);
-    const grantRef = db.collection(GRANTS).doc(`${CAR_PREFIX}_${plateKey}`);
-    const [claim, g0] = await Promise.all([claimRef.get(), grantRef.get()]);
-    if (g0.exists) return done({ result: 'duplicate' });
-    if (!claim.exists) return done({ result: 'no_claim' });
+    const claim = await claimRef.get();
+    const c0 = claim.exists ? (claim.data() || {}) : null;
+    if (c0 && c0.status === 'activated') return done({ result: 'duplicate' });
+    if (!c0 || c0.status !== 'claimed') return done({ result: 'no_claim' });
     // Эски машина бонусини олган рақам (суғурта «bonus» варианти) — 20 000 йўқ (Q11).
     const old = await db.collection('insurance_enrollments').where('plateKey', '==', plateKey).where('option', '==', 'bonus').limit(1).get();
     if (!old.empty) return done({ result: 'not_eligible', code: 'OLD_CAR_BONUS' });
-    const personKey = String((claim.data() || {}).personKey || '');
+    const personKey = String(c0.personKey || '');
     const user = personKeyOf(personKey) ? await userDocByKey(personKey) : null;
     if (!user) return done({ result: 'not_eligible', code: 'NOT_ON_AVA' });
+    const grantRef = db.collection(GRANTS).doc(`${CAR_PREFIX}_${personKey}`);
     const profRef = db.collection(PROFILES).doc(personKey);
     const out = await db.runTransaction(async (t) => {
       const [cs, gs, cl, us, ps] = await Promise.all([t.get(cfgRef), t.get(grantRef), t.get(claimRef), t.get(user.ref), t.get(profRef)]);
-      if (gs.exists) return { result: 'duplicate' };
+      const cd = cl.exists ? (cl.data() || {}) : {};
+      if (cd.status === 'activated') return { result: 'duplicate' };
+      if (gs.exists) return { result: 'not_eligible', code: 'ALREADY_HAD_CAR_BONUS' }; // M1: умрда битта
       const cfg = cs.exists ? (cs.data() || {}) : null;
       const gate = commonGate(cfg, 'car');
       if (gate) return { result: 'skip', code: gate };
-      if (!cl.exists || (cl.data() || {}).personKey !== personKey || !us.exists) return { result: 'no_claim' };
+      if (!cl.exists || cd.status !== 'claimed' || cd.personKey !== personKey || !us.exists) return { result: 'no_claim' };
       const ud = us.data() || {};
       const c = editableOf(cfg, 0);
       if (!isPhoneVerified(ud, personKey)) return { result: 'not_eligible', code: 'PHONE_NOT_VERIFIED' };
@@ -962,7 +1007,7 @@ function attachFamilyBonus(exportsObj, deps) {
 }
 
 module.exports = {
-  attachFamilyBonus, forfeitActiveIncentiveGrants, readFamilyBonusCounters,
+  attachFamilyBonus, forfeitActiveIncentiveGrants, readFamilyBonusCounters, releaseCarPlateClaimsForPerson,
   validateFamilyBonusConfig, defaultConfig, editableOf, changedKeys, tierAmount, ageCheck, ageGapCheck, AGE_GAP_YEARS, engineActive, stageAllows,
   spendRulesOf, applySpendRules, orderCapOf, readSpendRules, planWithRules, carBucketOf, personKeyOf, tashkentDayStartMs, errorMessages,
   CONFIG_ID, VERSIONS, CAR_PLATES, STAGES, KINDS, RETRIES, FAMILY_BONUS_RETRY_MAX, ALL_RELATIONS, CAR_CATEGORIES, WAIT_CODES, REG_PREFIX, CAR_PREFIX, NOTICE,

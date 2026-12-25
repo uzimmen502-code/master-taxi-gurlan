@@ -103,6 +103,13 @@ async function main() {
       await assertFails(as(who).collection('car_bonus_plates').where('uid', '==', WOMAN).get());
       await assertFails(as(who).doc('car_bonus_plates/01B777CC').set({ personKey: who, uid: who }));
       await assertFails(as(who).doc('incentive_programs/ava_family_bonus').update({ grantsPaused: true }));
+      // M2/M9 (2026-12-25): ҳисоблагич shard'лари ва қайта уриниш навбати — сервер-only
+      await assertFails(as(who).doc('incentive_program_counters/ava_family_bonus_s0').get());
+      await assertFails(as(who).collection('incentive_program_counters').get());
+      await assertFails(as(who).doc('incentive_program_counters/ava_family_bonus_s1').set({ counters: { grantedAmount: 1 } }));
+      await assertFails(as(who).doc('family_bonus_retries/reg_998901112233').get());
+      await assertFails(as(who).collection('family_bonus_retries').get());
+      await assertFails(as(who).doc('family_bonus_retries/reg_998901112233').set({ kind: 'registration' }));
     }
     await assertFails(noAuth().doc('incentive_programs/ava_family_bonus').get());
   });

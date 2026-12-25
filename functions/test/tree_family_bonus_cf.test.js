@@ -133,7 +133,8 @@ async function main() {
     const r2 = await respond(O, { inviteId: s.inviteId });
     assert.deepStrictEqual([r2.bonus.results.me, r2.bonus.results.other], ['granted', 'granted'], JSON.stringify(r2.bonus));
     assert.strictEqual((await relGrant(V, V, O)).ordinal, 2);
-    assert.strictEqual((await get(`incentive_programs/${fb.CONFIG_ID}`)).counters.relative.grantedAmount, 40000);
+    assert.strictEqual((await fb.readFamilyBonusCounters(db)).relative.grantedAmount, 40000);
+    assert.strictEqual(((await get(`incentive_programs/${fb.CONFIG_ID}`)).counters || {}).relative, undefined, 'M2: конфигга ёзилмайди');
   });
   await check('F2 bobo (2-qadam): V uchun grandfather, G uchun grandson — ikkalasiga', async () => {
     await seed();

@@ -17,7 +17,9 @@
  *     admin_audit (before/after). Аввал берилган грантлар ўзгармайди (грантда amount/expiresAt/buckets/configVersion муҳри).
  *
  * Коллекциялар (ҳаммаси client-write ЁПИҚ, rules ўзгармайди — SPEC §8):
- *   incentive_programs/ava_family_bonus           — конфиг + counters (сервер)
+ *   incentive_programs/ava_family_bonus           — конфиг (сервер; counters — фақат эски нол қийматлар)
+ *   incentive_program_counters/ava_family_bonus_s{0..15} — ҳисоблагич shard'лари (M2, сервер; match йўқ = ёпиқ)
+ *   family_bonus_retries/{rel_<pairKey>|reg_<personKey>} — йиқилган грант қайта уринишлари (M9, сервер; match йўқ = ёпиқ)
  *   incentive_program_versions/ava_family_bonus_v{n} — ўзгармас нусхалар (rules match йўқ = ёпиқ)
  *   car_bonus_plates/{plateKey}                    — машина рақамини биринчи киритган (match йўқ = ёпиқ)
  *   incentive_grants / incentive_ledger / incentive_device_claims / incentive_profiles — мавжуд (incentives.js)
@@ -384,13 +386,15 @@ async function forfeitActiveIncentiveGrants(db, admin, userDocIds, deletionRef) 
         const gd = g.data() || {};
         if (gd.status !== 'active') return -1;
         const progRef = gd.programId ? db.collection(PROGRAMS).doc(String(gd.programId)) : null;
-        const prog = progRef ? await t.get(progRef) : null;
+        // M2: оилавий бонус — shard (ўқиш шарт эмас); эски дастурлар — ҳужжат бор бўлса (аввалгидек).
+        const sharded = String(gd.programId || '') === CONFIG_ID;
+        const prog = progRef && !sharded ? await t.get(progRef) : null;
         const r = Number.isSafeInteger(gd.remaining) && gd.remaining > 0 ? gd.remaining : 0;
         const zero = {};
         Object.keys(gd.buckets || {}).forEach((k) => { zero[k] = 0; });
         t.update(d.ref, { status: 'forfeited', remaining: 0, buckets: zero, forfeitReason: 'account_deleted', updatedAt: ts() });
         if (r > 0 && u.exists) t.update(userRef, { incentiveBalance: FV.increment(-r), incentiveUpdatedAt: ts() });
-        if (r > 0 && prog && prog.exists) t.update(progRef, { 'counters.forfeitedAmount': FV.increment(r) });
+        if (r > 0 && (sharded || (prog && prog.exists))) inc.programCounterIncInTx(t, db, FV, gd.programId, { forfeitedAmount: r }, { seed: d.id });
         t.create(ledgerRef, {
           type: 'forfeit_account', uid: String(id), programId: gd.programId || '', grantId: d.id, amount: r,
           actor: 'system:account_deletion', ref: String(deletionRef || ''), at: ts(),
@@ -401,6 +405,12 @@ async function forfeitActiveIncentiveGrants(db, admin, userDocIds, deletionRef) 
     }
   }
   return { grants, amount };
+}
+
+/** M2: ҳисоблагичлар (shard'лар + эски ҳужжат) — админ ва тестлар учун. */
+async function readFamilyBonusCounters(db) {
+  const s = await db.collection(PROGRAMS).doc(CONFIG_ID).get();
+  return inc.readProgramCounters(db, CONFIG_ID, s.exists ? s.data() : null);
 }
 
 // ══════════════════════ CLOUD ҚИСМИ ══════════════════════
@@ -484,11 +494,10 @@ function attachFamilyBonus(exportsObj, deps) {
       configVersion: Number.isSafeInteger(cfg.version) ? cfg.version : 0, ...extra, createdAt: ts(), updatedAt: ts(),
     });
     t.update(user.ref, { incentiveBalance: FV.increment(amount), incentiveUpdatedAt: ts() });
-    t.update(cfgRef, {
-      'counters.grantedAmount': FV.increment(amount), 'counters.grantedCount': FV.increment(1),
-      [`counters.${kind}.grantedAmount`]: FV.increment(amount), [`counters.${kind}.grantedCount`]: FV.increment(1),
-      countersUpdatedAt: ts(),
-    });
+    // M2: ҳисоблагич — shard'да (конфиг ҳужжати буюртма транзакцияларида ўқилади — уни ёзмаймиз).
+    inc.programCounterIncInTx(t, db, FV, CONFIG_ID, {
+      grantedAmount: amount, grantedCount: 1, [`${kind}.grantedAmount`]: amount, [`${kind}.grantedCount`]: 1,
+    }, { seed: grantRef.id });
     t.create(db.collection(LEDGER).doc(`grant_${grantRef.id}`), {
       type: 'grant', uid: user.id, programId: CONFIG_ID, bonusKind: kind, grantId: grantRef.id, amount, buckets,
       configVersion: Number.isSafeInteger(cfg.version) ? cfg.version : 0, actor, at: ts(),
@@ -752,7 +761,7 @@ function attachFamilyBonus(exportsObj, deps) {
       const s = await t.get(ref);
       if (s.exists) return { result: (s.data() || {}).personKey === personKey ? 'own' : 'taken' };
       t.create(ref, { plateKey, personKey, uid: String(userDocId), status: 'claimed', createdAt: ts(), updatedAt: ts() });
-      t.update(cfgRef, { 'counters.car.claimedCount': FV.increment(1), countersUpdatedAt: ts() });
+      inc.programCounterIncInTx(t, db, FV, CONFIG_ID, { 'car.claimedCount': 1 }, { seed: `${CAR_PLATES}_${plateKey}` });
       return { result: 'claimed' };
     });
     log({ action: 'claimCarPlate', bonusKind: 'car', result: r.result, userId: tail(personKey) });
@@ -844,7 +853,7 @@ function attachFamilyBonus(exportsObj, deps) {
   exportsObj.adminGetFamilyBonusConfig = functions.https.onCall(async (data, context) => {
     const who = await requireRole(context, ['admin', 'superadmin']);
     const d = await readConfig();
-    const counters = countersOf(d);
+    const counters = countersOf({ counters: await inc.readProgramCounters(db, CONFIG_ID, d) });
     const active = Math.max(0, counters.grantedAmount - counters.spentAmount - counters.expiredAmount - counters.revokedAmount - counters.forfeitedAmount);
     return {
       ok: true, exists: !!d, canEdit: who.role === 'superadmin', version: d && Number.isSafeInteger(d.version) ? d.version : 0,
@@ -953,7 +962,7 @@ function attachFamilyBonus(exportsObj, deps) {
 }
 
 module.exports = {
-  attachFamilyBonus, forfeitActiveIncentiveGrants,
+  attachFamilyBonus, forfeitActiveIncentiveGrants, readFamilyBonusCounters,
   validateFamilyBonusConfig, defaultConfig, editableOf, changedKeys, tierAmount, ageCheck, ageGapCheck, AGE_GAP_YEARS, engineActive, stageAllows,
   spendRulesOf, applySpendRules, orderCapOf, readSpendRules, planWithRules, carBucketOf, personKeyOf, tashkentDayStartMs, errorMessages,
   CONFIG_ID, VERSIONS, CAR_PLATES, STAGES, KINDS, RETRIES, FAMILY_BONUS_RETRY_MAX, ALL_RELATIONS, CAR_CATEGORIES, WAIT_CODES, REG_PREFIX, CAR_PREFIX, NOTICE,

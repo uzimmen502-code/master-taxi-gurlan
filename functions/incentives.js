@@ -58,6 +58,67 @@ const SPECIAL_PROGRAM_IDS = Object.freeze(['relatives_birthdays', 'spouse_link',
 /** «AVA оилавий бонус» конфиги (family_bonus.js) — таклиф/claim қилинмайди (сервер ўзи беради). */
 const FAMILY_BONUS_ID = 'ava_family_bonus';
 
+/**
+ * M2 (REVIEW_pre_C, 2026-12-25): оилавий бонус ҳисоблагичлари конфиг ҳужжатида ЭМАС — `incentive_program_counters/
+ * ava_family_bonus_s{0..N-1}` shard'ларида (сервер, rules match йўқ = ёпиқ). Сабаб: конфиг ҳар `useIncentive` буюртма
+ * транзакциясида ўқилади; ҳар грант/сарф уни ёзса — ~1 ёзув/с hotspot, байрам пикида ABORTED. Shard — грант id'сидан
+ * (бир грантнинг сарф/қайтариш/куйиши бир shard'га). Бошқа (эски) дастурлар — аввалгидек ўз ҳужжатининг `counters`и.
+ * Админ ўқиши — [readProgramCounters] (shard'лар + эски ҳужжат `counters` йиғиндиси).
+ */
+const PROGRAM_COUNTERS = 'incentive_program_counters';
+const SHARDED_COUNTER_PROGRAMS = Object.freeze([FAMILY_BONUS_ID]);
+const COUNTER_SHARDS = 16;
+function counterShardOf(seed) {
+  let h = 2166136261;
+  for (const ch of String(seed || '')) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  return h % COUNTER_SHARDS;
+}
+/** Дотли калитлар ({ 'car.claimedCount': n }) → ичма-ич объект ({ car: { claimedCount: inc(n) } }) — set merge учун. */
+function nestIncrements(incs, FieldValue) {
+  const out = {};
+  for (const [path, n] of Object.entries(incs)) {
+    const parts = path.split('.');
+    let o = out;
+    for (const k of parts.slice(0, -1)) o = (o[k] = o[k] || {});
+    o[parts[parts.length - 1]] = FieldValue.increment(n);
+  }
+  return out;
+}
+/**
+ * Дастур ҳисоблагичини ошириш (транзакция ичида, ЁЗИШ босқичи; ўқиш йўқ). [incs] — { 'spentAmount': n, 'car.grantedCount': 1 }.
+ * [extra] — фақат эски (ҳужжат) йўлида қўшимча майдонлар (масалан updatedAt) — аввалги хулқ ўзгармасин.
+ */
+function programCounterIncInTx(t, db, FieldValue, programId, incs, { seed = '', extra = null } = {}) {
+  const id = String(programId || '');
+  if (!id) return;
+  if (SHARDED_COUNTER_PROGRAMS.includes(id)) {
+    const shard = counterShardOf(seed);
+    t.set(db.collection(PROGRAM_COUNTERS).doc(`${id}_s${shard}`), {
+      programId: id, shard, counters: nestIncrements(incs, FieldValue), updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+    return;
+  }
+  const upd = {};
+  for (const [k, n] of Object.entries(incs)) upd[`counters.${k}`] = FieldValue.increment(n);
+  t.update(db.collection(PROGRAMS).doc(id), { ...upd, ...(extra || {}) });
+}
+function addCounters(into, from) {
+  for (const [k, v] of Object.entries(from || {})) {
+    if (Number.isSafeInteger(v)) into[k] = (Number.isSafeInteger(into[k]) ? into[k] : 0) + v;
+    else if (v && typeof v === 'object' && !Array.isArray(v)) addCounters((into[k] = into[k] && typeof into[k] === 'object' ? into[k] : {}), v);
+  }
+  return into;
+}
+/** Дастур ҳисоблагичлари: эски ҳужжат `counters` + shard'лар (фақат SHARDED дастурлар; N+1 ўқиш — админ экрани). */
+async function readProgramCounters(db, programId, programDoc) {
+  const id = String(programId || '');
+  const base = addCounters({}, (programDoc && programDoc.counters) || {});
+  if (!SHARDED_COUNTER_PROGRAMS.includes(id)) return base;
+  const refs = Array.from({ length: COUNTER_SHARDS }, (_, i) => db.collection(PROGRAM_COUNTERS).doc(`${id}_s${i}`));
+  for (const s of await db.getAll(...refs)) if (s.exists) addCounters(base, (s.data() || {}).counters || {});
+  return base;
+}
+
 // ── «AVA бонус» — вилоят бюджети (эга 2026-11-30: аёллар, машина эгалари, қариндош ва турмуш ўртоғи бонуслари битта
 // «AVA бонус» дастурида; «битта вилоят учун 200 млрд сўм» — шу бонусларнинг ҲАММАСИ учун битта умумий бюджет).
 // incentive_region_budgets/{regionId|_none} {budget?, granted, grantedCount} — ёзиш фақат CF (грант транзакцияси ичида).
@@ -413,7 +474,7 @@ function applyIncentiveSpendInTx(t, db, admin, { uid, grants, plan, orderId }) {
     const buckets = { ...g.buckets };
     Object.entries(pg.byBucket).forEach(([k, v]) => { buckets[k] = (buckets[k] || 0) - v; });
     t.update(g.ref, { remaining, buckets, status: remaining > 0 ? 'active' : 'spent', updatedAt: FieldValue.serverTimestamp() });
-    t.update(db.collection(PROGRAMS).doc(pg.programId), { 'counters.spentAmount': FieldValue.increment(pg.amount) });
+    programCounterIncInTx(t, db, FieldValue, pg.programId, { spentAmount: pg.amount }, { seed: pg.grantId });
     t.create(db.collection(LEDGER).doc(`spend_${orderId}_${pg.grantId}`), {
       type: 'spend', uid, programId: pg.programId, grantId: pg.grantId, amount: pg.amount,
       byBucket: pg.byBucket, orderId, actor: uid, at: FieldValue.serverTimestamp(),
@@ -464,13 +525,10 @@ function commitIncentiveRefundInTx(t, db, admin, ctx, { actor, nowMs }) {
         remaining: (Number.isSafeInteger(g.remaining) ? g.remaining : 0) + e.pg.amount,
         buckets, status: 'active', updatedAt: FieldValue.serverTimestamp(),
       });
-      t.update(db.collection(PROGRAMS).doc(e.pg.programId), { 'counters.spentAmount': FieldValue.increment(-e.pg.amount) });
+      programCounterIncInTx(t, db, FieldValue, e.pg.programId, { spentAmount: -e.pg.amount }, { seed: e.pg.grantId });
       restored += e.pg.amount;
     } else if (g) {
-      t.update(db.collection(PROGRAMS).doc(e.pg.programId), {
-        'counters.spentAmount': FieldValue.increment(-e.pg.amount),
-        'counters.expiredAmount': FieldValue.increment(e.pg.amount),
-      });
+      programCounterIncInTx(t, db, FieldValue, e.pg.programId, { spentAmount: -e.pg.amount, expiredAmount: e.pg.amount }, { seed: e.pg.grantId });
     }
     t.create(e.ledgerRef, {
       type: ok ? 'refund' : 'refund_forfeit', uid: ctx.uid, programId: e.pg.programId, grantId: e.pg.grantId,
@@ -806,7 +864,7 @@ function attachIncentives(exportsObj, deps) {
       t.update(grantRef, { status: 'revoked', remaining: 0, buckets: zero, revokedBy: actor, revokeReason: reason, updatedAt: ts() });
       if (rem > 0) {
         t.update(db.collection('users').doc(gd.uid), { incentiveBalance: FieldValue.increment(-rem), incentiveUpdatedAt: ts() });
-        t.update(db.collection(PROGRAMS).doc(gd.programId), { 'counters.revokedAmount': FieldValue.increment(rem), updatedAt: ts() });
+        programCounterIncInTx(t, db, FieldValue, gd.programId, { revokedAmount: rem }, { seed: grantId, extra: { updatedAt: ts() } });
       }
       t.create(db.collection(LEDGER).doc(`revoke_${grantId}`), {
         type: 'revoke', uid: gd.uid, programId: gd.programId, grantId, amount: rem, actor, reason, at: ts(),
@@ -834,7 +892,7 @@ function attachIncentives(exportsObj, deps) {
       t.update(grantRef, { status: 'expired', remaining: 0, buckets: zero, updatedAt: ts() });
       if (rem > 0) {
         t.update(db.collection('users').doc(gd.uid), { incentiveBalance: FieldValue.increment(-rem), incentiveUpdatedAt: ts() });
-        t.update(db.collection(PROGRAMS).doc(gd.programId), { 'counters.expiredAmount': FieldValue.increment(rem), updatedAt: ts() });
+        programCounterIncInTx(t, db, FieldValue, gd.programId, { expiredAmount: rem }, { seed: grantRef.id, extra: { updatedAt: ts() } });
       }
       t.create(db.collection(LEDGER).doc(`expire_${grantRef.id}`), {
         type: 'expire', uid: gd.uid, programId: gd.programId, grantId: grantRef.id, amount: rem, actor: 'system', at: ts(),
@@ -900,6 +958,7 @@ module.exports = {
   attachIncentives, validateProgram, evaluateEligibility, parseBirthDate, ageAt, hasCarProfile,
   frozenPatch, withFrozen,
   tashkentDayKey, grantIdOf, STAGES, SPECIAL_PROGRAM_IDS, isSpecialProgram,
+  programCounterIncInTx, readProgramCounters, counterShardOf, PROGRAM_COUNTERS, COUNTER_SHARDS,
   computeIncentivePlan, normCategory, readActiveGrantsInTx, applyIncentiveSpendInTx,
   REGION_BUDGETS, DEFAULT_REGION_BUDGET, MAX_REGION_BUDGET, NO_REGION_KEY, regionKeyOf, regionBudgetOf, regionAllows,
   readRegionBudgetInTx, applyRegionGrantInTx, isComboBucket, comboBucketOf,

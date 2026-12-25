@@ -90,6 +90,9 @@ async function setConfig(cfg, reason = 'тест созламаси') {
   const cur = (await get(`incentive_programs/${fb.CONFIG_ID}`)) || {};
   return call('adminSetFamilyBonusConfig', { config: cfg, reason, baseVersion: cur.version || 0 }, SA);
 }
+/** M2: конфиг ҳужжати охирги ёзилган вақти (грант/сарф уни ЁЗМАСЛИГИ керак — hotspot). */
+const cfgWriteMs = async () => (await db.doc(`incentive_programs/${fb.CONFIG_ID}`).get()).updateTime.toMillis();
+const adminCounters = async () => (await call('adminGetFamilyBonusConfig', {}, SA)).counters;
 async function profileWrite(id, patch) {
   const ref = db.doc(`users/${id}`);
   const before = await ref.get();
@@ -157,14 +160,17 @@ async function main() {
   await check('R1 янги + тасдиқ + 17 ёш (бугун) → 50 000, configVersion, ledger, counters, хабар', async () => {
     await baseSeed();
     await setConfig(cfgOf());
+    const w0 = await cfgWriteMs();
     await newUser(RA, { ...VERIFIED(RA), birthDate: birthYearsAgo(17) });
     const g = await get(`incentive_grants/ava_reg_${RA}`);
     assert.deepStrictEqual([g.amount, g.remaining, g.bonusKind, g.programId, g.configVersion, g.buckets, g.status], [50000, 50000, 'registration', fb.CONFIG_ID, 1, { supermarket: 50000 }, 'active']);
     assert.ok(Math.abs(g.expiresAt.toMillis() - (Date.now() + 365 * DAY)) < 60000);
     assert.strictEqual((await get(`users/${RA}`)).incentiveBalance, 50000);
     assert.ok(await get(`incentive_ledger/grant_ava_reg_${RA}`));
-    const c = (await get(`incentive_programs/${fb.CONFIG_ID}`)).counters;
+    const c = await adminCounters();
     assert.deepStrictEqual([c.grantedAmount, c.registration.grantedAmount, c.registration.grantedCount], [50000, 50000, 1]);
+    assert.strictEqual(await cfgWriteMs(), w0, 'M2: грант конфиг ҳужжатини ёзмайди (counter shard)');
+    assert.ok((await db.collection('incentive_program_counters').where('programId', '==', fb.CONFIG_ID).get()).size >= 1);
   });
   await check('R2 триггер такрор (incentiveBalance ёзуви) ва параллел — 1 грант, цикл йўқ', async () => {
     logs = [];
@@ -263,6 +269,7 @@ async function main() {
     await newUser(CA, { ...VERIFIED(CA), birthDate: birthYearsAgo(40) });
     await newUser(CB, { ...VERIFIED(CB), birthDate: birthYearsAgo(38) });
     await profileWrite(CA, { carPlate: '90 a 123 bc' });
+    const w0 = await cfgWriteMs();
     await profileWrite(CB, { carPlate: '90A123BC' });
     const cl = await get('car_bonus_plates/90A123BC');
     assert.deepStrictEqual([cl.personKey, cl.status], [CA, 'claimed']);
@@ -276,6 +283,9 @@ async function main() {
     const r2 = await call('insuranceSubmitServiceReport', { centerId: 'ava_gurlan', date: today, plates: ['90A123BC'] }, SA);
     assert.strictEqual(r2.results[0].carBonus, 'duplicate');
     assert.strictEqual((await db.collection('incentive_ledger').where('grantId', '==', 'ava_car_90A123BC').get()).size, 1);
+    const c = await adminCounters();
+    assert.deepStrictEqual([c.car.claimedCount, c.car.grantedAmount, c.car.grantedCount], [1, 20000, 1]);
+    assert.strictEqual(await cfgWriteMs(), w0, 'M2: даъво/грант конфигни ёзмайди');
   });
   await check('C2 даъвосиз рақам → no_claim; эски суғурта бонусли рақам → not_eligible', async () => {
     const today = h.dateKeyOf(Date.now());
@@ -321,6 +331,7 @@ async function main() {
     await seedGrant(`ava_reg_${SU}`, SU, { amount: 50000, buckets: { supermarket: 50000 } });
     await db.doc('incentive_programs/relative_link').set({ kind: 'relative_link', key: 'relative_link', stage: 'public', counters: { spentAmount: 0 } });
     await seedGrant(`relative_link_${SU}_x`, SU, { amount: 50000, buckets: { supermarket: 50000 }, programId: 'relative_link' });
+    const w0 = await cfgWriteMs();
     const r = await placeSm([{ productId: 'beef_lean_1', qty: 1 }, { productId: 'soda_cola_1', qty: 3 }], { useIncentive: true });
     smOrder = r.orderId;
     // товар 116 000 → 50% = 58 000 (аввал: 2 грант × 100% → 100 000); етказиш ва тортиш ушлаб туриши — ҳамёндан
@@ -329,6 +340,9 @@ async function main() {
     const o = await get(`orders/${r.orderId}`);
     assert.strictEqual(o.incentiveGrants.reduce((s, x) => s + x.amount, 0), 58000);
     assert.strictEqual((await get(`users/${SU}`)).incentiveBalance, 42000);
+    const fam = o.incentiveGrants.filter((x) => x.programId === fb.CONFIG_ID).reduce((s2, x) => s2 + x.amount, 0);
+    assert.strictEqual((await adminCounters()).spentAmount, fam, 'M2: сарф shard ҳужжатларида');
+    assert.strictEqual(await cfgWriteMs(), w0, 'M2: буюртма конфигни ёзмайди');
   });
   await check('S2 бекор → грантлар қайтади; иккинчи марта — қўшилмайди; муддати ўтган грант — куяди (refund_forfeit)', async () => {
     const o = await get(`orders/${smOrder}`);
@@ -336,6 +350,7 @@ async function main() {
     await db.doc(`incentive_grants/${expiredGrant}`).update({ expiresAt: TS.fromMillis(Date.now() - 1000) });
     const ref = db.doc(`orders/${smOrder}`);
     const before = await ref.get();
+    const w0 = await cfgWriteMs();
     await ref.update({ status: 'cancelled' });
     const after = await ref.get();
     await run(() => fns.onSupermarketOrderCancelStock.run({ before, after }, { params: { orderId: smOrder } }));
@@ -346,6 +361,10 @@ async function main() {
     const after2 = await ref.get();
     await run(() => fns.onSupermarketOrderCancelStock.run({ before, after: after2 }, { params: { orderId: smOrder } }));
     assert.strictEqual((await get(`users/${SU}`)).incentiveBalance, 42000 + (58000 - lost));
+    assert.strictEqual(await cfgWriteMs(), w0, 'M2: бекор конфигни ёзмайди');
+    const c = await adminCounters();
+    const famLost = o.incentiveGrants.filter((x) => x.programId === fb.CONFIG_ID && x.grantId === expiredGrant).reduce((s2, x) => s2 + x.amount, 0);
+    assert.deepStrictEqual([c.spentAmount, c.expiredAmount], [famLost, famLost]);
   });
   await check('S3 энг кам буюртма (конфигдан, сарф пайтида — Q6): товар < min → оилавий грант ишлатилмайди, эскиси ишлайди', async () => {
     const c = cfgOf(); c.spend.minOrderAmount = 500000;
@@ -395,14 +414,16 @@ async function main() {
     await db.doc(`users/${X}`).set({ role: 'user', name: 'X' });
     await seedGrant(`ava_reg_${X}`, X, { amount: 50000, buckets: { supermarket: 50000 } });
     await seedGrant(`relative_link_${X}_y`, X, { amount: 10000, buckets: { supermarket: 10000 } });
-    const f0 = ((await get(`incentive_programs/${fb.CONFIG_ID}`)).counters || {}).forfeitedAmount || 0;
+    const f0 = (await adminCounters()).forfeitedAmount;
+    const w0 = await cfgWriteMs();
     const a = await fb.forfeitActiveIncentiveGrants(db, admin, [X, X.slice(3)], 'del_1');
     const b = await fb.forfeitActiveIncentiveGrants(db, admin, [X, X.slice(3)], 'del_1');
     assert.deepStrictEqual([a.grants, a.amount, b.grants, b.amount], [2, 60000, 0, 0]);
     assert.strictEqual((await get(`users/${X}`)).incentiveBalance, 0);
     assert.strictEqual((await get(`incentive_grants/ava_reg_${X}`)).status, 'forfeited');
     assert.strictEqual((await db.collection('incentive_ledger').where('uid', '==', X).where('type', '==', 'forfeit_account').get()).size, 2);
-    assert.strictEqual((await get(`incentive_programs/${fb.CONFIG_ID}`)).counters.forfeitedAmount, f0 + 60000);
+    assert.strictEqual((await adminCounters()).forfeitedAmount, f0 + 60000);
+    assert.strictEqual(await cfgWriteMs(), w0, 'M2: куйиш конфигни ёзмайди');
   });
 
   // ══════════ Ўтиш воситаси (C) ══════════

@@ -53,7 +53,7 @@ class SellOfferScreen extends StatelessWidget {
             color: _brown,
             child: const Text(
               'Платформага таклиф юборсангиз — қабул пунктида вазн бўйича '
-              'қабул қилинади, сумма кошелёкка ёзилади.',
+              'қабул қилинади, сумма ҳисобга ёзилади.',
               style: TextStyle(fontSize: 14, height: 1.45),
             ),
           ),

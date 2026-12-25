@@ -253,9 +253,10 @@ void main() {
     }
     expect(cy['dating_birth_hint'], 'Танишув бўлими 18 ёшдан катталар учун. Кўриш учун туғилган кунингизни киритинг.');
     expect(la['dating_birth_hint'], 'Tanişuv bölimi 18 yoşdan kattalar uçun. Köriş uçun tuğilgan kuningizni kiriting.');
-    expect(cy['wlt_wd_birth_required'], 'Пул ечиш учун туғилган кунингизни киритинг');
-    expect(la['wlt_wd_birth_required'], 'Pul yeçiş uçun tuğilgan kuningizni kiriting');
-    expect(ru['wlt_wd_birth_required'], 'Для вывода денег укажите дату рождения');
+    // Эга 2026-12-25: «ҳамён/пул ечиш» → «ҳисоб-китоб/қолдиқни қайтариш».
+    expect(cy['wlt_wd_birth_required'], 'Қолдиқни қайтариш учун туғилган кунингизни киритинг');
+    expect(la['wlt_wd_birth_required'], 'Qoldiqni qaytariş uçun tuğilgan kuningizni kiriting');
+    expect(ru['wlt_wd_birth_required'], 'Для возврата остатка укажите дату рождения');
     expect(cy['birth_req_enter'], 'Киритиш');
   });
 }

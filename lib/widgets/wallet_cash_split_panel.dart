@@ -67,7 +67,7 @@ class _WalletCashSplitPanelState extends State<WalletCashSplitPanel> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              '💳 Кошелёк',
+              '💳 Ҳисоб',
               style: TextStyle(
                 fontSize: AppText.bodyMedium,
                 fontWeight: FontWeight.bold,
@@ -99,7 +99,7 @@ class _WalletCashSplitPanelState extends State<WalletCashSplitPanel> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Ортиқча қайтим кошелёкка ёзилади.',
+              'Ортиқча қайтим ҳисобга ёзилади.',
               style: TextStyle(
                 fontSize: AppText.labelTiny,
                 color: Colors.grey.shade600,
@@ -108,7 +108,7 @@ class _WalletCashSplitPanelState extends State<WalletCashSplitPanel> {
             if (eff > 0 || change > 0) ...[
               const SizedBox(height: 4),
               Text(
-                'Тўловдан кейин кошелёкда: ${formatMoney(postPayment)}',
+                'Тўловдан кейин ҳисобда: ${formatMoney(postPayment)}',
                 style: TextStyle(
                   fontSize: AppText.labelTiny,
                   color: Colors.blue.shade800,

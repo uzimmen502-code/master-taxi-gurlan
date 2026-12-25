@@ -60,7 +60,8 @@ void main() {
       }
       expect(a, 360);
       // 216 (тасдиқланган қоралама) + 1 «менга иш керак» (эга 2026-12-23, иш излаш — «Менга иш керак» контексти).
-      expect(b + (pay['words'] as List).length, 217, reason: 'тўлов умумий иборалари В бўлимидаги саволга кўчди');
+      // + 2 «ҳисоб китоб», «ҳисобни тўлдириш» (эга 2026-12-25: «Ҳамён» → «Ҳисоб-китоб»; эски «ҳамён» сўзлари сақланган).
+      expect(b + (pay['words'] as List).length, 219, reason: 'тўлов умумий иборалари В бўлимидаги саволга кўчди');
       expect(amb.length - 1, 22);
       expect(d, 42);
     });
@@ -182,6 +183,15 @@ void main() {
     });
 
     test('«Ходим керак» → вакансия ҚЎШИШ шакли', () => _target(_open('Ходим керак'), 'vacancy.add'));
+
+    // Эга 2026-12-25: «Ҳамён» → «Ҳисоб-китоб». Янги сўзлар ҳам, эски «ҳамён» ҳам шу экранни очади.
+    test('«Ҳисоб-китоб» / «ҳисоб китоб» / эски «ҳамён» → wallet.home', () {
+      for (final q in ['Ҳисоб-китоб', 'ҳисоб китоб', 'hisob kitob', 'расчёты', 'Ҳисобни тўлдириш', 'пополнить баланс', 'ҳамён', 'кошелёк']) {
+        final r = _r.resolve(q);
+        expect(r, isA<RobotOpen>(), reason: '«$q» → ${r.runtimeType}');
+        expect((r as RobotOpen).target.id, 'wallet.home', reason: q);
+      }
+    });
 
     test('«Такси» → транспорт тури саволи', () {
       expect(_ask('Такси').choices.map((c) => c.open!.target.id), ['local_taxi.home', 'intercity.search', 'marshrut.home']);

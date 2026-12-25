@@ -875,7 +875,7 @@ void main() {
       expect(SplashAdOrderView.fromMap(const {'orderId': 'a', 'placement': 'home_top_ticker', 'caption': 'c'}).caption, 'c');
     });
 
-    testWidgets('маблағ етмаса — тўлов тугмаси йўқ, «Ҳамённи тўлдириш» етишмаётган сумма билан; баланс тури ёзилган (эга 2026-11-29)',
+    testWidgets('маблағ етмаса — тўлов тугмаси йўқ, «Ҳисобни тўлдириш» етишмаётган сумма билан; баланс тури ёзилган (эга 2026-11-29)',
         (t) async {
       final topUps = <int>[];
       final svc = await open(t, _FakeBuy(balance: 1000), onTopUp: (_, missing) => topUps.add(missing));
@@ -884,7 +884,7 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text(SplashBuyTexts.of('insufficient', 'uz_Cyrl')), findsOneWidget);
       expect(find.text(SplashBuyTexts.of('balanceNote', 'uz_Cyrl')), findsOneWidget);
-      expect(find.textContaining('Ҳамёнда (асосий баланс)'), findsOneWidget);
+      expect(find.textContaining('Ҳисобда (асосий баланс)'), findsOneWidget);
       expect(find.byKey(SplashAdPurchaseScreen.payKey), findsNothing);
       // 1 кун × 1 туман × 20 000 − 1 000 = 19 000 етишмайди.
       expect(find.text(SplashBuyTexts.of('missing', 'uz_Cyrl', n: formatMoney(19000))), findsOneWidget);
@@ -894,7 +894,7 @@ void main() {
       expect(svc.purchases, isEmpty);
     });
 
-    testWidgets('маблағ етарли — «Ҳамённи тўлдириш» йўқ, тўлов тугмаси бор', (t) async {
+    testWidgets('маблағ етарли — «Ҳисобни тўлдириш» йўқ, тўлов тугмаси бор', (t) async {
       await open(t, _FakeBuy());
       await t.enterText(find.byKey(SplashAdPurchaseScreen.textKey), 'Нон');
       await t.tap(find.byKey(SplashAdPurchaseScreen.quoteKey));

@@ -32,6 +32,9 @@ const S1 = '998913100011'; // ўзи рўйхатдан ўтган, кейин �
 const S2 = '998913100012'; // ўзи рўйхатдан ўтган (рухсатсиз)
 const L1 = '998913100021'; // чиқиб кетган → қайта рухсат
 const NOUSER = '998913109999';
+const PG0 = '998913100030'; // телефон дарвозаси: ўчиқ пайтида созлайди
+const PG1 = '998913100031'; // дарвоза ёқилган, рақами тасдиқланмаган
+const PG2 = '998913100032'; // дарвоза ёқилган, рақами тасдиқланган
 const ALL = ['food', 'household_chem'];
 const ctxOf = (p) => ({ auth: { uid: `uid_${p}`, token: { phone_number: `+${p}` } } });
 const call = (name, data, who) => fns[name].run(data, who ? ctxOf(who) : {});
@@ -331,6 +334,52 @@ async function main() {
     await grant(PLAIN, { directions: ['food'] });
     const pl = (await call('adminListSmPartners', {}, ADMIN)).partners.find((x) => x.partnerId === PLAIN);
     assert.deepStrictEqual([pl.grantedByAdmin, pl.setupDone, pl.needsSetup, pl.state, pl.address], [true, false, true, 'offer_update', '']);
+  });
+
+  await check('G16 телефон дарвозаси (рўйхатдан ўтишдагидек): ўчиқ — созлаш ўтади; public + тасдиқланмаган рақам — PHONE_NOT_VERIFIED ва ҲЕЧ НАРСА ёзилмайди; тасдиқланган — ўтади', async () => {
+    try {
+      for (const u of [PG0, PG1, PG2]) {
+        await db.doc(`users/${u}`).set({ role: 'user', districtId: 'gurlan' });
+        await grant(u, { directions: ['food'] });
+      }
+      // Дарвоза ўчиқ: ҳужжат йўқ (= off) ва gateStage:'off' — тасдиқланмаган рақам ҳам созлайди / таҳрирлайди.
+      assert.strictEqual(await exists('settings/phone_verification'), false);
+      assert.deepStrictEqual([(await get(`users/${PG0}`)).phoneVerified, (await setup(PG0)).changed], [undefined, true]);
+      await db.doc('settings/phone_verification').set({ gateStage: 'off' });
+      assert.strictEqual((await setup(PG0, { address: 'Дарвоза ўчиқ, 1-уй' }, {})).changed, true);
+
+      // Дарвоза ёқилган (public) + тасдиқланмаган: рад, ҳужжат / тарих / аудит ўзгармайди.
+      await db.doc('settings/phone_verification').set({ gateStage: 'public' });
+      const before = await get(`sm_partners/${PG1}`);
+      const setupAudits = (await audits('sm_partner_setup')).length;
+      const e = await setup(PG1).then(() => null, (x) => x);
+      assert.deepStrictEqual([e && e.code, e && e.details && e.details.code], ['failed-precondition', 'PHONE_NOT_VERIFIED']);
+      // Бошқа рақам тасдиқланган белги — етарли эмас (тасдиқланган рақам = ҳисоб рақами бўлиши шарт).
+      await db.doc(`users/${PG1}`).set({ phoneVerified: true, phoneVerifiedPhone: PG2 }, { merge: true });
+      await expectCode(setup(PG1), 'PHONE_NOT_VERIFIED');
+      const after = await get(`sm_partners/${PG1}`);
+      assert.deepStrictEqual(
+        [after.version, after.setupDone, 'acceptance' in after, 'address' in after, 'companyName' in after, after.updatedBy, await exists(`sm_partners/${PG1}/history/v${before.version + 1}`)],
+        [before.version, false, false, false, false, ADMIN, false],
+      );
+      assert.strictEqual((await audits('sm_partner_setup')).length, setupAudits);
+      assert.deepStrictEqual((await call('getSupermarketAccess', {}, PG1)).grant, { byAdmin: true, needsSetup: true });
+      await expectCode(upsert(PG1, 'k-1', 'potato'), 'PARTNER_NOT_APPROVED');
+      // Аввал созлаган, тасдиқланмаган ҳамкорнинг таҳрири ҳам рад — манзил ўзгармайди.
+      await expectCode(setup(PG0, { address: 'Дарвозадан кейин, 2-уй' }, {}), 'PHONE_NOT_VERIFIED');
+      assert.strictEqual((await get(`sm_partners/${PG0}`)).address, 'Дарвоза ўчиқ, 1-уй');
+
+      // Дарвоза ёқилган + тасдиқланган: ўтади.
+      await db.doc(`users/${PG2}`).set({ phoneVerified: true, phoneVerifiedPhone: PG2, phoneVerifiedMethod: 'telegram_contact' }, { merge: true });
+      const ok = await setup(PG2);
+      const d = await get(`sm_partners/${PG2}`);
+      assert.deepStrictEqual([ok.changed, ok.state, d.setupDone, d.acceptance.offerVersion, d.address], [true, 'active', true, PARTNER_OFFER_VERSION, 'Бозор кўчаси, 7-дўкон']);
+      // Рад этилган ҳамкор ўз рақамини тасдиқлагач — у ҳам ўтади.
+      await db.doc(`users/${PG1}`).set({ phoneVerified: true, phoneVerifiedPhone: PG1 }, { merge: true });
+      assert.deepStrictEqual([(await setup(PG1)).changed, (await get(`sm_partners/${PG1}`)).version], [true, before.version + 1]);
+    } finally {
+      await db.doc('settings/phone_verification').delete();
+    }
   });
 
   const failed = results.filter((x) => !x).length;

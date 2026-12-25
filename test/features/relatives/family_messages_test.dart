@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:ava_gurlan/features/assistant/digest/ava_digest_model.dart';
 import 'package:ava_gurlan/features/assistant/floating/ava_bubble_messages.dart';
+import 'package:ava_gurlan/features/relatives/data/family_api.dart';
 import 'package:ava_gurlan/features/relatives/data/family_messages_api.dart';
 import 'package:ava_gurlan/features/relatives/screens/family_message_compose_screen.dart';
 import 'package:ava_gurlan/features/relatives/screens/family_message_screen.dart';
@@ -15,6 +16,7 @@ import 'package:ava_gurlan/features/relatives/screens/relatives_screen.dart';
 import 'package:ava_gurlan/models/relative_event.dart';
 import 'package:ava_gurlan/models/relative_person.dart';
 import 'package:ava_gurlan/models/tree_link_invite.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -46,7 +48,17 @@ class FakeMessagesApi implements FamilyMessagesApi {
   @override
   Future<Map<String, dynamic>> preview(Map<String, dynamic> args) => _do('preview', args, previewResult);
   @override
-  Future<Map<String, dynamic>> send(Map<String, dynamic> args) => _do('send', args, {'ok': true, 'messageId': 'm9'});
+  Future<Map<String, dynamic>> send(Map<String, dynamic> args) async {
+    final e = sendError;
+    if (e != null) {
+      calls.add(('send', args));
+      throw e;
+    }
+    return _do('send', args, {'ok': true, 'messageId': 'm9'});
+  }
+
+  /// Сервер хатоси (масалан, §17в FAMILY_MSG_DAILY_LIMIT) — `send` шуни отади.
+  Object? sendError;
   @override
   Future<Map<String, dynamic>> update(Map<String, dynamic> args) => _do('update', args);
   @override
@@ -450,6 +462,30 @@ void main() {
       expect([at.year, at.month, at.day, at.hour], [next.year, next.month, next.day, 12]);
       expect(s['timeKnown'], false);
       expect(s['place'], {'text': 'Уй'});
+    });
+
+    testWidgets('§17в кунлик чегара (FAMILY_MSG_DAILY_LIMIT): сервер матни фойдаланувчи тилида, экран ёпилмайди, код кўрсатилмайди',
+        (t) async {
+      final next = DateTime.now().add(const Duration(days: 20));
+      final (m, _) = await pumpCompose(t, prefill: FamilyComposePrefill(type: 'wedding', title: 'Тўй', date: next, place: 'Уй'));
+      m.sendError = FirebaseFunctionsException(code: 'resource-exhausted', message: 'x', details: {
+        'code': 'FAMILY_MSG_DAILY_LIMIT',
+        'limit': 50,
+        'messages': {
+          'uz_Cyrl': 'Бугунги оилавий хабарлар чегарасига етдингиз. Эртага қайта юборинг.',
+          'uz_Latn': 'Bugungi oilaviy xabarlar çegarasiga yetdingiz. Ertaga qayta yuboring.',
+          'ru': 'Достигнут дневной лимит семейных сообщений. Отправьте завтра.',
+        },
+      });
+      await t.tap(_k('fam_msg_submit'));
+      await t.pumpAndSettle();
+      expect(m.callsOf('send').length, 1);
+      expect(find.text('Бугунги оилавий хабарлар чегарасига етдингиз. Эртага қайта юборинг.'), findsOneWidget);
+      expect(find.textContaining('FAMILY_MSG_DAILY_LIMIT'), findsNothing);
+      expect(_k('fam_msg_submit'), findsOneWidget, reason: 'ёзиш экрани очиқ қолади');
+      expect(familyErrorCode(m.sendError!), 'FAMILY_MSG_DAILY_LIMIT');
+      expect(familyServerMessage(m.sendError!, 'ru'), 'Достигнут дневной лимит семейных сообщений. Отправьте завтра.');
+      expect(familyServerMessage(m.sendError!, 'uz_Latn'), startsWith('Bugungi'));
     });
 
     testWidgets('таҳрир: фақат ўзгарган майдон + expectedVersion; ўзгариш йўқ — серверга бормайди', (t) async {

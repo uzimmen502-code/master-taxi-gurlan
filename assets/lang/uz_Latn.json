@@ -9089,5 +9089,8 @@
   "digest_w_fam_bd_today": "Bugun {name}ning tuğilgan kuni",
   "digest_w_fam_cer": "«{title}» — {days} kundan keyin",
   "digest_w_fam_cer_today": "«{title}» — bugun",
-  "ava_msg_family": "Oilaviy xabarlar: {n} ta yangi"
+  "ava_msg_family": "Oilaviy xabarlar: {n} ta yangi",
+  "birth_notice_title": "Muhim eslatma!",
+  "birth_notice_body": "Tuğilgan kun sanasini töğri kiritiş — oila şajarasini töğri şakllantiriş, qarindoşlar bilan boğlaniş, oilaviy tadbirlardan xabardor böliş hamda Ilova bonuslari va imtiyozlaridan töliq foydalaniş şartidir.",
+  "birth_notice_request": "Iltimos, tuğilgan kuningiz, oyingiz va yilingizni aniq körsating."
 }

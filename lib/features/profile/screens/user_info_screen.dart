@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
+import '../../../core/widgets/birth_date_important_notice.dart';
 import '../../../l10n/app_localizations.dart';
 import '../controllers/profile_controller.dart';
 import '../widgets/language_settings_tile.dart';
@@ -108,6 +109,15 @@ class _UserInfoScreenState extends State<UserInfoScreen> {
   }
 
   Future<void> _pickBirthDate(ProfileController c) async {
+    // Сана ҳали киритилмаган фойдаланувчи — календардан олдин «Муҳим эслатма!» (эга 2026-12-25; бир марта).
+    if (c.birthDate.trim().isEmpty) {
+      final pending = await birthDateNoticePending();
+      if (!mounted) return;
+      if (pending) {
+        await showBirthDateImportantNotice(context);
+        if (!mounted) return;
+      }
+    }
     final loc = AppLocalizations.of(context)!;
     final now = DateTime.now();
     final initial = _parseBirthDate(c.birthDate) ?? DateTime(now.year - 25);

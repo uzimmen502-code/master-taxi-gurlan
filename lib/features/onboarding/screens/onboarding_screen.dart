@@ -11,6 +11,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../../repositories/user_repository.dart';
 import '../controllers/onboarding_controller.dart';
 import '../widgets/birth_date_input_formatter.dart';
+import '../../../core/widgets/birth_date_important_notice.dart';
 import '../widgets/device_binding_conflict_sheet.dart';
 import '../../../repositories/device_binding_repository.dart';
 import '../../qr_login/screens/qr_web_login_screen.dart';
@@ -56,6 +57,10 @@ class _OnboardingViewState extends State<_OnboardingView> {
   final _phoneCtrl = TextEditingController();
   final _birthDateCtrl = TextEditingController();
 
+  /// Туғилган сана майдони: биринчи марта танланганда «Муҳим эслатма!» (эга 2026-12-25; қурилмада бир марта).
+  final _birthFocus = FocusNode();
+  bool _birthNoticeChecked = false;
+
   bool _isLoading = false;
 
   @override
@@ -66,6 +71,15 @@ class _OnboardingViewState extends State<_OnboardingView> {
     _birthDateCtrl.addListener(() => context
         .read<OnboardingController>()
         .setBirthDate(_birthDateCtrl.text));
+    _birthFocus.addListener(_onBirthFocus);
+  }
+
+  /// Санани киритишдан ОЛДИН эслатма: майдон фокус олганда (босиш ёки клавиатурадаги «кейинги»). Эслатма
+  /// ёпилгач фокус майдонга қайтади. Аввал кўрилган бўлса — фокусга тегилмайди.
+  Future<void> _onBirthFocus() async {
+    if (!_birthFocus.hasFocus || _birthNoticeChecked) return;
+    _birthNoticeChecked = true;
+    await showBirthDateNoticeBeforeTyping(context, _birthFocus);
   }
 
   void _enforcePhonePrefix() {
@@ -81,6 +95,7 @@ class _OnboardingViewState extends State<_OnboardingView> {
     _nameCtrl.dispose();
     _phoneCtrl.dispose();
     _birthDateCtrl.dispose();
+    _birthFocus.dispose();
     super.dispose();
   }
 
@@ -378,6 +393,7 @@ class _OnboardingViewState extends State<_OnboardingView> {
                 const SizedBox(height: 8),
                 _field(
                   controller: _birthDateCtrl,
+                  focusNode: _birthFocus,
                   hint: loc.translate('ob_birth_input_hint'),
                   icon: Icons.cake_outlined,
                   inputType: TextInputType.number,
@@ -506,9 +522,11 @@ class _OnboardingViewState extends State<_OnboardingView> {
     required IconData icon,
     required TextInputType inputType,
     List<TextInputFormatter>? formatters,
+    FocusNode? focusNode,
   }) {
     return TextField(
       controller: controller,
+      focusNode: focusNode,
       keyboardType: inputType,
       inputFormatters: formatters,
       style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: _ink),

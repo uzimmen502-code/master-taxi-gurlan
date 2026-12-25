@@ -3,9 +3,11 @@ import 'package:flutter/services.dart';
 
 import '../../../core/utils/formatters.dart';
 import '../../car_insurance/car_insurance_service.dart';
+import '../services/admin_family_bonus_service.dart';
 import '../services/admin_incentives_service.dart';
 import '../utils/finance_approval_result.dart' show financeLangKey;
 import 'ava_family_bonus_panel.dart';
+import 'ava_family_bonus_report_tab.dart';
 import 'car_insurance_admin_screen.dart';
 import 'holiday_admin_screen.dart';
 import 'incentive_programs_admin_screen.dart';
@@ -15,21 +17,56 @@ import 'incentive_programs_admin_screen.dart';
 /// Ёзиш йўллари ўзгармади: рағбат дастурлари, оила бонуслари, машина кампанияси — ўз callable'лари (admin_audit).
 /// Эга 2026-12-24: биринчи варақ — янги «Оилавий бонус» (битта версияли созлама); эски дастурлар варақлари
 /// аввал берилган бонусларни кўриш/бекор қилиш учун қолади («Эски: …»).
-class AvaBonusAdminScreen extends StatelessWidget {
-  const AvaBonusAdminScreen({super.key});
+/// Эга 2026-12-25: иккинчи варақ — «Ҳисоботлар» (энг кўп олганлар, кунлик жадвал, шубҳали ҳолатлар); қатор босилса
+/// «Эски: дастурлар» варағидаги «Фойдаланувчи» қидируви шу рақам билан очилади.
+class AvaBonusAdminScreen extends StatefulWidget {
+  const AvaBonusAdminScreen({super.key, this.familyBonusService, this.programsBuilder});
+
+  /// Тестда фейк; сукут — [AdminFamilyBonusService].
+  final AdminFamilyBonusService? familyBonusService;
+
+  /// Фақат тест учун: «Эски: дастурлар» варағи ўрнига (у Firestore оқимларини тўғридан-тўғри очади).
+  @visibleForTesting
+  final Widget Function(IncentiveUserLookupController lookup)? programsBuilder;
 
   @override
-  Widget build(BuildContext context) => const DefaultTabController(
-        length: 5,
-        child: Scaffold(
-          appBar: _Bar(),
-          body: TabBarView(children: [
-            AvaFamilyBonusPanel(),
-            IncentiveProgramsAdminScreen(),
-            FamilyBonusAdminPanel(),
-            _CarTab(),
-            RegionBudgetsPanel(),
-          ]),
+  State<AvaBonusAdminScreen> createState() => _AvaBonusAdminScreenState();
+}
+
+/// «Эски: дастурлар» варағининг тартиб рақами (варақлар рўйхати билан бирга ўзгаради).
+const _kProgramsTab = 2;
+
+class _AvaBonusAdminScreenState extends State<AvaBonusAdminScreen> {
+  final _lookup = IncentiveUserLookupController();
+
+  @override
+  void dispose() {
+    _lookup.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => DefaultTabController(
+        length: 6,
+        child: Builder(
+          builder: (tabs) => Scaffold(
+            appBar: const _Bar(),
+            body: TabBarView(children: [
+              AvaFamilyBonusPanel(service: widget.familyBonusService),
+              AvaFamilyBonusReportTab(
+                service: widget.familyBonusService,
+                onOpenUser: (phone) {
+                  _lookup.open(phone);
+                  DefaultTabController.of(tabs).animateTo(_kProgramsTab);
+                },
+              ),
+              widget.programsBuilder?.call(_lookup) ??
+                  IncentiveProgramsAdminScreen(lookup: _lookup, familyBonusService: widget.familyBonusService),
+              const FamilyBonusAdminPanel(),
+              const _CarTab(),
+              const RegionBudgetsPanel(),
+            ]),
+          ),
         ),
       );
 }
@@ -49,6 +86,7 @@ class _Bar extends StatelessWidget implements PreferredSizeWidget {
       title: const Text('AVA бонус'),
       bottom: TabBar(isScrollable: true, tabs: [
         Tab(key: const ValueKey('ava_bonus_tab_family_bonus'), text: t('title')),
+        Tab(key: const ValueKey('ava_bonus_tab_reports'), text: t('tabReports')),
         Tab(key: const ValueKey('ava_bonus_tab_programs'), text: old('oldTabPrograms')),
         Tab(key: const ValueKey('ava_bonus_tab_family'), text: old('oldTabRelatives')),
         Tab(key: const ValueKey('ava_bonus_tab_car'), text: old('oldTabCar')),
@@ -151,6 +189,11 @@ class _RegionBudgetsPanelState extends State<RegionBudgetsPanel> {
       Text('Ҳар вилоят учун сукут чегара: ${formatMoney(d.defaultBudget)}. Барча бонуслар (аёллар, машина, қариндош, '
           'турмуш ўртоғи) битта бюджетдан. Ҳали бонус берилмаган вилоят рўйхатда кўринмайди.',
           style: const TextStyle(color: Colors.black54)),
+      const SizedBox(height: 8),
+      // D6 (эга): янги «Оилавий бонус» вилоят жамига қўшилади (сервер фақат ҳисоблагични оширади), лекин чегарага
+      // етганда ўзи тўхтамайди — эски дастурлардан фарқли. 3 тил: варақ ёрлиқлари билан бир хил механизм.
+      Text(familyBonusText(financeLangKey(context), 'regionFamilyNote'),
+          key: const ValueKey('region_budget_family_note'), style: TextStyle(color: Colors.orange.shade900, fontWeight: FontWeight.w600)),
       const SizedBox(height: 12),
       if (d.regions.isEmpty) const Text('Ҳали бирорта бонус берилмаган.'),
       for (final r in d.regions)

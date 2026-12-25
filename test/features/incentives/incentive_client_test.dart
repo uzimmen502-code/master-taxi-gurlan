@@ -232,4 +232,83 @@ void main() {
       expect(s.nearestExpiry!.isAtSameMomentAs(DateTime.utc(2026, 11, 20)), isTrue);
     });
   });
+
+  // Эга 2026-12-25 «тўхтатилган кунлар қайтарилсин»: оилавий бонус грантининг АМАЛДАГИ муддати сервердан
+  // (`getMyIncentiveExpiry`); сақланган `expiresAt` ўтган бўлса ҳам бонус кўринади. Хато бўлса — сақланган қиймат.
+  group('амалдаги муддат (getMyIncentiveExpiry)', () {
+    final now = DateTime.utc(2026, 11, 3);
+    Map<String, dynamic> grant(String id, DateTime exp, Map<String, int> buckets) => {
+          kAutoHubGrantIdKey: id,
+          'status': 'active',
+          'expiresAt': Timestamp.fromDate(exp),
+          'buckets': buckets,
+        };
+
+    test('сақланган муддат ўтган, амалдаги муддат келажакда — бонус ҳисобланади, сана серверники', () {
+      final grants = [
+        grant('fam', DateTime.utc(2026, 11, 1), {'any': 50000}),
+        grant('old', DateTime.utc(2026, 12, 20), {'tire': 100000}),
+      ];
+      expect(autoHubBonusSummary(grants, now).byCategory, {'tire': 100000}, reason: 'оверрайдсиз — эски хулқ');
+      final s = autoHubBonusSummary(grants, now, overrides: {
+        'fam': (expiresAt: DateTime.utc(2026, 12, 2), frozen: false),
+      });
+      expect(s.byCategory, {'any': 50000, 'tire': 100000});
+      expect(s.nearestExpiry!.isAtSameMomentAs(DateTime.utc(2026, 12, 2)), isTrue);
+    });
+
+    test('сарф тўхтаган (frozen) — муддат ўтган кўринса ҳам ёнмайди; сана сервер қайтаргандек', () {
+      final grants = [grant('fam', DateTime.utc(2026, 10, 1), {'any': 50000})];
+      final s = autoHubBonusSummary(grants, now, overrides: {
+        'fam': (expiresAt: DateTime.utc(2026, 11, 2), frozen: true),
+      });
+      expect(s.byCategory, {'any': 50000});
+      expect(s.nearestExpiry!.isAtSameMomentAs(DateTime.utc(2026, 11, 2)), isTrue);
+      final noDate = autoHubBonusSummary(grants, now, overrides: {'fam': (expiresAt: null, frozen: true)});
+      expect(noDate.byCategory, {'any': 50000});
+      expect(noDate.nearestExpiry, isNull);
+    });
+
+    test('амалдаги муддат ҳам ўтган (тўхтамаган) — ҳисобланмайди; бошқа грантга таъсир йўқ', () {
+      final grants = [
+        grant('fam', DateTime.utc(2026, 12, 1), {'any': 50000}),
+        grant('old', DateTime.utc(2026, 12, 20), {'tire': 100000}),
+      ];
+      final s = autoHubBonusSummary(grants, now, overrides: {
+        'fam': (expiresAt: DateTime.utc(2026, 11, 2), frozen: false),
+        'бошқа': (expiresAt: DateTime.utc(2030), frozen: true),
+      });
+      expect(s.byCategory, {'tire': 100000});
+      expect(s.nearestExpiry!.isAtSameMomentAs(DateTime.utc(2026, 12, 20)), isTrue);
+    });
+
+    test('оверрайд санасиз ва тўхтамаган — сақланган қиймат (эски хулқ)', () {
+      final grants = [grant('fam', DateTime.utc(2026, 12, 1), {'any': 50000})];
+      final s = autoHubBonusSummary(grants, now, overrides: {'fam': (expiresAt: null, frozen: false)});
+      expect(s.byCategory, {'any': 50000});
+      expect(s.nearestExpiry!.isAtSameMomentAs(DateTime.utc(2026, 12, 1)), isTrue);
+    });
+
+    test('жавобни ўқиш: {grants:[{grantId, expiresAtMs, frozen}]}; бузуқ қатор ташланади', () {
+      final ms = DateTime.utc(2026, 12, 2).millisecondsSinceEpoch;
+      final m = incentiveExpiryOverrides({
+        'ok': true,
+        'grants': [
+          {'grantId': 'g1', 'expiresAtMs': ms, 'frozen': false},
+          {'grantId': 'g2', 'expiresAtMs': ms, 'frozen': true},
+          {'grantId': 'g3', 'frozen': true},
+          {'grantId': 'g4'},
+          {'expiresAtMs': ms},
+          'бузуқ',
+        ],
+      });
+      expect(m.keys.toSet(), {'g1', 'g2', 'g3'});
+      expect(m['g1']!.expiresAt!.isAtSameMomentAs(DateTime.utc(2026, 12, 2)), isTrue);
+      expect(m['g1']!.frozen, isFalse);
+      expect(m['g2']!.frozen, isTrue);
+      expect(m['g3']!.expiresAt, isNull);
+      expect(incentiveExpiryOverrides(null), isEmpty);
+      expect(incentiveExpiryOverrides({'grants': 'x'}), isEmpty);
+    });
+  });
 }

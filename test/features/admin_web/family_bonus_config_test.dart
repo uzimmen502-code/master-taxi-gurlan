@@ -135,6 +135,88 @@ void main() {
     });
   });
 
+  group('ёш фарқи ва «бир кишига битта машина бонуси» (эга 2026-12-25)', () {
+    test('сукут 15/30/true — сервер юбормаса ҳам (эски жавоб)', () {
+      expect(_def.ageGapParentYears, 15);
+      expect(_def.ageGapGrandparentYears, 30);
+      expect(_def.carOnePerPerson, isTrue);
+      final c = FamilyBonusConfig.fromMap({
+        'relative': {'enabled': true},
+        'car': {'enabled': true, 'amount': 20000},
+      });
+      expect(c.ageGapParentYears, 15);
+      expect(c.ageGapGrandparentYears, 30);
+      expect(c.carOnePerPerson, isTrue);
+      // Сервер `defaults` берса — ўша (fb).
+      final s = FamilyBonusState.fromMap({
+        'defaults': {
+          'relative': {'ageGap': {'parentYears': 16, 'grandparentYears': 32}},
+          'car': {'onePerPerson': false},
+        },
+        'config': {},
+      });
+      expect(s.config.ageGapParentYears, 16);
+      expect(s.config.ageGapGrandparentYears, 32);
+      expect(s.config.carOnePerPerson, isFalse);
+    });
+
+    test('fromMap → toMap: relative.ageGap{parentYears, grandparentYears} ва car.onePerPerson', () {
+      final c = FamilyBonusConfig.fromMap({
+        'relative': {'ageGap': {'parentYears': 18, 'grandparentYears': 36}},
+        'car': {'onePerPerson': false},
+      });
+      expect(c.ageGapParentYears, 18);
+      expect(c.ageGapGrandparentYears, 36);
+      expect(c.carOnePerPerson, isFalse);
+      final m = c.toMap();
+      expect(m['relative']['ageGap'], {'parentYears': 18, 'grandparentYears': 36});
+      expect(m['car']['onePerPerson'], isFalse);
+      expect(_def.toMap()['relative']['ageGap'], {'parentYears': 15, 'grandparentYears': 30});
+      expect(_def.toMap()['car']['onePerPerson'], isTrue);
+    });
+
+    test('чегара 1…100: шартнома хато кодлари', () {
+      expect(familyBonusConfigErrors(const FamilyBonusConfig(ageGapParentYears: 1, ageGapGrandparentYears: 100)), isEmpty);
+      expect(familyBonusConfigErrors(const FamilyBonusConfig(ageGapParentYears: 0)), ['VALIDATION_relative.ageGap.parentYears']);
+      expect(familyBonusConfigErrors(const FamilyBonusConfig(ageGapParentYears: 101)), ['VALIDATION_relative.ageGap.parentYears']);
+      expect(familyBonusConfigErrors(const FamilyBonusConfig(ageGapGrandparentYears: 0)), ['VALIDATION_relative.ageGap.grandparentYears']);
+      expect(familyBonusConfigErrors(const FamilyBonusConfig(ageGapGrandparentYears: 101)), ['VALIDATION_relative.ageGap.grandparentYears']);
+      expect(familyBonusConfigErrors(const FamilyBonusConfig(ageGapParentYears: -1, ageGapGrandparentYears: -1)),
+          ['VALIDATION_relative.ageGap.parentYears', 'VALIDATION_relative.ageGap.grandparentYears']);
+    });
+
+    test('хато коди → матн калити; 3 тилда матн бор', () {
+      expect(familyBonusErrorKey('VALIDATION_relative.ageGap.parentYears'), 'err_relative.ageGap.parentYears');
+      expect(familyBonusErrorKey('VALIDATION_relative.ageGap.grandparentYears'), 'err_relative.ageGap.grandparentYears');
+      expect(familyBonusErrorKey('VALIDATION_relative.ageGap'), 'err_relative.ageGap');
+      expect(familyBonusErrorKey('VALIDATION_car.onePerPerson'), 'err_car.onePerPerson');
+      expect(familyBonusErrorKey('CONFIG_NOT_FOUND'), 'err_config_not_found');
+      for (final k in [
+        'gapHint', 'gapParent', 'gapGrand', 'carOnePerPerson', 'carOneOffHint', 'err_relative.ageGap',
+        'err_relative.ageGap.parentYears', 'err_relative.ageGap.grandparentYears', 'err_car.onePerPerson',
+        'spendStopTitle', 'spendOn', 'spendStopped', 'spendSince', 'spendStopNote', 'spendStopBtn', 'spendResumeBtn',
+        'spendStopConfirmTitle', 'spendResumeConfirmTitle', 'kind_spend_pause', 'spendPausedTag', 'err_config_not_found',
+        'regionFamilyNote',
+      ]) {
+        final all = [for (final l in ['uz_Cyrl', 'uz_Latn', 'ru']) familyBonusText(l, k)];
+        expect(all.toSet().length, 3, reason: k);
+        expect(all, everyElement(isNot(k)), reason: k);
+      }
+    });
+
+    test('тарих: ўзгарган калит → тушунарли ёрлиқ; номаълум калит ўзича қолади', () {
+      expect(familyBonusChangedKeyLabel('uz_Cyrl', 'stage'), 'Босқич');
+      expect(familyBonusChangedKeyLabel('uz_Cyrl', 'relative.ageGap.parentYears'), familyBonusText('uz_Cyrl', 'gapParent'));
+      expect(familyBonusChangedKeyLabel('ru', 'relative.ageGap.grandparentYears'), familyBonusText('ru', 'gapGrand'));
+      expect(familyBonusChangedKeyLabel('uz_Latn', 'car.onePerPerson'), familyBonusText('uz_Latn', 'carOnePerPerson'));
+      expect(familyBonusChangedKeyLabel('uz_Cyrl', 'registration.amount'), 'Рўйхатдан ўтиш бонуси: Сумма, сўм');
+      expect(familyBonusChangedKeyLabel('uz_Cyrl', 'spendPaused'), familyBonusText('uz_Cyrl', 'spendStopTitle'));
+      expect(familyBonusChangedKeyLabel('uz_Cyrl', 'grantsPaused'), familyBonusText('uz_Cyrl', 'pauseTitle'));
+      expect(familyBonusChangedKeyLabel('uz_Cyrl', 'relative.tiers.0.amount'), familyBonusChangedKeyLabel('uz_Cyrl', 'relative.tiers'));
+      expect(familyBonusChangedKeyLabel('uz_Cyrl', 'somethingNew.x'), 'somethingNew.x');
+    });
+  });
+
   group('сервер шакли', () {
     test('fromMap → toMap: шартнома калитлари, бутун сонлар, unlimited да maxCount null', () {
       final raw = {
@@ -163,7 +245,7 @@ void main() {
       expect(FamilyBonusConfig.fromMap({...raw, 'stage': 'pilot'}).stage, 'off', reason: 'эски internal/pilot — ўчиқ');
       expect(m['relative']['maxCount'], isNull);
       expect(m['relative']['relations'], ['spouse', 'son'], reason: 'барқарор тартиб');
-      expect(m['car'], {'enabled': false, 'amount': 20000, 'categories': ['oil', 'tire']});
+      expect(m['car'], {'enabled': false, 'amount': 20000, 'categories': ['oil', 'tire'], 'onePerPerson': true});
       expect(m['registration'], {'enabled': true, 'amount': 50000, 'registeredSinceMs': 1766530800000});
       expect(m['budgetReference'], 200000000000);
     });

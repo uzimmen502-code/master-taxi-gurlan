@@ -33,7 +33,7 @@ const _t = <String, List<String>>{
   'reload': ['Янгилаш', 'Yangilash', 'Обновить'],
   'loadFail': ['Юклаб бўлмади. Қайта уриниб кўринг.', "Yuklab bo'lmadi. Qayta urinib ko'ring.", 'Не удалось загрузить. Попробуйте ещё раз.'],
   // Тўхтатиш / Ёқиш (D6)
-  'pauseTitle': ['Бонус бериш', 'Bonus berish', 'Выдача бонусов'],
+  'pauseTitle': ['Янги бонус бериш', 'Yangi bonus berish', 'Выдача новых бонусов'],
   'statusOn': ['Ёқилган — янги бонуслар берилмоқда', 'Yoqilgan — yangi bonuslar berilmoqda', 'Включена — новые бонусы выдаются'],
   'statusPaused': ['Тўхтатилган — янги бонус берилмайди', 'To\'xtatilgan — yangi bonus berilmaydi', 'Остановлена — новые бонусы не выдаются'],
   'pauseNote': [
@@ -55,6 +55,35 @@ const _t = <String, List<String>>{
   'confirm': ['Тасдиқлаш', 'Tasdiqlash', 'Подтвердить'],
   'pausedDone': ['Бонус бериш тўхтатилди.', "Bonus berish to'xtatildi.", 'Выдача бонусов остановлена.'],
   'resumedDone': ['Бонус бериш ёқилди.', 'Bonus berish yoqildi.', 'Выдача бонусов включена.'],
+  // Сарфлашни тўхтатиш / давом эттириш (эга 2026-12-25: «тўхтатилган кунлар қайтарилсин»)
+  'spendStopTitle': ['Берилган бонусни сарфлаш', 'Berilgan bonusni sarflash', 'Списание выданных бонусов'],
+  'spendOn': ['Ёқилган — бонус буюртмаларда қўлланмоқда', "Yoqilgan — bonus buyurtmalarda qo'llanmoqda", 'Включено — бонус применяется к заказам'],
+  'spendStopped': [
+    'Тўхтатилган — бонус буюртмаларга қўлланмайди',
+    "To'xtatilgan — bonus buyurtmalarga qo'llanmaydi",
+    'Остановлено — бонус к заказам не применяется',
+  ],
+  'spendSince': ['Сарф тўхтатилган вақт: {at}', "Sarf to'xtatilgan vaqt: {at}", 'Списание остановлено с: {at}'],
+  'spendStopNote': [
+    'Тўхтатилганда бонус буюртмаларга қўлланмайди — мижоз ўз пули билан тўлайди. Бекор қилинган буюртмалар бонуси барибир қайтарилади. '
+        'Тўхтатилган кунлар бонус муддатига қайтариб қўшилади (тўлиқ кунгача юқорига яхлитланади) — ҳеч нарса йўқолмайди.',
+    "To'xtatilganda bonus buyurtmalarga qo'llanmaydi — mijoz o'z puli bilan to'laydi. Bekor qilingan buyurtmalar bonusi baribir qaytariladi. "
+        "To'xtatilgan kunlar bonus muddatiga qaytarib qo'shiladi (to'liq kungacha yuqoriga yaxlitlanadi) — hech narsa yo'qolmaydi.",
+    'Пока списание остановлено, бонус к заказам не применяется — клиент платит своими деньгами. Бонус по отменённым заказам всё равно возвращается. '
+        'Дни остановки добавляются обратно к сроку действия бонуса (с округлением вверх до целого дня) — ничего не теряется.',
+  ],
+  'spendStopBtn': ['Сарфлашни тўхтатиш', "Sarflashni to'xtatish", 'Остановить списание'],
+  'spendResumeBtn': ['Сарфлашни давом эттириш', 'Sarflashni davom ettirish', 'Возобновить списание'],
+  'spendStopConfirmTitle': ['Бонус сарфлашни тўхтатасизми?', "Bonus sarflashni to'xtatasizmi?", 'Остановить списание бонусов?'],
+  'spendResumeConfirmTitle': ['Бонус сарфлашни давом эттирасизми?', 'Bonus sarflashni davom ettirasizmi?', 'Возобновить списание бонусов?'],
+  'spendStopConfirmMsg': [
+    'Бонус буюртмаларга қўлланмайди; тўхтатилган кунлар бонус муддатига қайтариб қўшилади.',
+    "Bonus buyurtmalarga qo'llanmaydi; to'xtatilgan kunlar bonus muddatiga qaytarib qo'shiladi.",
+    'Бонус не будет применяться к заказам; дни остановки добавятся обратно к сроку бонуса.',
+  ],
+  'spendResumeConfirmMsg': ['Бонус яна буюртмаларга қўлланади.', "Bonus yana buyurtmalarga qo'llanadi.", 'Бонус снова будет применяться к заказам.'],
+  'spendStoppedDone': ['Бонус сарфлаш тўхтатилди.', "Bonus sarflash to'xtatildi.", 'Списание бонусов остановлено.'],
+  'spendResumedDone': ['Бонус сарфлаш давом эттирилди.', 'Bonus sarflash davom ettirildi.', 'Списание бонусов возобновлено.'],
   // Бюджет (D6)
   'budgetTitle': ['Бюджет ва ҳисоблагичлар', 'Byudjet va hisoblagichlar', 'Бюджет и счётчики'],
   'budgetNote': [
@@ -137,11 +166,26 @@ const _t = <String, List<String>>{
   'rel_grandson': ['Набира (ўғил)', "Nabira (o'g'il)", 'Внук'],
   'rel_granddaughter': ['Набира (қиз)', 'Nabira (qiz)', 'Внучка'],
   'retryDays': ['Тасдиқни кутиш, кун', 'Tasdiqni kutish, kun', 'Ожидание подтверждения, дней'],
+  // Ёш фарқи (эга 2026-12-25)
+  'gapTitle': ['Ёш фарқи', 'Yosh farqi', 'Разница в возрасте'],
+  'gapParent': ['Ота-она боладан камида, йил', 'Ota-ona boladan kamida, yil', 'Родитель старше ребёнка минимум на, лет'],
+  'gapGrand': ['Бобо-буви набирадан камида, йил', 'Bobo-buvi nabiradan kamida, yil', 'Дедушка/бабушка старше внука минимум на, лет'],
+  'gapHint': [
+    'Ота ёки она боласидан, бобо ёки буви набирасидан камида шунча йил катта бўлиши керак. Шартга тўғри келмаган жуфтликка бонус берилмайди — қариндошлик боғланиши эса сақланиб қолади.',
+    "Ota yoki ona bolasidan, bobo yoki buvi nabirasidan kamida shuncha yil katta bo'lishi kerak. Shartga to'g'ri kelmagan juftlikka bonus berilmaydi — qarindoshlik bog'lanishi esa saqlanib qoladi.",
+    'Отец или мать должны быть старше ребёнка, а дедушка или бабушка — старше внука минимум на столько лет. Паре, не прошедшей проверку, бонус не начисляется, но родственная связь сохраняется.',
+  ],
   'carTitle': ['Машина бонуси', 'Mashina bonusi', 'Бонус за машину'],
   'carCats': ['AVA сервисда ишлатилади:', 'AVA servisda ishlatiladi:', 'Тратится в AVA сервисе:'],
   'cat_battery': ['Аккумулятор', 'Akkumulyator', 'Аккумулятор'],
   'cat_oil': ['Мой', 'Moy', 'Масло'],
   'cat_tire': ['Шина', 'Shina', 'Шины'],
+  'carOnePerPerson': ['Бир кишига умрда битта машина бонуси', 'Bir kishiga umrda bitta mashina bonusi', 'Одному человеку — один бонус за машину за всё время'],
+  'carOneOffHint': [
+    'Ўчиқ: ҳар бир тасдиқланган машина учун бонус бир марта берилади — бир нечта машинаси бор киши бир нечта бонус олиши мумкин.',
+    "O'chiq: har bir tasdiqlangan mashina uchun bonus bir marta beriladi — bir nechta mashinasi bor kishi bir nechta bonus olishi mumkin.",
+    'Выключено: бонус выдаётся один раз за каждую подтверждённую машину — человек с несколькими машинами может получить несколько бонусов.',
+  ],
   'spendTitle': ['Сарфлаш', 'Sarflash', 'Списание'],
   'validityDays': ['Бонус муддати, кун', 'Bonus muddati, kun', 'Срок бонуса, дней'],
   'minOrder': ['Энг кам буюртма, сўм (0 — чекловсиз)', "Eng kam buyurtma, so'm (0 — cheklovsiz)", 'Мин. заказ, сум (0 — без ограничения)'],
@@ -170,8 +214,14 @@ const _t = <String, List<String>>{
   'historyFail': ['Тарихни юклаб бўлмади.', "Tarixni yuklab bo'lmadi.", 'Не удалось загрузить историю.'],
   'kind_config': ['созлама', 'sozlama', 'настройка'],
   'kind_pause': ['тўхтатиш/ёқиш', "to'xtatish/yoqish", 'остановка/включение'],
+  'kind_spend_pause': ['сарфни тўхтатиш/давом эттириш', "sarfni to'xtatish/davom ettirish", 'остановка/возобновление списания'],
   'changedKeys': ['Ўзгарган: {keys}', "O'zgargan: {keys}", 'Изменено: {keys}'],
   'pausedTag': ['тўхтатилган', "to'xtatilgan", 'остановлено'],
+  'spendPausedTag': ['сарф тўхтатилган', "sarf to'xtatilgan", 'списание остановлено'],
+  // Тарих: ўзгарган калит ёрлиқлари учун қисқа сўзлар
+  'ck_tiers': ['поғоналар', "pog'onalar", 'ступени'],
+  'ck_since': ['сана', 'sana', 'дата'],
+  'ck_cats': ['туркумлар', 'turkumlar', 'категории'],
   'sum': ['сўм', "so'm", 'сум'],
   // «AVA бонус» экрани варақлари: эски дастурлар — аввал берилганларни кўриш/бекор қилиш учун.
   'oldPrefix': ['Эски', 'Eski', 'Старое'],
@@ -179,6 +229,78 @@ const _t = <String, List<String>>{
   'oldTabRelatives': ['қариндошлар', 'qarindoshlar', 'родственники'],
   'oldTabCar': ['машина эгалари', 'mashina egalari', 'владельцы машин'],
   'oldTabRegions': ['вилоят бюджети', 'viloyat byudjeti', 'бюджет областей'],
+  // «Вилоят бюджети» варағи (D6): оилавий бонус жамига қўшилади, лекин чегарада ўзи тўхтамайди.
+  'regionFamilyNote': [
+    'Янги «Оилавий бонус» ҳам шу вилоят жамига қўшиб ҳисобланади. Лекин вилоят чегарасига етганда «Оилавий бонус» бериш ЎЗ-ЎЗИДАН ТЎХТАМАЙДИ — '
+        'керак бўлса «Оилавий бонус» варағидаги «Тўхтатиш» тугмаси билан ўзингиз тўхтатинг.',
+    "Yangi «Oilaviy bonus» ham shu viloyat jamiga qo'shib hisoblanadi. Lekin viloyat chegarasiga yetganda «Oilaviy bonus» berish O'Z-O'ZIDAN TO'XTAMAYDI — "
+        "kerak bo'lsa «Oilaviy bonus» varag'idagi «To'xtatish» tugmasi bilan o'zingiz to'xtating.",
+    'Новый «Семейный бонус» тоже учитывается в итоге по области. Но при достижении лимита области выдача «Семейного бонуса» САМА НЕ ОСТАНАВЛИВАЕТСЯ — '
+        'при необходимости остановите её вручную кнопкой «Остановить» на вкладке «Семейный бонус».',
+  ],
+  // «Ҳисоботлар» варағи (эга 2026-12-25) — ava_family_bonus_report_tab.dart
+  'tabReports': ['Ҳисоботлар', 'Hisobotlar', 'Отчёты'],
+  'rp_intro': [
+    'Оилавий бонус ҳисоботлари. Рўйхатлар шу ҳисобот функцияси ишга туширилган кундан бошлаб ҳисобланади — ундан олдин берилган бонуслар бу ерда кўринмайди.',
+    "Oilaviy bonus hisobotlari. Ro'yxatlar shu hisobot funksiyasi ishga tushirilgan kundan boshlab hisoblanadi — undan oldin berilgan bonuslar bu yerda ko'rinmaydi.",
+    'Отчёты по семейному бонусу. Списки считаются со дня запуска этой функции отчётов — бонусы, выданные раньше, здесь не видны.',
+  ],
+  'rp_tapHint': [
+    'Қатор босилса — шу рақам «Фойдаланувчи» қидирувида очилади.',
+    "Qator bosilsa — shu raqam «Foydalanuvchi» qidiruvida ochiladi.",
+    'Нажмите на строку — номер откроется в поиске «Пользователь».',
+  ],
+  'rp_top': ['Энг кўп бонус олганлар (50 тагача)', "Eng ko'p bonus olganlar (50 tagacha)", 'Получившие больше всего бонусов (до 50)'],
+  'rp_daily': ['Кунлик жадвал (охирги 30 кун, Тошкент вақти)', 'Kunlik jadval (oxirgi 30 kun, Toshkent vaqti)', 'По дням (последние 30 дней, время Ташкента)'],
+  'rp_dailyHint': ['Суммалар сўмда; қавс ичида — бонуслар сони.', "Summalar so'mda; qavs ichida — bonuslar soni.", 'Суммы в сумах; в скобках — число бонусов.'],
+  'rp_flags': ['Шубҳали ҳолатлар', 'Shubhali holatlar', 'Подозрительные случаи'],
+  'rp_flagsNote': [
+    'Бу белгилар фақат маълумот учун: улар бонусни тўхтатмайди ва ҳеч кимни блокламайди. Қарорни админ ўзи қабул қилади.',
+    "Bu belgilar faqat ma'lumot uchun: ular bonusni to'xtatmaydi va hech kimni bloklamaydi. Qarorni admin o'zi qabul qiladi.",
+    'Эти отметки только для информации: они не останавливают бонус и никого не блокируют. Решение принимает админ.',
+  ],
+  'rp_empty': ['Ҳали маълумот йўқ.', "Hali ma'lumot yo'q.", 'Данных пока нет.'],
+  'rp_retry': ['Қайта уриниш', 'Qayta urinish', 'Повторить'],
+  'rp_more': ['Яна юклаш', 'Yana yuklash', 'Загрузить ещё'],
+  'rp_all': ['Ҳаммаси', 'Hammasi', 'Все'],
+  'rp_day': ['Кун', 'Kun', 'День'],
+  'rp_refunded': ['Қайтарилди', 'Qaytarildi', 'Возвращено'],
+  'rp_lastGrant': ['Охирги бонус', 'Oxirgi bonus', 'Последний бонус'],
+  'rp_times': ['{n} марта', '{n} marta', '{n} раз(а)'],
+  'rp_first': ['биринчи: {at}', 'birinchi: {at}', 'первый: {at}'],
+  'rp_last': ['охирги: {at}', 'oxirgi: {at}', 'последний: {at}'],
+  'rp_plate': ['давлат рақами: {p}', 'davlat raqami: {p}', 'госномер: {p}'],
+  // Сигнал ёрлиқлари ва қисқа изоҳ (сервер сигнал номи бўйича; номаълум сигнал ўз номи билан кўрсатилади)
+  'sig_DEVICE_SHARED': ['Битта қурилма — бир нечта ҳисоб', 'Bitta qurilma — bir nechta hisob', 'Одно устройство — несколько аккаунтов'],
+  'sigx_DEVICE_SHARED': [
+    'Бонус олган ҳисоблар битта қурилмадан ишлатилган.',
+    'Bonus olgan hisoblar bitta qurilmadan ishlatilgan.',
+    'Аккаунты, получившие бонус, использовались с одного устройства.',
+  ],
+  'sig_FRESH_PAIR': ['Янги ҳисоблар жуфтлиги', 'Yangi hisoblar juftligi', 'Пара новых аккаунтов'],
+  'sigx_FRESH_PAIR': [
+    'Қариндошлик боғланиши яқинда очилган ҳисоблар ўртасида тузилган.',
+    "Qarindoshlik bog'lanishi yaqinda ochilgan hisoblar o'rtasida tuzilgan.",
+    'Родственная связь создана между недавно зарегистрированными аккаунтами.',
+  ],
+  'sig_RELATIVE_BURST': ['Қисқа вақтда кўп қариндош', "Qisqa vaqtda ko'p qarindosh", 'Много родственников за короткое время'],
+  'sigx_RELATIVE_BURST': [
+    'Қисқа вақт ичида одатдагидан кўп қариндош бонуси олинган.',
+    "Qisqa vaqt ichida odatdagidan ko'p qarindosh bonusi olingan.",
+    'За короткое время получено необычно много бонусов за родственников.',
+  ],
+  'sig_AGE_GAP_REJECTED': ['Ёш фарқи тўғри келмади', "Yosh farqi to'g'ri kelmadi", 'Не прошла проверка разницы в возрасте'],
+  'sigx_AGE_GAP_REJECTED': [
+    'Жуфтлик ёш фарқи шартига тўғри келмади — бонус берилмаган, боғланиш сақланган.',
+    "Juftlik yosh farqi shartiga to'g'ri kelmadi — bonus berilmagan, bog'lanish saqlangan.",
+    'Пара не прошла проверку разницы в возрасте — бонус не выдан, связь сохранена.',
+  ],
+  'sig_PLATE_CONTESTED': ['Битта давлат рақами — бир нечта даъво', "Bitta davlat raqami — bir nechta da'vo", 'Один госномер — несколько заявок'],
+  'sigx_PLATE_CONTESTED': [
+    'Битта машина рақамига бир нечта киши бонус сўраган.',
+    "Bitta mashina raqamiga bir nechta kishi bonus so'ragan.",
+    'На один номер машины бонус запросили несколько человек.',
+  ],
   // Хато матнлари (сервер `VALIDATION_<path>` билан бир хил калит)
   'err_stage': ['Босқич нотўғри.', "Bosqich noto'g'ri.", 'Неверный этап.'],
   'err_ageMin': ['Ёш «дан»: 0–120.', 'Yosh «dan»: 0–120.', 'Возраст «от»: 0–120.'],
@@ -202,6 +324,15 @@ const _t = <String, List<String>>{
   'err_car.amount': ['Машина бонуси: бутун сўм, 1 – 10 000 000.', "Mashina bonusi: butun so'm, 1 – 10 000 000.",
     'Бонус за машину: целые сумы, 1 – 10 000 000.'],
   'err_car.categories': ['Камида битта туркум танланг.', 'Kamida bitta turkum tanlang.', 'Выберите хотя бы одну категорию.'],
+  'err_relative.ageGap': ['Ёш фарқи: иккала қиймат 1–100 йил.', 'Yosh farqi: ikkala qiymat 1–100 yil.', 'Разница в возрасте: оба значения 1–100 лет.'],
+  'err_relative.ageGap.parentYears': ['Ота-она ёш фарқи: 1–100 йил.', 'Ota-ona yosh farqi: 1–100 yil.', 'Разница для родителей: 1–100 лет.'],
+  'err_relative.ageGap.grandparentYears': ['Бобо-буви ёш фарқи: 1–100 йил.', 'Bobo-buvi yosh farqi: 1–100 yil.', 'Разница для дедушки/бабушки: 1–100 лет.'],
+  'err_car.onePerPerson': ['«Битта машина бонуси» қиймати нотўғри.', "«Bitta mashina bonusi» qiymati noto'g'ri.", 'Неверное значение «один бонус за машину».'],
+  'err_config_not_found': [
+    'Созлама ҳали сақланмаган — аввал созламани сақланг.',
+    'Sozlama hali saqlanmagan — avval sozlamani saqlang.',
+    'Настройка ещё не сохранена — сначала сохраните настройку.',
+  ],
   'err_spend.validityDays': ['Муддат: 1–3650 кун.', 'Muddat: 1–3650 kun.', 'Срок: 1–3650 дней.'],
   'err_spend.minOrderAmount': ['Энг кам буюртма: 0 – 100 000 000.', 'Eng kam buyurtma: 0 – 100 000 000.', 'Мин. заказ: 0 – 100 000 000.'],
   'err_spend.maxOrderSharePct': ['Улуш: 1–100%.', 'Ulush: 1–100%.', 'Доля: 1–100%.'],
@@ -218,10 +349,19 @@ String familyBonusText(String lang, String key, [Map<String, String> args = cons
   return s;
 }
 
+String _two(int v) => v.toString().padLeft(2, '0');
+
+/// Тошкент вақти (UTC+5): 24.12.2026 19:30 — панел ва ҳисобот варағи учун ягона шакл.
+String familyBonusDateTime(int ms) {
+  final t = DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true).add(const Duration(hours: 5));
+  return '${_two(t.day)}.${_two(t.month)}.${t.year} ${_two(t.hour)}:${_two(t.minute)}';
+}
+
 /// Сервер/клиент хато коди → матн калити: `VALIDATION_relative.tiers.2.amount` → `err_relative.tiers` (энг узун мос).
 String familyBonusErrorKey(String code) {
   if (code == 'CONFIG_VERSION_CONFLICT') return 'conflict';
   if (code == 'PERMISSION_DENIED') return 'denied';
+  if (code == 'CONFIG_NOT_FOUND') return 'err_config_not_found';
   if (!code.startsWith('VALIDATION_')) return 'saveFail';
   var path = code.substring('VALIDATION_'.length);
   while (path.isNotEmpty) {
@@ -231,6 +371,49 @@ String familyBonusErrorKey(String code) {
     path = path.substring(0, cut);
   }
   return 'err_generic';
+}
+
+/// Тарих: сервер `changedKeys` йўли (`relative.ageGap.parentYears`) → форма ёрлиқлари (луғат калитлари ': ' билан).
+const _changedKeyLabels = <String, List<String>>{
+  'stage': ['stage'],
+  'ageMin': ['ageMin'],
+  'ageMax': ['ageMax'],
+  'registration.enabled': ['regTitle', 'enabled'],
+  'registration.amount': ['regTitle', 'amount'],
+  'registration.registeredSinceMs': ['regTitle', 'ck_since'],
+  'relative.enabled': ['relTitle', 'enabled'],
+  'relative.tiers': ['relTitle', 'ck_tiers'],
+  'relative.restAmount': ['relTitle', 'restAmount'],
+  'relative.unlimited': ['relTitle', 'unlimited'],
+  'relative.maxCount': ['relTitle', 'maxCount'],
+  'relative.relations': ['relations'],
+  'relative.retryDays': ['retryDays'],
+  'relative.ageGap': ['gapTitle'],
+  'relative.ageGap.parentYears': ['gapParent'],
+  'relative.ageGap.grandparentYears': ['gapGrand'],
+  'car.enabled': ['carTitle', 'enabled'],
+  'car.amount': ['carTitle', 'amount'],
+  'car.categories': ['carTitle', 'ck_cats'],
+  'car.onePerPerson': ['carOnePerPerson'],
+  'spend.validityDays': ['validityDays'],
+  'spend.minOrderAmount': ['minOrder'],
+  'spend.maxOrderSharePct': ['maxShare'],
+  'budgetReference': ['budgetRefField'],
+  'grantsPaused': ['pauseTitle'],
+  'spendPaused': ['spendStopTitle'],
+};
+
+/// Тарих қаторидаги ўзгарган калит → админ тушунадиган ёрлиқ (энг узун мос йўл); номаълум калит ўзича қолади.
+String familyBonusChangedKeyLabel(String lang, String key) {
+  var path = key;
+  while (path.isNotEmpty) {
+    final keys = _changedKeyLabels[path];
+    if (keys != null) return [for (final k in keys) familyBonusText(lang, k)].join(': ');
+    final cut = path.lastIndexOf('.');
+    if (cut <= 0) break;
+    path = path.substring(0, cut);
+  }
+  return key;
 }
 
 class AvaFamilyBonusPanel extends StatefulWidget {
@@ -270,6 +453,8 @@ class _AvaFamilyBonusPanelState extends State<AvaFamilyBonusPanel> {
   bool _msgError = false;
   int _version = 0;
   bool _paused = false;
+  bool _spendPaused = false;
+  int? _spendPausedAtMs;
 
   // Форма
   String _stage = 'off';
@@ -277,6 +462,7 @@ class _AvaFamilyBonusPanelState extends State<AvaFamilyBonusPanel> {
   bool _relEnabled = true;
   bool _unlimited = true;
   bool _carEnabled = true;
+  bool _carOnePerPerson = true;
   int _regSinceMs = 0;
   final Set<String> _relations = {};
   final Set<String> _cats = {};
@@ -287,6 +473,8 @@ class _AvaFamilyBonusPanelState extends State<AvaFamilyBonusPanel> {
   late final _rest = _ctl();
   late final _maxCount = _ctl();
   late final _retry = _ctl();
+  late final _gapParent = _ctl();
+  late final _gapGrand = _ctl();
   late final _carAmount = _ctl();
   late final _validity = _ctl();
   late final _minOrder = _ctl();
@@ -343,6 +531,8 @@ class _AvaFamilyBonusPanelState extends State<AvaFamilyBonusPanel> {
         _state = s;
         _version = s.version;
         _paused = s.grantsPaused;
+        _spendPaused = s.spendPaused;
+        _spendPausedAtMs = s.spendPausedAtMs;
         if (resetForm) _apply(s.config);
       });
     } catch (_) {
@@ -380,7 +570,10 @@ class _AvaFamilyBonusPanelState extends State<AvaFamilyBonusPanel> {
       ..clear()
       ..addAll(c.relations);
     _retry.text = '${c.retryDays}';
+    _gapParent.text = '${c.ageGapParentYears}';
+    _gapGrand.text = '${c.ageGapGrandparentYears}';
     _carEnabled = c.carEnabled;
+    _carOnePerPerson = c.carOnePerPerson;
     _carAmount.text = '${c.carAmount}';
     _cats
       ..clear()
@@ -419,9 +612,12 @@ class _AvaFamilyBonusPanelState extends State<AvaFamilyBonusPanel> {
         maxCount: _unlimited ? null : (_maxCount.text.trim().isEmpty ? null : _n(_maxCount)),
         relations: [for (final r in kFamilyBonusRelations) if (_relations.contains(r)) r],
         retryDays: _n(_retry),
+        ageGapParentYears: _n(_gapParent),
+        ageGapGrandparentYears: _n(_gapGrand),
         carEnabled: _carEnabled,
         carAmount: _n(_carAmount),
         carCategories: [for (final c in kFamilyBonusCarCategories) if (_cats.contains(c)) c],
+        carOnePerPerson: _carOnePerPerson,
         validityDays: _n(_validity),
         minOrderAmount: _n(_minOrder),
         maxOrderSharePct: _n(_share),
@@ -489,6 +685,43 @@ class _AvaFamilyBonusPanelState extends State<AvaFamilyBonusPanel> {
     }
   }
 
+  /// «Сарфлашни тўхтатиш / давом эттириш» — янги бонус беришдан АЛОҲИДА (эга 2026-12-25). Сабаб мажбурий.
+  Future<void> _toggleSpend() async {
+    final stop = !_spendPaused;
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (_) => _PauseDialog(
+        title: tr(stop ? 'spendStopConfirmTitle' : 'spendResumeConfirmTitle'),
+        message: tr(stop ? 'spendStopConfirmMsg' : 'spendResumeConfirmMsg'),
+        reasonLabel: tr('reason'),
+        cancel: tr('cancel'),
+        confirm: tr(stop ? 'spendStopBtn' : 'spendResumeBtn'),
+      ),
+    );
+    if (reason == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final r = await _svc.setSpendPaused(stop, reason: reason, baseVersion: _version);
+      if (!mounted) return;
+      // Формадаги сақланмаган ўзгаришлар йўқолмасин: фақат версия ва ҳолат янгиланади.
+      setState(() {
+        _busy = false;
+        _version = r.version;
+        _spendPaused = stop;
+        _spendPausedAtMs = stop ? DateTime.now().millisecondsSinceEpoch : null;
+      });
+      _say(tr(stop ? 'spendStoppedDone' : 'spendResumedDone'), false);
+      // Сервердаги аниқ вақт («қачондан») ва тарих — форма қайта тўлдирилмайди.
+      await _load(resetForm: false);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      final key = familyBonusErrorKey(familyBonusErrorCode(e));
+      if (key == 'conflict') await _load();
+      if (mounted) _say(tr(key, {'path': familyBonusErrorCode(e)}), true);
+    }
+  }
+
   Future<void> _pickDate() async {
     final now = DateTime.now();
     final init = _regSinceMs > 0 ? tashkentDateOf(_regSinceMs) : DateTime(now.year, now.month, now.day);
@@ -496,13 +729,8 @@ class _AvaFamilyBonusPanelState extends State<AvaFamilyBonusPanel> {
     if (d != null && mounted) setState(() => _regSinceMs = tashkentDayStartMs(d));
   }
 
-  static String _two(int v) => v.toString().padLeft(2, '0');
-
   /// Тошкент вақти (UTC+5): 24.12.2026 19:30.
-  static String _dateTime(int ms) {
-    final t = DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true).add(const Duration(hours: 5));
-    return '${_two(t.day)}.${_two(t.month)}.${t.year} ${_two(t.hour)}:${_two(t.minute)}';
-  }
+  static String _dateTime(int ms) => familyBonusDateTime(ms);
 
   static String _date(int ms) {
     final d = tashkentDateOf(ms);
@@ -543,6 +771,7 @@ class _AvaFamilyBonusPanelState extends State<AvaFamilyBonusPanel> {
             ),
           const SizedBox(height: 12),
           _pauseCard(),
+          _spendCard(),
           _budgetCard(s),
           _calcCard(cfg),
           _formCard(errs, reasonOk),
@@ -588,20 +817,23 @@ class _AvaFamilyBonusPanelState extends State<AvaFamilyBonusPanel> {
           ),
       ]);
 
-  Widget _card(String title, List<Widget> children, {Key? key}) => Card(
+  Widget _card(String title, List<Widget> children, {Key? key, IconData? icon}) => Card(
         key: key,
         margin: const EdgeInsets.only(bottom: 12),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+            Row(children: [
+              if (icon != null) ...[Icon(icon, size: 20, color: Colors.black54), const SizedBox(width: 8)],
+              Flexible(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16))),
+            ]),
             const SizedBox(height: 8),
             ...children,
           ]),
         ),
       );
 
-  Widget _pauseCard() => _card(tr('pauseTitle'), [
+  Widget _pauseCard() => _card(tr('pauseTitle'), key: const ValueKey('fb_pause_card'), icon: Icons.card_giftcard, [
         Row(children: [
           Icon(_paused ? Icons.pause_circle : Icons.play_circle, color: _paused ? Colors.red.shade700 : Colors.green.shade700),
           const SizedBox(width: 8),
@@ -618,6 +850,33 @@ class _AvaFamilyBonusPanelState extends State<AvaFamilyBonusPanel> {
         ]),
         const SizedBox(height: 6),
         Text(tr('pauseNote'), style: const TextStyle(color: Colors.black54, fontSize: 12)),
+      ]);
+
+  /// Берилган бонусни САРФЛАШ (янги бонус бериш картасидан алоҳида): ҳамма кўради, тугма — фақат superadmin.
+  Widget _spendCard() => _card(tr('spendStopTitle'), key: const ValueKey('fb_spend_card'), icon: Icons.shopping_cart_outlined, [
+        Row(children: [
+          Icon(_spendPaused ? Icons.remove_shopping_cart : Icons.shopping_cart_checkout,
+              color: _spendPaused ? Colors.red.shade700 : Colors.green.shade700),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(tr(_spendPaused ? 'spendStopped' : 'spendOn'),
+                  key: const ValueKey('fb_spend_status'), style: const TextStyle(fontWeight: FontWeight.w600)),
+              if (_spendPaused && _spendPausedAtMs != null)
+                Text(tr('spendSince', {'at': _dateTime(_spendPausedAtMs!)}),
+                    key: const ValueKey('fb_spend_since'), style: TextStyle(color: Colors.red.shade700, fontSize: 12)),
+            ]),
+          ),
+          OutlinedButton.icon(
+            key: const ValueKey('fb_spend_btn'),
+            style: OutlinedButton.styleFrom(foregroundColor: _spendPaused ? Colors.green.shade800 : Colors.red.shade700),
+            onPressed: _canEdit ? _toggleSpend : null,
+            icon: Icon(_spendPaused ? Icons.play_arrow : Icons.block, size: 18),
+            label: Text(tr(_spendPaused ? 'spendResumeBtn' : 'spendStopBtn')),
+          ),
+        ]),
+        const SizedBox(height: 6),
+        Text(tr('spendStopNote'), key: const ValueKey('fb_spend_note'), style: const TextStyle(color: Colors.black54, fontSize: 12)),
       ]);
 
   Widget _budgetCard(FamilyBonusState s) {
@@ -806,6 +1065,16 @@ class _AvaFamilyBonusPanelState extends State<AvaFamilyBonusPanel> {
           ),
       ]),
       if (_fe(errs, 'relative.relations') case final e?) Text(e, style: TextStyle(color: Colors.red.shade700, fontSize: 12)),
+      // Ёш фарқи (эга 2026-12-25)
+      const SizedBox(height: 10),
+      Text(tr('gapTitle')),
+      const SizedBox(height: 6),
+      Wrap(spacing: 16, runSpacing: 8, children: [
+        _num('fb_gap_parent', _gapParent, tr('gapParent'), error: _fe(errs, 'relative.ageGap.parentYears'), width: 300, maxLen: 3),
+        _num('fb_gap_grand', _gapGrand, tr('gapGrand'), error: _fe(errs, 'relative.ageGap.grandparentYears'), width: 300, maxLen: 3),
+      ]),
+      const SizedBox(height: 4),
+      Text(tr('gapHint'), key: const ValueKey('fb_gap_hint'), style: const TextStyle(color: Colors.black54, fontSize: 12)),
       // Машина
       _section(tr('carTitle')),
       Wrap(spacing: 16, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -821,6 +1090,9 @@ class _AvaFamilyBonusPanelState extends State<AvaFamilyBonusPanel> {
           ),
       ]),
       if (_fe(errs, 'car.categories') case final e?) Text(e, style: TextStyle(color: Colors.red.shade700, fontSize: 12)),
+      _switch(tr('carOnePerPerson'), _carOnePerPerson, (v) => setState(() => _carOnePerPerson = v), key: 'fb_car_one_per_person'),
+      if (!_carOnePerPerson)
+        Text(tr('carOneOffHint'), key: const ValueKey('fb_car_one_off_hint'), style: TextStyle(color: Colors.orange.shade900, fontSize: 12)),
       // Сарф
       _section(tr('spendTitle')),
       Wrap(spacing: 16, runSpacing: 8, children: [
@@ -872,7 +1144,11 @@ class _AvaFamilyBonusPanelState extends State<AvaFamilyBonusPanel> {
             key: ValueKey('fb_history_${h.version}'),
             dense: true,
             contentPadding: EdgeInsets.zero,
-            leading: Icon(h.kind == 'pause' ? (h.grantsPaused ? Icons.pause_circle_outline : Icons.play_circle_outline) : Icons.tune),
+            leading: Icon(switch (h.kind) {
+              'pause' => h.grantsPaused ? Icons.pause_circle_outline : Icons.play_circle_outline,
+              'spend_pause' => h.spendPaused ? Icons.remove_shopping_cart_outlined : Icons.shopping_cart_outlined,
+              _ => Icons.tune,
+            }),
             title: Text([
               'v${h.version}',
               if (h.atMs > 0) _dateTime(h.atMs),
@@ -880,10 +1156,12 @@ class _AvaFamilyBonusPanelState extends State<AvaFamilyBonusPanel> {
               tr('kind_${h.kind}'),
               if (h.stage.isNotEmpty) tr('stage_${h.stage}'),
               if (h.grantsPaused) tr('pausedTag'),
+              if (h.spendPaused) tr('spendPausedTag'),
             ].join(' · ')),
             subtitle: Text([
               h.reason,
-              if (h.changedKeys.isNotEmpty) tr('changedKeys', {'keys': h.changedKeys.join(', ')}),
+              if (h.changedKeys.isNotEmpty)
+                tr('changedKeys', {'keys': [for (final k in h.changedKeys) familyBonusChangedKeyLabel(_lang, k)].join(', ')}),
             ].join('\n')),
           ),
     ]);

@@ -81,6 +81,7 @@ import 'tutors_admin_screen.dart';
 import 'ava_bonus_admin_screen.dart';
 import 'ava_ai_admin_screen.dart';
 import 'robot_unknown_words_admin_screen.dart';
+import 'family_network_limits_admin_screen.dart';
 import 'service_config_admin_screen.dart';
 import 'splash_taglines_screen.dart';
 import 'users_devices_screen.dart';
@@ -611,6 +612,15 @@ class _AdminShellState extends State<AdminShell> {
       description: 'Ёрдамчи тушунмаган сўзлар — неча марта ва охирги марта',
       access: _SectionAccess.users,
     ),
+    // Оила тармоғи (эга 2026-12-25, §17в): оилавий хабарлар кунлик чегараси ва альбом расмлари чегаралари. Фақат
+    // `limits` — босқичлар бу ерда эмас. Сервер `adminGet/SetFamilyNetworkSettings` — admin + superadmin.
+    _AdminSection(
+      group: 'Фойдаланувчилар ва созламалар',
+      label: 'Оила тармоғи: чегаралар',
+      icon: Icons.family_restroom,
+      description: 'Оилавий хабарлар кунлик чегараси ва альбом расмлари чегаралари',
+      access: _SectionAccess.users,
+    ),
 
     // ── Молия ───────────────────────────────────────────────────────
     _AdminSection(
@@ -891,6 +901,9 @@ class _AdminShellState extends State<AdminShell> {
     }
     if (section.label == 'Робот: топилмаган сўзлар') {
       return const RobotUnknownWordsAdminSection();
+    }
+    if (section.label == 'Оила тармоғи: чегаралар') {
+      return const FamilyNetworkLimitsAdminScreen();
     }
     if (section.label == 'Маҳсулoтлaр') {
       return const ProductsManagerScreen();

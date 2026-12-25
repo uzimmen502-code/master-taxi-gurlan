@@ -9,6 +9,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/uz_script.dart';
 import '../services/admin_business_orders_service.dart' show parseTesterPhones, invalidTesterPhones;
+import '../services/admin_family_bonus_service.dart';
 import '../services/admin_incentives_service.dart';
 import '../services/incentive_categories.dart';
 
@@ -17,36 +18,92 @@ import '../services/incentive_categories.dart';
 /// Админ: дастур яратиш ва таҳрирлаш, босқич (Ўчиқ → Ички синов → Битта ҳудуд → Ҳамма учун), бюджет
 /// панели (берилган / сарфланган / ёнган / бекор / қолган), фойдаланувчи бўйича грант ва журнал, грантни
 /// бекор қилиш. Ёзиш — фақат callable ([AdminIncentivesService]); ўқиш — rules'да `isAdmin()`.
-class IncentiveProgramsAdminScreen extends StatelessWidget {
-  const IncentiveProgramsAdminScreen({super.key});
+class IncentiveProgramsAdminScreen extends StatefulWidget {
+  const IncentiveProgramsAdminScreen({super.key, this.lookup, this.familyBonusService});
+
+  /// Ташқаридан («Ҳисоботлар» қатори) «Фойдаланувчи» қидирувини рақам билан очиш (эга 2026-12-25). Ихтиёрий.
+  final IncentiveUserLookupController? lookup;
+
+  /// Оилавий бонус грантларининг амалдаги муддати учун (тестда фейк).
+  final AdminFamilyBonusService? familyBonusService;
+
+  @override
+  State<IncentiveProgramsAdminScreen> createState() => _IncentiveProgramsAdminScreenState();
+}
+
+class _IncentiveProgramsAdminScreenState extends State<IncentiveProgramsAdminScreen> with SingleTickerProviderStateMixin {
+  late final TabController _tabs;
+
+  @override
+  void initState() {
+    super.initState();
+    // Кутаётган рақам бўлса — дарҳол «Фойдаланувчи» варағи (у рақамни ўзи олади ва қидиради).
+    _tabs = TabController(length: 2, vsync: this, initialIndex: widget.lookup?.pending != null ? 1 : 0);
+    widget.lookup?.addListener(_onLookup);
+  }
+
+  void _onLookup() {
+    if (mounted && _tabs.index != 1) _tabs.animateTo(1);
+  }
+
+  @override
+  void dispose() {
+    widget.lookup?.removeListener(_onLookup);
+    _tabs.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return DefaultTabController(
-      length: 2,
-      child: Column(
-        children: [
-          Material(
-            color: Colors.white,
-            child: TabBar(
-              labelColor: AppColors.primaryText,
-              indicatorColor: AppColors.primaryText,
-              unselectedLabelColor: Colors.grey.shade600,
-              tabs: const [
-                Tab(icon: Icon(Icons.card_giftcard, size: 18), text: 'Дастурлар'),
-                Tab(icon: Icon(Icons.person_search, size: 18), text: 'Фойдаланувчи'),
-              ],
-            ),
+    return Column(
+      children: [
+        Material(
+          color: Colors.white,
+          child: TabBar(
+            controller: _tabs,
+            labelColor: AppColors.primaryText,
+            indicatorColor: AppColors.primaryText,
+            unselectedLabelColor: Colors.grey.shade600,
+            tabs: const [
+              Tab(icon: Icon(Icons.card_giftcard, size: 18), text: 'Дастурлар'),
+              Tab(icon: Icon(Icons.person_search, size: 18), text: 'Фойдаланувчи'),
+            ],
           ),
-          const Expanded(
-            child: TabBarView(
-              physics: NeverScrollableScrollPhysics(),
-              children: [_ProgramsTab(), _UserLookupTab()],
-            ),
+        ),
+        Expanded(
+          child: TabBarView(
+            controller: _tabs,
+            physics: const NeverScrollableScrollPhysics(),
+            children: [
+              const _ProgramsTab(),
+              _UserLookupTab(lookup: widget.lookup, familyBonusService: widget.familyBonusService),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
+  }
+}
+
+/// «Фойдаланувчи» қидирувини ташқаридан очиш: [open] рақамни қолдиради, қидирув варағи уни [take] билан БИР МАРТА
+/// олади (варақ кейин қайта очилганда эски рақам қайтмайди).
+class IncentiveUserLookupController extends ChangeNotifier {
+  String? _pending;
+
+  /// Кутаётган рақам (олинмаган бўлса).
+  String? get pending => _pending;
+
+  void open(String phone) {
+    final p = phone.trim();
+    if (p.isEmpty) return;
+    _pending = p;
+    notifyListeners();
+  }
+
+  String? take() {
+    final p = _pending;
+    _pending = null;
+    return p;
   }
 }
 
@@ -67,6 +124,24 @@ String _date(Object? v) {
     return '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}.${d.year}';
   }
   return '—';
+}
+
+/// Грант «муддат» матни («Фойдаланувчи» қидируви, эга 2026-12-25 «тўхтатилган кунлар қайтарилсин»).
+///
+/// Фақат [kAvaFamilyBonusProgramId] гранти ва сервер амалдаги муддатни берган бўлса ([effective], `part:'expiry'`):
+/// амалдаги сана, сарф ҳозир тўхтаган бўлса белги, асл муддат (фарқ қилса). Бошқа грантлар ёки чақирув хато бўлса —
+/// сақланган `expiresAt` (эски хулқ). Ҳисоб серверда — бу ерда фақат кўрсатиш.
+String incentiveGrantExpiryText({required String programId, required Object? storedExpiresAt, FamilyBonusGrantExpiry? effective}) {
+  final effMs = effective?.expiresAtMs;
+  if (programId != kAvaFamilyBonusProgramId || effective == null || effMs == null) return _date(storedExpiresAt);
+  final eff = _date(Timestamp.fromMillisecondsSinceEpoch(effMs));
+  final baseMs = effective.baseExpiresAtMs;
+  final base = baseMs != null ? _date(Timestamp.fromMillisecondsSinceEpoch(baseMs)) : _date(storedExpiresAt);
+  final notes = [
+    if (effective.frozen) 'сарф тўхтаган — муддат юрмаяпти',
+    if (base != '—' && base != eff) 'асл муддат $base${effective.extraDays > 0 ? ', +${effective.extraDays} кун' : ''}',
+  ];
+  return notes.isEmpty ? eff : '$eff (${notes.join('; ')})';
 }
 
 class _ProgramsTab extends StatelessWidget {
@@ -1010,7 +1085,10 @@ class _ProgramFormDialogState extends State<IncentiveProgramFormDialog> {
 
 /// Фойдаланувчи бўйича: грантлар, журнал, бекор қилиш.
 class _UserLookupTab extends StatefulWidget {
-  const _UserLookupTab();
+  const _UserLookupTab({this.lookup, this.familyBonusService});
+
+  final IncentiveUserLookupController? lookup;
+  final AdminFamilyBonusService? familyBonusService;
 
   @override
   State<_UserLookupTab> createState() => _UserLookupTabState();
@@ -1020,15 +1098,52 @@ class _UserLookupTabState extends State<_UserLookupTab> {
   final _phone = TextEditingController();
   String _uid = '';
 
+  /// Оилавий бонус грантларининг амалдаги муддати (grantId →); бўш — ҳали юкланмаган ёки чақирув хато (сақланган сана).
+  Map<String, FamilyBonusGrantExpiry> _expiry = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    widget.lookup?.addListener(_onLookup);
+    // Ҳисобот қаторидан келинган: рақам олдиндан ёзилади ва қидирилади.
+    final p = widget.lookup?.take();
+    if (p != null) {
+      _phone.text = p;
+      _applySearch();
+    }
+  }
+
+  void _onLookup() {
+    final p = widget.lookup?.take();
+    if (p == null || !mounted) return;
+    _phone.text = p;
+    _search();
+  }
+
   @override
   void dispose() {
+    widget.lookup?.removeListener(_onLookup);
     _phone.dispose();
     super.dispose();
   }
 
-  void _search() {
+  void _search() => setState(_applySearch);
+
+  void _applySearch() {
     final uid = canonicalPhoneId(_phone.text);
-    setState(() => _uid = uid.length >= 11 ? uid : '');
+    _uid = uid.length >= 11 ? uid : '';
+    _expiry = const {};
+    if (_uid.isNotEmpty) _loadExpiry(_uid);
+  }
+
+  /// Амалдаги муддат (тўхтатилган кунлар қўшилган) — сервердан; хато бўлса жим: сақланган сана кўрсатилаверади.
+  Future<void> _loadExpiry(String uid) async {
+    try {
+      final r = await (widget.familyBonusService ?? AdminFamilyBonusService()).reportExpiry(uid);
+      if (mounted && uid == _uid) setState(() => _expiry = r.grants);
+    } catch (e) {
+      debugPrint('[IncentiveLookup] expiry: $e');
+    }
   }
 
   Future<void> _revoke(String grantId) async {
@@ -1111,7 +1226,8 @@ class _UserLookupTabState extends State<_UserLookupTab> {
                     contentPadding: EdgeInsets.zero,
                     title: Text('${g.data()['programId']} · ${_sum(_int(g.data()['amount']))} · қолдиқ ${_sum(_int(g.data()['remaining']))}'),
                     subtitle: Text(
-                      'Ҳолат: ${g.data()['status']} · берилган ${_date(g.data()['createdAt'])} · муддат ${_date(g.data()['expiresAt'])}\n'
+                      'Ҳолат: ${g.data()['status']} · берилган ${_date(g.data()['createdAt'])} · муддат '
+                      '${incentiveGrantExpiryText(programId: '${g.data()['programId']}', storedExpiresAt: g.data()['expiresAt'], effective: _expiry[g.id])}\n'
                       'Туркумлар: ${g.data()['buckets'] is Map ? (g.data()['buckets'] as Map).entries.map((e) => '${e.key} ${formatPrice(_int(e.value))}').join(' · ') : '—'}',
                     ),
                     isThreeLine: true,

@@ -37,19 +37,30 @@ List<PlatformProduct> autoHubProducts(List<PlatformProduct> all, String category
   ];
 }
 
+/// Грант харитасидаги ҳужжат ID калити — [autoHubBonusSummary] амалдаги муддатни шу бўйича топади.
+const kAutoHubGrantIdKey = '__grantId';
+
 /// Грант қолдиқлари туркумлар бўйича йиғилган (фаол ва муддати ўтмаган).
+///
+/// [overrides] — сервер берган АМАЛДАГИ муддат (grantId →, `getMyIncentiveExpiry`; эга 2026-12-25 «тўхтатилган кунлар
+/// қайтарилсин»): шу грантлар учун сақланган `expiresAt` ўрнига ишлатилади; `frozen` (сарф тўхтаган) грант ёнмайди.
+/// Бўш (чақирув хато ёки ҳали келмаган) — сақланган қиймат (эски хулқ).
 @visibleForTesting
 ({Map<String, int> byCategory, DateTime? nearestExpiry}) autoHubBonusSummary(
   List<Map<String, dynamic>> grants,
-  DateTime now,
-) {
+  DateTime now, {
+  Map<String, IncentiveExpiryOverride> overrides = const {},
+}) {
   final by = <String, int>{};
   DateTime? nearest;
   for (final g in grants) {
     if (g['status'] != 'active') continue;
     final exp = g['expiresAt'];
-    final expAt = exp is Timestamp ? exp.toDate() : (exp is DateTime ? exp : null);
-    if (expAt == null || !expAt.isAfter(now)) continue;
+    var expAt = exp is Timestamp ? exp.toDate() : (exp is DateTime ? exp : null);
+    final o = overrides[g[kAutoHubGrantIdKey]];
+    final frozen = o?.frozen == true;
+    if (o != null && (frozen || o.expiresAt != null)) expAt = o.expiresAt;
+    if (!frozen && (expAt == null || !expAt.isAfter(now))) continue;
     final buckets = g['buckets'];
     if (buckets is! Map) continue;
     var added = false;
@@ -59,7 +70,7 @@ List<PlatformProduct> autoHubProducts(List<PlatformProduct> all, String category
       by['${e.key}'] = (by['${e.key}'] ?? 0) + v;
       added = true;
     }
-    if (added && (nearest == null || expAt.isBefore(nearest))) nearest = expAt;
+    if (added && expAt != null && (nearest == null || expAt.isBefore(nearest))) nearest = expAt;
   }
   return (byCategory: by, nearestExpiry: nearest);
 }
@@ -97,6 +108,10 @@ class _AutoHubScreenState extends State<AutoHubScreen> {
   late final Future<AvaServiceInfo> _avaService = loadAvaServiceInfo();
   late Future<List<IncentiveOffer>> _offers;
 
+  /// Оилавий бонус грантларининг амалдаги муддати (grantId →). Бўш — ҳали келмаган ёки чақирув хато: сақланган
+  /// `expiresAt` ишлатилади (эски хулқ).
+  Map<String, IncentiveExpiryOverride> _expiry = const {};
+
   String get _phone => canonicalPhoneId(widget.uid);
 
   @override
@@ -104,6 +119,16 @@ class _AutoHubScreenState extends State<AutoHubScreen> {
     super.initState();
     _car = UserRepository().getCarInfo(_phone);
     _offers = _loadOffers();
+    _loadExpiry();
+  }
+
+  Future<void> _loadExpiry() async {
+    try {
+      final m = await _service.myExpiry();
+      if (mounted) setState(() => _expiry = m);
+    } catch (e) {
+      debugPrint('[AutoHub] expiry: $e');
+    }
   }
 
   Future<List<IncentiveOffer>> _loadOffers() async {
@@ -134,6 +159,7 @@ class _AutoHubScreenState extends State<AutoHubScreen> {
         _car = UserRepository().getCarInfo(_phone);
         _offers = _loadOffers();
       });
+      _loadExpiry(); // янги грант олинган бўлиши мумкин
     }
   }
 
@@ -261,8 +287,9 @@ class _AutoHubScreenState extends State<AutoHubScreen> {
       stream: _grants,
       builder: (context, gs) {
         final summary = autoHubBonusSummary(
-          [for (final d in gs.data?.docs ?? const []) d.data()],
+          [for (final d in gs.data?.docs ?? const []) {...d.data(), kAutoHubGrantIdKey: d.id}],
           DateTime.now(),
+          overrides: _expiry,
         );
         return FutureBuilder<List<IncentiveOffer>>(
           future: _offers,

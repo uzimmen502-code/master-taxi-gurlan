@@ -58,6 +58,26 @@ class IncentiveOffer {
   }
 }
 
+/// Грантнинг АМАЛДАГИ муддати (`getMyIncentiveExpiry`, эга 2026-12-25 «тўхтатилган кунлар қайтарилсин»).
+/// [frozen] — сарф ҳозир тўхтатилган: муддат юрмаяпти, грант ёнмайди.
+typedef IncentiveExpiryOverride = ({DateTime? expiresAt, bool frozen});
+
+/// `getMyIncentiveExpiry` жавоби `{ok, grants:[{grantId, expiresAtMs, frozen}]}` → grantId → амалдаги муддат
+/// (соф функция — тест учун). Санаси ҳам, `frozen` белгиси ҳам йўқ қатор ташланади (сақланган қиймат ишлатилади).
+Map<String, IncentiveExpiryOverride> incentiveExpiryOverrides(Object? data) {
+  final list = data is Map && data['grants'] is List ? data['grants'] as List : const [];
+  final out = <String, IncentiveExpiryOverride>{};
+  for (final g in list) {
+    if (g is! Map) continue;
+    final id = '${g['grantId'] ?? ''}';
+    final ms = g['expiresAtMs'];
+    final frozen = g['frozen'] == true;
+    if (id.isEmpty || (ms is! num && !frozen)) continue;
+    out[id] = (expiresAt: ms is num ? DateTime.fromMillisecondsSinceEpoch(ms.toInt()) : null, frozen: frozen);
+  }
+  return out;
+}
+
 /// Сервер билан алоқа. Тестларда алмаштирилади.
 class IncentiveService {
   IncentiveService({FirebaseFunctions? functions}) : _functions = functions;
@@ -70,6 +90,14 @@ class IncentiveService {
     final d = res.data;
     final list = d is Map && d['offers'] is List ? d['offers'] as List : const [];
     return [for (final o in list) if (o is Map) IncentiveOffer.fromMap(o)];
+  }
+
+  /// Ўз грантларимнинг АМАЛДАГИ муддати — фақат муддати сарф тўхтатилишига боғлиқ дастур (оилавий бонус) ФАОЛ
+  /// грантлари. Ҳисоб серверда; илова шу грантлар учун сақланган `expiresAt` ўрнига шуни кўрсатади. Хато —
+  /// чақирувчи сақланган қийматга қайтади.
+  Future<Map<String, IncentiveExpiryOverride>> myExpiry() async {
+    final res = await _fns.httpsCallable('getMyIncentiveExpiry').call<Object?>(const <String, dynamic>{});
+    return incentiveExpiryOverrides(res.data);
   }
 
   /// → берилган сумма (такрор бўлса ҳам — аввалги грант суммаси).

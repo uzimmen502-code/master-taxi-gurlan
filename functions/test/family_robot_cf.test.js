@@ -273,6 +273,73 @@ async function main() {
     assert.strictEqual(r.family.items[0].nodeId, 'nP');
   });
 
+  await check('R11 (M4) битта оила доим хато берса — қолганлар ишланади, режа тугайди, push кетади; 3 уринишдан кейин ташланади', async () => {
+    await seed(TODAY);
+    // Хато берадиган компонент (индекс бўйича биринчи келади).
+    await db.doc('tree_persons/nX').set({ fullName: 'Xato', componentId: 'cmp_X', birthDate: TS.fromMillis(birthMs(TODAY)), updatedAt: FV.serverTimestamp() });
+    await db.doc(`${h.BD_INDEX}/000_nX`).set({ ownerId: '000', personId: 'nX', md: TODAY.slice(5) });
+    const badCore = { ...treeCore, loadComponentView: async (cid, o) => { if (cid === 'cmp_X') throw new Error('boom'); return treeCore.loadComponentView(cid, o); } };
+    const bad = require('../family_robot').attachFamilyRobot({}, {
+      functions, db, admin, fnCaps, treeCore: badCore, canonicalUid, cfgApi, nowMs: () => fakeNow, notifyUserInApp: async (m) => { notes.push(m); },
+    });
+    fakeNow = at(TODAY, 9, 0);
+    const r = await bad.runFamilyRobot();
+    assert.strictEqual(r.planDone, true, JSON.stringify(r));
+    assert.strictEqual(r.failed, 2, 'режада 1 + retry фазасида 1');
+    assert.strictEqual(pushOf(PHONES.S).length, 1);
+    const mk = (await db.doc(`family_robot_marks/${TODAY}_c_cmp_X`).get()).data();
+    assert.deepStrictEqual([mk.state, mk.attempts, mk.errorCode], ['failed', 2, 'FAMILY_ROBOT_ITEM_FAILED']);
+    // Кейинги тик: қайта уриниш (retry), 3-чидан кейин ташланади — тик ҳар доим тугайди.
+    await db.doc(`family_robot_runs/${TODAY}`).update({ planDone: false, phase: 'retry', cursor: null });
+    const r3 = await bad.runFamilyRobot();
+    assert.strictEqual(r3.planDone, true);
+    const mk3 = (await db.doc(`family_robot_marks/${TODAY}_c_cmp_X`).get()).data();
+    assert.deepStrictEqual([mk3.state, mk3.attempts, mk3.gaveUp], ['done', 3, true]);
+    assert.strictEqual(pushOf(PHONES.S).length, 1, 'қўшимча push йўқ');
+  });
+
+  await check('R12 (L1) эрталаб туғилган кунлар ўчирилса (phase bd*) — тик хатосиз маросимга ўтади', async () => {
+    await seed('2000-01-01');
+    const m = await sendMsg('wedding', 1);
+    await db.doc(`family_robot_runs/${TODAY}`).set({ phase: 'bd1', cursor: 'zzz', date: TODAY });
+    await db.doc('settings/family_network').set({ stages: { messages: 'public', albums: 'off', robotBirthdays: 'off', robotCeremonies: 'public' }, internalPhones: [], pilotDistrictIds: [] });
+    fakeNow = at(TODAY, 9, 0);
+    const r = await robot.runFamilyRobot();
+    assert.strictEqual(r.planDone, true);
+    assert.ok((await daily(PHONES.G)).items.some((i) => i.messageId === m));
+  });
+
+  await check('R13 (L2/L3) тозалаш саҳифалаб (200 дан ортиқ) ва тасдиқ хулосаси / тугаган тарқатиш ишлари ҳам', async () => {
+    await seed('2000-01-01');
+    const old = h.addDays(TODAY, -5);
+    const exp = TS.fromMillis(at(old, 0) + 3 * 86400000);
+    for (let i = 0; i < 250; i += 50) {
+      const b = db.batch();
+      for (let k = i; k < i + 50; k++) b.set(db.doc(`family_robot_daily/${old}_x${String(k).padStart(4, '0')}`), { uid: `x${k}`, date: old, items: [], pushState: 'sent', expireAt: exp });
+      await b.commit();
+    }
+    await db.doc(`family_confirm_digest/${old}_${PHONES.S}`).set({ uid: PHONES.S, day: old, state: 'sent', expireAt: exp });
+    await db.doc('family_notify_jobs/mOld_v1').set({ messageId: 'mOld', version: 1, state: 'done', expireAt: exp, leaseUntil: TS.fromMillis(0) });
+    fakeNow = at(TODAY, 13, 0); // режа/push ойнасидан ташқари — фақат тозалаш
+    const r = await robot.runFamilyRobot();
+    assert.ok(r.cleaned >= 252, `cleaned ${r.cleaned}`);
+    assert.strictEqual((await db.collection('family_robot_daily').where('date', '==', old).get()).size, 0);
+    assert.strictEqual((await db.doc(`family_confirm_digest/${old}_${PHONES.S}`).get()).exists, false);
+    assert.strictEqual((await db.doc('family_notify_jobs/mOld_v1').get()).exists, false);
+    // Тугаган иш ўзи `expireAt` олади (L2): янги хабар ишлагач.
+    const mid = await sendMsg('wedding', 3);
+    const j = (await db.doc(`family_notify_jobs/${mid}_v1`).get()).data();
+    assert.ok(j.state === 'done' && j.expireAt && j.expireAt.toMillis() > Date.now(), JSON.stringify(j).slice(0, 200));
+  });
+
+  await check('R14 (L4) админ levelOffsets га 10 кун қўшса — режада бор (0/1/3/7 дан ташқари ҳам)', async () => {
+    await seed(h.addDays(TODAY, 10), { levelOffsets: { 1: [10, 7, 3, 1, 0], 2: [3, 0], 3: [1, 0], 4: [0] } });
+    fakeNow = at(TODAY, 1);
+    await robot.runFamilyRobot();
+    const sd = await daily(PHONES.S);
+    assert.ok(sd && sd.items.some((i) => i.daysLeft === 10 && i.push), JSON.stringify(sd));
+  });
+
   const passed = results.filter(Boolean).length;
   console.log(`\n${passed}/${results.length} passed`);
   process.exit(passed === results.length ? 0 : 1);

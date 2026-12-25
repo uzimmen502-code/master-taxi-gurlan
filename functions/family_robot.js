@@ -21,7 +21,7 @@ const kinship = require('./tree_kinship');
 const holiday = require('./holiday');
 const C = require('./family_config');
 const i18n = require('./notif_i18n');
-const { MSG, REC, CONF, whenText } = require('./family_messages');
+const { MSG, REC, CONF, JOBS, whenText } = require('./family_messages');
 
 const DAILY = 'family_robot_daily';
 const RUNS = 'family_robot_runs';
@@ -34,6 +34,13 @@ const PUSH_PAGE = 200;
 const KEEP_DAYS = 3;
 const BD_DAYS = Object.freeze([0, 1, 3, 7]);
 const MARK_LEASE_MS = 9 * 60 * 1000;
+/** M4 (REVIEW_pre_C 2026-12-25): битта оила (компонент/маросим) хатоси бутун тикни тўхтатмасин — шунча уринишдан кейин
+ *  ўша куни ташланади (маркер `done`, `gaveUp:true`); қайта уриниш — режа охиридаги `retry` фазасида. */
+const ITEM_MAX_ATTEMPTS = 3;
+const RETRY_PAGE = 50;
+const MD_IN_MAX = 30;
+const CLEAN_PAGE = 200;
+const CLEAN_MAX_PAGES = 10;
 
 const firstName = (s) => String(s || '').trim().split(/\s+/)[0].slice(0, 40);
 
@@ -106,8 +113,9 @@ function attachFamilyRobot(exportsObj, deps) {
     return out;
   }
 
-  /** Маркер: кунига бир марта (done) ёки ўтган ижара — давом. → true (ишлаш керак) | false. */
-  async function claimMark(id, today) {
+  /** Маркер: кунига бир марта (done) ёки ўтган ижара / хато (`failed`, уриниш < чегара) — давом. → true (ишлаш керак) | false.
+   *  [kind] 'c'|'m', [target] — компонент/хабар id (retry фазаси учун). Уринишлар сони сақланади. */
+  async function claimMark(id, today, kind, target) {
     const ref = db.collection(MARKS).doc(id);
     return db.runTransaction(async (t) => {
       const s = await t.get(ref);
@@ -115,11 +123,39 @@ function attachFamilyRobot(exportsObj, deps) {
       if (m && m.state === 'done') return false;
       const lu = m && m.leaseUntil && typeof m.leaseUntil.toMillis === 'function' ? m.leaseUntil.toMillis() : 0;
       if (m && m.state === 'running' && lu > now()) return false;
-      t.set(ref, { state: 'running', date: today, leaseUntil: TS.fromMillis(now() + MARK_LEASE_MS), expireAt: expireAtOf(today) });
+      const attempts = m && Number.isInteger(m.attempts) ? m.attempts : 0;
+      t.set(ref, { state: 'running', date: today, kind, target, attempts,
+        leaseUntil: TS.fromMillis(now() + MARK_LEASE_MS), expireAt: expireAtOf(today) });
       return true;
     });
   }
   const doneMark = (id) => db.collection(MARKS).doc(id).update({ state: 'done', doneAt: FV.serverTimestamp() });
+  /** Хато: уриниш +1; чегарага етса — `done` + `gaveUp` (ўша куни бошқа уринилмайди). Логда — фақат id ва код. */
+  async function failMark(id, kind, err, stat) {
+    const ref = db.collection(MARKS).doc(id);
+    let gaveUp = false;
+    try {
+      await db.runTransaction(async (t) => {
+        const s = await t.get(ref);
+        const m = s.exists ? (s.data() || {}) : {};
+        const attempts = (Number.isInteger(m.attempts) ? m.attempts : 0) + 1;
+        gaveUp = attempts >= ITEM_MAX_ATTEMPTS;
+        t.set(ref, { state: gaveUp ? 'done' : 'failed', attempts, errorCode: 'FAMILY_ROBOT_ITEM_FAILED', ...(gaveUp ? { gaveUp: true } : {}),
+          failedAt: FV.serverTimestamp() }, { merge: true });
+      });
+    } catch (e) { /* маркер ёзилмади — ижара тугагач қайта уринилади */ }
+    stat.failed += 1;
+    log({ action: 'robotItem', result: gaveUp ? 'gave_up' : 'error', errorCode: 'FAMILY_ROBOT_ITEM_FAILED', kind, markId: id,
+      msg: String((err && err.message) || err).slice(0, 160) });
+  }
+  /** Бир бандни изоляция билан ишлаш (M4): хато — failMark, тик давом этади. */
+  async function isolated(markId, kind, stat, fn) {
+    try {
+      await fn();
+    } catch (e) {
+      await failMark(markId, kind, e, stat);
+    }
+  }
 
   /** R бўйича бандларни кун ҳужжатига бирлаштириш (транзакция; юборилгандан кейин push ҳолати ўзгармайди). */
   async function mergeDaily(today, uid, add, stat) {
@@ -138,7 +174,10 @@ function attachFamilyRobot(exportsObj, deps) {
   /** Бир компонент: туғилган кунлар → аудитория → R бандлари. Ўқиш: кеш нусха (≤ 4) + settings/users getAll. */
   async function processComponent(cid, today, ctx, stat) {
     const markId = `${today}_c_${cid}`;
-    if (!(await claimMark(markId, today))) return;
+    if (!(await claimMark(markId, today, 'c', cid))) return;
+    await isolated(markId, 'c', stat, () => componentBody(cid, markId, today, ctx, stat));
+  }
+  async function componentBody(cid, markId, today, ctx, stat) {
     const v = await treeCore.loadComponentView(cid, {});
     const G = kinship.buildGraph(v.nodes || [], null);
     const perR = new Map(); // uid → [{P, d, nodeId}]
@@ -197,7 +236,10 @@ function attachFamilyRobot(exportsObj, deps) {
     const markId = `${today}_m_${doc.id}`;
     const daysLeft = holiday.daysBetween(today, m.eventDay);
     if (!ctx.cfg.ceremonyOffsets.includes(daysLeft)) return;
-    if (!(await claimMark(markId, today))) return;
+    if (!(await claimMark(markId, today, 'm', doc.id))) return;
+    await isolated(markId, 'm', stat, () => ceremonyBody(doc, m, markId, today, daysLeft, ctx, stat));
+  }
+  async function ceremonyBody(doc, m, markId, today, daysLeft, ctx, stat) {
     let cursor = null;
     for (;;) {
       let q = db.collection(REC).where('messageId', '==', doc.id).where('active', '==', true).orderBy(DOC_ID).limit(PUSH_PAGE);
@@ -235,8 +277,17 @@ function attachFamilyRobot(exportsObj, deps) {
     const basketDays = bdOn ? await basketDaysOf(cfg) : null;
     const mdDays = new Map();
     if (bdOn) {
-      for (const d of [...BD_DAYS, ...(basketDays != null ? [basketDays] : [])]) {
-        for (const md of holiday.birthdayMdTargets(today, d).mds) {
+      // L4: режа кунлари — админ созлаган `levelOffsets` (0…30) бирлашмаси (сукут 0/1/3/7 ҳам); `md in` ≤ 30 қиймат —
+      // ошса энг яқин кунлар олинади ва лог (жимгина йўқолмасин).
+      const cfgDays = Object.values(cfg.levelOffsets || {}).flat().filter((d) => Number.isInteger(d) && d >= 0 && d <= 30);
+      const days = [...new Set([...BD_DAYS, ...cfgDays, ...(basketDays != null ? [basketDays] : [])])].sort((a, b) => a - b);
+      for (const d of days) {
+        const mds = holiday.birthdayMdTargets(today, d).mds;
+        if (mds.some((md) => !mdDays.has(md)) && mdDays.size + mds.length > MD_IN_MAX) {
+          log({ action: 'robotPlan', result: 'truncated', errorCode: 'FAMILY_ROBOT_OFFSETS_TRUNCATED', fromDay: d });
+          break;
+        }
+        for (const md of mds) {
           if (!mdDays.has(md)) mdDays.set(md, []);
           if (!mdDays.get(md).includes(d)) mdDays.get(md).push(d);
         }
@@ -246,6 +297,8 @@ function attachFamilyRobot(exportsObj, deps) {
     const indexes = [holiday.BD_INDEX, holiday.SELF_BD_INDEX];
     let phase = run.phase || (bdOn ? 'bd0' : 'cer');
     let cursor = run.cursor || null;
+    // L1: туғилган кунлар режа ўртасида ўчирилса — `md in []` хатоси ўрнига маросимларга ўтилади.
+    if (!bdOn && (phase === 'bd0' || phase === 'bd1')) { phase = 'cer'; cursor = null; }
     const seen = new Set();
     while (Date.now() - t0 < TICK_BUDGET_MS) {
       if (phase === 'bd0' || phase === 'bd1') {
@@ -271,15 +324,32 @@ function attachFamilyRobot(exportsObj, deps) {
         continue;
       }
       if (phase === 'cer') {
-        if (!cerOn) { phase = 'done'; continue; }
+        if (!cerOn) { phase = 'retry'; cursor = null; continue; }
         const days = [...new Set(cfg.ceremonyOffsets)].map((d) => holiday.addDays(today, d)).slice(0, 10);
         let q = db.collection(MSG).where('status', '==', 'active').where('remind', '==', true).where('eventDay', 'in', days)
           .orderBy(DOC_ID).limit(CER_PAGE);
         if (cursor) q = q.startAfter(cursor);
         const snap = await q.get();
         for (const d of snap.docs) await processCeremony(d, today, ctx, stat);
-        if (snap.size < CER_PAGE) { phase = 'done'; cursor = null; } else cursor = snap.docs[snap.docs.length - 1].id;
+        if (snap.size < CER_PAGE) { phase = 'retry'; cursor = null; } else cursor = snap.docs[snap.docs.length - 1].id;
         await runRef.set({ phase, cursor, date: today, expireAt: expireAtOf(today), updatedAt: FV.serverTimestamp() }, { merge: true });
+        continue;
+      }
+      if (phase === 'retry') {
+        // M4: бугун хато берган бандлар (уриниш < чегара) — яна бир марта; ҳар бири ўз маркери билан (кунига ≤ 3 уриниш).
+        const snap = await db.collection(MARKS).where('date', '==', today).where('state', '==', 'failed').limit(RETRY_PAGE).get();
+        for (const mk of snap.docs) {
+          const x = mk.data() || {};
+          if (x.kind === 'c' && x.target) {
+            if (bdOn) await processComponent(String(x.target), today, ctx, stat);
+            else await doneMark(mk.id);
+          } else if (x.kind === 'm' && x.target) {
+            const md = await db.collection(MSG).doc(String(x.target)).get();
+            if (cerOn && md.exists) await processCeremony(md, today, ctx, stat);
+            else await doneMark(mk.id);
+          } else await doneMark(mk.id);
+        }
+        phase = 'done';
         continue;
       }
       await runRef.set({ phase: 'done', planDone: true, cursor: null, date: today, expireAt: expireAtOf(today), updatedAt: FV.serverTimestamp() }, { merge: true });
@@ -376,15 +446,19 @@ function attachFamilyRobot(exportsObj, deps) {
     }
   }
 
-  /** Эски кун ҳужжатлари (`expireAt` < ҳозир): DAILY, MARKS, RUNS — ҳар бирдан ≤ 200. */
-  async function cleanup(stat) {
-    for (const col of [DAILY, MARKS, RUNS]) {
-      const q = await db.collection(col).where('expireAt', '<', TS.fromMillis(now())).limit(200).get();
-      if (q.empty) continue;
-      const b = db.batch();
-      q.docs.forEach((d) => b.delete(d.ref));
-      await b.commit();
-      stat.cleaned += q.size;
+  /** Эски ҳужжатлар (`expireAt` < ҳозир): DAILY, MARKS, RUNS + тасдиқ хулосаси (CONF) ва тугаган тарқатиш ишлари (JOBS) —
+   *  L2/L3: саҳифалаб, коллекция бошига тикда ≤ CLEAN_MAX_PAGES × 200 (вақт бюджети ичида). */
+  async function cleanup(stat, t0) {
+    for (const col of [DAILY, MARKS, RUNS, CONF, JOBS]) {
+      for (let page = 0; page < CLEAN_MAX_PAGES && Date.now() - t0 < TICK_BUDGET_MS; page++) {
+        const q = await db.collection(col).where('expireAt', '<', TS.fromMillis(now())).limit(CLEAN_PAGE).get();
+        if (q.empty) break;
+        const b = db.batch();
+        q.docs.forEach((d) => b.delete(d.ref));
+        await b.commit();
+        stat.cleaned += q.size;
+        if (q.size < CLEAN_PAGE) break;
+      }
     }
   }
 
@@ -392,7 +466,7 @@ function attachFamilyRobot(exportsObj, deps) {
     const t0 = Date.now();
     const nowMs = now();
     const cfg = await cfgApi.loadSettings();
-    const stat = { components: 0, ceremonies: 0, daily: 0, indexRows: 0, pushed: 0, skipped: 0, summaries: 0, cleaned: 0 };
+    const stat = { components: 0, ceremonies: 0, daily: 0, indexRows: 0, pushed: 0, skipped: 0, summaries: 0, cleaned: 0, failed: 0 };
     const robotOn = cfg.stages.robotBirthdays !== 'off' || cfg.stages.robotCeremonies !== 'off';
     const msgOn = cfg.stages.messages !== 'off';
     if (!robotOn && !msgOn) return { reason: 'OFF' };
@@ -403,8 +477,8 @@ function attachFamilyRobot(exportsObj, deps) {
       if (planDone && C.inRobotPushWindow(nowMs, cfg)) await pushPhase(today, t0, stat);
     }
     if (msgOn && C.inSummaryWindow(nowMs, cfg)) await summaryPhase(today, t0, stat);
-    await cleanup(stat);
-    if (stat.components || stat.ceremonies || stat.pushed || stat.summaries || stat.cleaned) {
+    await cleanup(stat, t0);
+    if (stat.components || stat.ceremonies || stat.pushed || stat.summaries || stat.cleaned || stat.failed) {
       log({ action: 'familyRobot', result: 'ok', date: today, planDone, ...stat, duration: Date.now() - t0 });
     }
     return { date: today, planDone, ...stat };

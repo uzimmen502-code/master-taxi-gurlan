@@ -13,6 +13,8 @@
  *   A5 ўчириш: юкловчи ва муаллиф — ҳа; бошқа олувчи — йўқ; файл ҳам ўчади
  *   A6 муқова `_tmp`дан хабар йўлига кўчади; бегона `_tmp` калити — рад
  *   A7 sweeper: 24 соатдан эски `_tmp` файллари ўчади
+ *   A8 (M8, REVIEW_pre_C 2026-12-25) sweeper 200 дан ортиқ файлни саҳифалаб ўчиради; бир тик чегараси (сахифа) — давоми
+ *      кейинги тикда (`family_sweep_state/tmp.pageToken`)
  */
 'use strict';
 const assert = require('assert');
@@ -198,6 +200,33 @@ async function main() {
     const r = await mk(Date.now() + 25 * 3600 * 1000).runSweep();
     assert.ok(r.tmpDeleted >= 1);
     assert.strictEqual(await exists(`family_albums/_tmp/${key(S)}/${name}`), false);
+  });
+
+  await check('A8 (M8) sweeper 200 дан ортиғини саҳифалайди; бир тикда 1 саҳифа бўлса — давоми кейинги тикда', async () => {
+    const treeCore = require('../tree_core').makeTreeCore({ db, admin, functions, canonicalUid: (v) => String(v), isUserProfileReady: async () => true });
+    const cfgApi = require('../family_config').attachFamilyConfig({}, { functions, db, admin, requireCallerRoles: async () => '0', callerUid: () => '0' });
+    const mk = (nowMs, extra = {}) => FM.attachFamilyMessages({}, { functions, db, admin, fnCaps: require('../function_caps'), treeCore, datingCallerUid: () => '0',
+      canonicalUid: (v) => String(v), notifyUserInApp: async () => null, phoneGate: null, cfgApi, nowMs: () => nowMs, ...extra });
+    const fill = async (n) => {
+      const names = [];
+      for (let i = 0; i < n; i += 25) {
+        await Promise.all(Array.from({ length: Math.min(25, n - i) }, async () => { const nm = fname(); names.push(nm); await put(`family_albums/_tmp/${key(S)}/${nm}`); }));
+      }
+      return names;
+    };
+    const left = async () => (await bucket.getFiles({ prefix: 'family_albums/_tmp/' }))[0].length;
+    await fill(250);
+    const r = await mk(Date.now() + 25 * 3600 * 1000).runSweep();
+    assert.ok(r.tmpDeleted >= 250, `deleted ${r.tmpDeleted}`);
+    assert.strictEqual(await left(), 0);
+    await fill(250);
+    const r1 = await mk(Date.now() + 25 * 3600 * 1000, { tmpSweepMaxPages: 1 }).runSweep();
+    assert.strictEqual(r1.tmpDeleted, 200);
+    assert.ok((await db.doc('family_sweep_state/tmp').get()).data().pageToken, 'давоми сақланмади');
+    const r2 = await mk(Date.now() + 25 * 3600 * 1000, { tmpSweepMaxPages: 1 }).runSweep();
+    assert.strictEqual(r2.tmpDeleted, 50);
+    assert.strictEqual(await left(), 0);
+    assert.strictEqual((await db.doc('family_sweep_state/tmp').get()).data().pageToken, null);
   });
 
   const passed = results.filter(Boolean).length;

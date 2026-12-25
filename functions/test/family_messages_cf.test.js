@@ -19,6 +19,8 @@
  *   M11 олувчи олиш (active:false, push йўқ) ва йўналиш қўшиш (фақат янгиларга «янги»)
  *   M12 тасдиқ: push йўқ, confirmedCount, кунлик навбат; такрор — already; муаллиф/бегона — рад; N/M рўйхати фақат муаллифга
  *   M13 бизнес-лимит йўқ: бир кунда 12 хабар (эски таклиф 10) — ҳаммаси ўтади
+ *   M15 (M5, эга 2026-12-25) ўзгариш push'и хабарга соатига ≤ 1: соат ичидаги таҳрирлар битта кечиктирилган push'га
+ *       бирлашади (охирги қийматлар); вақти келгач sweep юборади — бир марта; кейинги таҳрир яна кечиктирилади
  */
 'use strict';
 const assert = require('assert');
@@ -229,6 +231,8 @@ async function main() {
 
   await check('M8 mute: W msgPush:false — сана ўзгариши push йўқ (Хабарлар\'да бор); бекор — барибир push', async () => {
     await call('setFamilySettings', { settings: { msgPush: false } }, W);
+    // M6'даги ўзгариш push'идан бир соат ўтган деб (M5 соатлик чегараси — M15 алоҳида текширади).
+    await db.doc(`family_messages/${mid}/server/meta`).set({ changePushAtMs: Date.now() - 2 * 3600000 }, { merge: true });
     const m = (await db.doc(`family_messages/${mid}`).get()).data();
     const before = pushesFor(mid).length;
     await call('updateFamilyMessage', { opId: opId(), messageId: mid, expectedVersion: m.version, patch: { place: { text: 'Урганч' } } }, V);
@@ -309,6 +313,47 @@ async function main() {
     const r = await send();
     await expectCode(call('cancelFamilyMessage', { opId: opId(), messageId: r.messageId }, O), 'FAMILY_MSG_NOT_AUTHOR');
     await expectCode(call('cancelFamilyMessage', { opId: opId(), messageId: 'nope_123' }, V), 'FAMILY_MSG_NOT_FOUND');
+  });
+
+  await check('M15 (M5) ўзгариш push\'и соатига ≤ 1; соат ичидаги таҳрирлар битта push (охирги қийматлар); вақти келгач — бир марта', async () => {
+    await call('setFamilySettings', { settings: { msgPush: true } }, W); // M8 ўчирган эди
+    const r = await send();
+    const mid5 = r.messageId;
+    await runJobs(mid5);
+    const n0 = pushesFor(mid5).length;
+    assert.strictEqual(n0, 4);
+    const u1 = await call('updateFamilyMessage', { opId: opId(), messageId: mid5, expectedVersion: 1, patch: { eventAtMs: Date.now() + 12 * DAY } }, V);
+    assert.ok(!u1.pushDeferred);
+    await runJobs(mid5);
+    assert.strictEqual(pushesFor(mid5).length, n0 + 4, 'биринчи ўзгариш — дарҳол');
+    const u2 = await call('updateFamilyMessage', { opId: opId(), messageId: mid5, expectedVersion: 2, patch: { place: { text: 'Урганч' } } }, V);
+    const u3 = await call('updateFamilyMessage', { opId: opId(), messageId: mid5, expectedVersion: 3, patch: { place: { text: 'Хива, Нурафшон' } } }, V);
+    assert.deepStrictEqual([u2.pushDeferred, u3.pushDeferred, u3.version], [true, true, 4]);
+    await runJobs(mid5);
+    assert.strictEqual(pushesFor(mid5).length, n0 + 4, 'соат ичида қўшимча push');
+    const jobs = (await db.collection('family_notify_jobs').where('messageId', '==', mid5).get()).docs.map((d) => [d.id, d.data()]);
+    const pend = jobs.filter(([, j]) => j.state === 'queued');
+    assert.deepStrictEqual(pend.map(([id, j]) => [id, j.version]), [[`${mid5}_v3`, 4]], JSON.stringify(jobs.map(([id, j]) => [id, j.state, j.version])));
+    // Соат ўтди: sweep (сохта вақт) кечиктирилган ишни олади — ҳар олувчига БИТТА «Ўзгарди», охирги манзил билан.
+    const functionsV1 = require('firebase-functions/v1');
+    const treeCore = require('../tree_core').makeTreeCore({ db, admin, functions: functionsV1, canonicalUid: (v) => String(v), isUserProfileReady: async () => true });
+    const cfgApi = require('../family_config').attachFamilyConfig({}, { functions: functionsV1, db, admin, requireCallerRoles: async () => '0', callerUid: () => '0' });
+    const got = [];
+    const mk = (nowMs) => require('../family_messages').attachFamilyMessages({}, { functions: functionsV1, db, admin, fnCaps: require('../function_caps'), treeCore,
+      datingCallerUid: () => '0', canonicalUid: (v) => String(v), notifyUserInApp: async (x) => { if (x.extraData && x.extraData.messageId === mid5) got.push(x); }, phoneGate: null, cfgApi, nowMs: () => nowMs,
+      bucket: () => ({ getFiles: async () => [[], null] }) });
+    await mk(Date.now() + 10 * 60000).runSweep();
+    assert.strictEqual(got.length, 0, 'вақти келмасдан юборилди');
+    await mk(Date.now() + 61 * 60000).runSweep();
+    assert.strictEqual(got.length, 4, JSON.stringify(got.map((x) => x.userId)));
+    assert.ok(got.every((x) => x.extraData.kind === 'changed' && /Хива, Нурафшон/.test(x.body)), got[0] && got[0].body);
+    await mk(Date.now() + 62 * 60000).runSweep();
+    await runJobs(mid5);
+    assert.strictEqual(got.length, 4, 'такрор push');
+    assert.ok((await recs(mid5)).filter((x) => x.role === 'recipient').every((x) => x.notifiedV === 4 && x.summary.placeText === 'Хива, Нурафшон'));
+    // Кейинги таҳрир — яна кечиктирилади (олдинги push ойнасидан бир соат).
+    const u4 = await call('updateFamilyMessage', { opId: opId(), messageId: mid5, expectedVersion: 4, patch: { timeKnown: false } }, V);
+    assert.strictEqual(u4.pushDeferred, true);
   });
 
   const passed = results.filter(Boolean).length;

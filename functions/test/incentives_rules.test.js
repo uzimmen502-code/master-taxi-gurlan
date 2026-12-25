@@ -110,6 +110,13 @@ async function main() {
       await assertFails(as(who).doc('family_bonus_retries/reg_998901112233').get());
       await assertFails(as(who).collection('family_bonus_retries').get());
       await assertFails(as(who).doc('family_bonus_retries/reg_998901112233').set({ kind: 'registration' }));
+      // Админ бошқарувлари (эга 2026-12-25): кунлик ҳисоблагич, «шубҳали» белгилар ва сарфни тўхтатиш — сервер-only
+      await assertFails(as(who).doc('incentive_program_counters/ava_family_bonus_d20261225_s0').get());
+      await assertFails(as(who).doc('incentive_program_counters/ava_family_bonus_d20261225_s0').set({ counters: { grantedAmount: 1 } }));
+      await assertFails(as(who).doc('family_bonus_flags/f1').get());
+      await assertFails(as(who).collection('family_bonus_flags').get());
+      await assertFails(as(who).doc('family_bonus_flags/f1').set({ signal: 'FRESH_PAIR' }));
+      await assertFails(as(who).doc('incentive_programs/ava_family_bonus').update({ spendPaused: true }));
     }
     await assertFails(noAuth().doc('incentive_programs/ava_family_bonus').get());
   });

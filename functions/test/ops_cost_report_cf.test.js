@@ -81,7 +81,7 @@ function fakeMonitoring(values, top) {
 const NORMAL = { firestoreReads: 90000, firestoreWrites: 300, firestoreDeletes: 4, gen1Executions: 20000, cloudRunRequests: 5, logBytes: 60000000 };
 
 async function main() {
-  await Promise.all(['users', R.COL_EVENTS, R.COL_STATE, R.COL_REPORTS, 'server_config'].map(wipe));
+  await Promise.all(['users', R.COL_EVENTS, R.COL_STATE, R.COL_REPORTS, 'server_config', 'order_index', 'orders'].map(wipe));
   await Promise.all([
     db.collection('users').doc(SUPER).set({ role: 'superadmin' }),
     db.collection('users').doc(ADMIN).set({ role: 'admin' }),
@@ -150,8 +150,25 @@ async function main() {
   });
 
   // ── Кунлик ҳисобот ──
-  await check('C6 09:00 Тошкент — «кеча» (2026-12-05) ҳисоботи ёзилади, budget ҳолати билан', async () => {
+  await check('C6 09:00 Тошкент — «кеча» (2026-12-05) ҳисоботи ёзилади, budget ҳолати билан; «Илова пульси» — Тошкент куни чегараси бўйича', async () => {
     monitoring = fakeMonitoring(NORMAL, { items: [{ name: 'getMarketFeed', executions: 5000 }], reason: null });
+    // Пульс манбалари (эга 2026-12-25): Тошкент куни 2026-12-05 = [12-04T19:00Z, 12-05T19:00Z)
+    const T = (iso) => admin.firestore.Timestamp.fromMillis(Date.parse(iso));
+    const b = db.batch();
+    // lastActiveAt (фаоллар, кечадан бери): 1 — кеча ✓, 2 — бугун эрталаб ✓ (юқори чегарасиз), 3 — 2 кун олдин ✗, 4 — майдон йўқ ✗
+    b.set(db.collection('users').doc('998900000001'), { role: 'user', createdAt: T('2026-12-04T19:00:00Z'), lastActiveAt: T('2026-12-05T10:00:00Z') }); // ✓ биринчи сония
+    b.set(db.collection('users').doc('998900000002'), { role: 'user', createdAt: T('2026-12-05T18:59:59Z'), lastActiveAt: T('2026-12-05T20:00:00Z') }); // ✓ охирги сония
+    b.set(db.collection('users').doc('998900000003'), { role: 'user', createdAt: T('2026-12-05T19:00:00Z'), lastActiveAt: T('2026-12-03T10:00:00Z') }); // ✗ кейинги кун
+    b.set(db.collection('users').doc('998900000004'), { role: 'user', createdAt: T('2026-12-04T18:59:59Z') }); // ✗ олдинги кун
+    b.set(db.collection('order_index').doc('courier_a'), { module: 'courier', createdAt: T('2026-12-05T05:00:00Z') });
+    b.set(db.collection('order_index').doc('restaurant_b'), { module: 'restaurant', createdAt: T('2026-12-05T10:00:00Z') });
+    b.set(db.collection('order_index').doc('old_c'), { module: 'courier', createdAt: T('2026-12-03T10:00:00Z') });
+    b.set(db.collection('orders').doc('sm1'), { type: 'platform', subtype: 'supermarket', createdAt: T('2026-12-05T06:00:00Z') });
+    b.set(db.collection('orders').doc('sm2'), { type: 'platform', subtype: 'supermarket', createdAt: T('2026-12-05T12:00:00Z') });
+    b.set(db.collection('orders').doc('wh1'), { type: 'platform', subtype: 'wholesale', createdAt: T('2026-12-05T12:00:00Z') });
+    b.set(db.collection('orders').doc('sm_old'), { type: 'platform', subtype: 'supermarket', createdAt: T('2026-12-04T12:00:00Z') });
+    b.set(db.collection('orders').doc('bread1'), { type: 'bread', createdAt: T('2026-12-05T12:00:00Z') });
+    await b.commit();
     await api.opsCostReportDaily.run({}, {});
     assert.deepStrictEqual([...new Set(monitoring.seen)], ['2026-12-05']);
     const rep = (await db.collection(R.COL_REPORTS).doc('2026-12-05').get()).data();
@@ -167,7 +184,14 @@ async function main() {
     assert.strictEqual(rep.topFunctions.items[0].name, 'getMarketFeed');
     assert.ok(rep.generatedAt && typeof rep.generatedAt.toMillis === 'function');
     assert.strictEqual(rep.ownerActionRequired, false);
-    // Эга push'и (эга 2026-12-25): фақат эга рақамига, детерминистик admin_news ID, OK матни, белги ҳужжатда.
+    assert.deepStrictEqual(rep.pulse, {
+      newUsers: { value: 2, reason: null },
+      orders: { value: 2, reason: null },
+      smOrders: { value: 2, reason: null },
+      activeUsers: { value: 2, reason: null },
+    }, 'пульс: чегара сониялари, модуллар, subtype, кун чегараси, фаоллар кечадан бери');
+    assert.strictEqual(rep.overallStatus, 'OK', 'пульс ҳолатга таъсир қилмайди');
+    // Эга push'и (эга 2026-12-25): фақат эга рақамига, детерминистик admin_news ID, НЕЙТРАЛ матн, белги ҳужжатда.
     assert.strictEqual(notifyCalls.length, 1, 'эга рақамига битта push');
     const n = notifyCalls[0];
     assert.strictEqual(n.userId, OWNER);
@@ -176,11 +200,24 @@ async function main() {
     assert.strictEqual(n.screen, R.NEWS_SOURCE, 'илова push_navigation шу экранни очади');
     assert.strictEqual(n.newsDocId, R.NEWS_DOC_ID, 'детерминистик — «Хабарлар»да фақат охиргиси, коллекция ўсмайди');
     assert.ok(n.title.includes('2026-12-05'), n.title);
-    assert.strictEqual(n.body, R.PUSH_TEXT.OK[0], 'users.appLang йўқ → uz_Cyrl');
-    assert.deepStrictEqual(n.extraNews, { reportDate: '2026-12-05', reportStatus: 'OK' });
+    assert.strictEqual(n.body, R.PUSH_TEXT.body[0], 'users.appLang йўқ → uz_Cyrl; нейтрал — ҳолат йўқ');
+    assert.deepStrictEqual(n.extraNews, { reportDate: '2026-12-05' }, 'admin_news бандида ҳолат ЙЎҚ (админлар ўқийди)');
     assert.deepStrictEqual(n.extraData, { date: '2026-12-05', status: 'OK' });
     const marked = (await db.collection(R.COL_REPORTS).doc('2026-12-05').get()).data();
     assert.strictEqual(marked.notifiedAtMs, nowMs, 'push белгиси ҳисобот ҳужжатида');
+  });
+  await check('C6b пульс фаоллар: оралиқда ҳеч ким йўқ, лекин майдон бор → 0 (ҳақиқий); майдон ҳеч қаерда йўқ → NOT_TRACKED (0 эмас)', async () => {
+    const p1 = await R.loadPulse({ db, admin, window: R.tashkentDayWindow('2027-01-01') });
+    assert.deepStrictEqual(p1.activeUsers, { value: 0, reason: null });
+    const FV = admin.firestore.FieldValue;
+    const us = await db.collection('users').where('lastActiveAt', '>', admin.firestore.Timestamp.fromMillis(0)).get();
+    assert.strictEqual(us.size, 3);
+    const b = db.batch();
+    us.docs.forEach((d) => b.update(d.ref, { lastActiveAt: FV.delete() }));
+    await b.commit();
+    const p2 = await R.loadPulse({ db, admin, window: R.tashkentDayWindow('2026-12-05') });
+    assert.deepStrictEqual(p2.activeUsers, { value: null, reason: 'NOT_TRACKED' }, 'майдон йўқ — 0 эмас');
+    assert.strictEqual(p2.newUsers.value, 2, 'бошқа кўрсаткичлар ўзгармайди');
   });
   await check('C7 қайта ишга тушса — ўша ҳужжат тўлиқ алмашади; маълумот йўқ → null (0 эмас)', async () => {
     monitoring = fakeMonitoring({ ...NORMAL, firestoreWrites: 4900000, logBytes: null, firestoreReads: 'PERMISSION_DENIED' }, { items: null, reason: 'PERMISSION_DENIED' });
@@ -219,8 +256,9 @@ async function main() {
     assert.strictEqual(notifyCalls.length, 2);
     const n = notifyCalls[1];
     assert.ok(n.title.includes('2026-12-07') && n.title.startsWith('📊'), n.title);
-    assert.strictEqual(n.body, 'Аномалия: Чтения Firestore, Записи Firestore! Откройте отчёт.');
-    assert.strictEqual(n.extraNews.reportStatus, 'ANOMALY');
+    assert.strictEqual(n.body, R.PUSH_TEXT.body[2], 'ru, нейтрал — аномалия матнда йўқ');
+    assert.deepStrictEqual(n.extraNews, { reportDate: '2026-12-07' });
+    assert.strictEqual(n.extraData.status, 'ANOMALY', 'ҳолат фақат FCM data (эга қурилмаси)');
     assert.ok(n.body.length <= R.PUSH_BODY_MAX);
     // push хатоси: ҳисобот ёзилади, белги йўқ → кейинги тик қайта юборади
     await db.collection(R.COL_REPORTS).doc('2026-12-07').delete();
@@ -242,7 +280,8 @@ async function main() {
     assert.strictEqual(notifyCalls.length, 4);
     assert.ok(notifyCalls[3].title.startsWith('⚠️') && notifyCalls[3].title.includes('2026-12-07'), notifyCalls[3].title);
     assert.strictEqual(notifyCalls[3].body, R.PUSH_TEXT.failedBody[2]);
-    assert.strictEqual(notifyCalls[3].extraNews.reportStatus, 'FAILED');
+    assert.deepStrictEqual(notifyCalls[3].extraNews, { reportDate: '2026-12-07' });
+    assert.strictEqual(notifyCalls[3].extraData.status, 'FAILED');
     assert.strictEqual((await db.collection(R.COL_REPORTS).doc('2026-12-07').get()).exists, false);
     // тозалаш — кейинги текширувлар (C11: 14 кун) ўзгармасин
     await db.collection('users').doc(OWNER).set({ role: 'user' });
@@ -259,15 +298,14 @@ async function main() {
   });
 
   // ── Callable рухсати ──
-  await check('C9 рухсат: аноним/телефонсиз, user, dispatcher, finance, admin, superadmin — рад (эга 2026-12-25: фақат эга рақами); клиент юборган рақамга ишонилмайди', async () => {
+  await check('C9 рухсат: аноним/телефонсиз, user, dispatcher, finance — рад; users ҳужжати йўқ (роль йўқ) — рад; клиент юборган рақам/ролга ишонилмайди', async () => {
     assert.strictEqual(await codeOf(api.getOpsCostReport.run({}, {})), 'AUTH_REQUIRED');
     assert.strictEqual(await codeOf(call({ auth: { uid: 'anon', token: {} } })), 'PHONE_TOKEN_REQUIRED');
     assert.strictEqual(await codeOf(call(ctxOf(USER))), 'OPS_REPORT_FORBIDDEN');
     assert.strictEqual(await codeOf(call(ctxOf(DISPATCHER))), 'OPS_REPORT_FORBIDDEN');
     assert.strictEqual(await codeOf(call(ctxOf(FINANCE))), 'OPS_REPORT_FORBIDDEN');
-    assert.strictEqual(await codeOf(call(ctxOf(ADMIN))), 'OPS_REPORT_FORBIDDEN', 'admin роли ҳам кўрмайди (эга 2026-12-25)');
-    assert.strictEqual(await codeOf(call(ctxOf(SUPER))), 'OPS_REPORT_FORBIDDEN', 'superadmin роли ҳам кўрмайди (эга 2026-12-25)');
     assert.strictEqual(await codeOf(call(ctxOf(USER), { phone: OWNER, ownerPhone: OWNER })), 'OPS_REPORT_FORBIDDEN');
+    assert.strictEqual(await codeOf(call(ctxOf(USER), { role: 'admin' })), 'OPS_REPORT_FORBIDDEN', 'клиент юборган ролга ишонилмайди');
     assert.strictEqual(await codeOf(call(ctxOf('998909999999'))), 'OPS_REPORT_FORBIDDEN', 'users ҳужжати йўқ');
     try { await call(ctxOf(USER)); } catch (e) {
       assert.strictEqual(e.code, 'permission-denied');
@@ -275,12 +313,14 @@ async function main() {
       assert.ok(!/stack|Error:/i.test(e.message), 'фойдаланувчига ички матн чиқмайди');
     }
   });
-  await check('C10 рухсат: фақат эга рақами (роли user ҳам, 9 хонали токен ҳам, users ҳужжати бўлмаса ҳам) — OK', async () => {
+  await check('C10 рухсат: эга рақами (роли user ҳам, 9 хонали токен ҳам, users ҳужжати бўлмаса ҳам) — OK; admin ва superadmin роли — OK (эга 2026-12-25 «ҳа»)', async () => {
     assert.strictEqual(await codeOf(call(ctxOf(OWNER))), 'OK', 'эга рақами, роли user');
     assert.strictEqual(await codeOf(call(ctxOf('912778777'))), 'OK', 'канон 998… га келтирилади');
     await db.collection('users').doc(OWNER).delete();
     assert.strictEqual(await codeOf(call(ctxOf(OWNER))), 'OK', 'users ҳужжати бўлмаса ҳам');
     await db.collection('users').doc(OWNER).set({ role: 'user' });
+    assert.strictEqual(await codeOf(call(ctxOf(ADMIN))), 'OK', 'admin роли (эга 2026-12-25 «ҳа»)');
+    assert.strictEqual(await codeOf(call(ctxOf(SUPER))), 'OK', 'superadmin роли (эга 2026-12-25 «ҳа»)');
   });
   await check('C11 жавоб: охирги 14 кун (янгиси биринчи), энг янги ой budget\'и, Timestamp → сон, eskirgan белгиси', async () => {
     const batch = db.batch();

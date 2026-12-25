@@ -7875,7 +7875,7 @@
   "opsr_pulse_newUsers": "Янги фойдаланувчилар",
   "opsr_pulse_orders": "Буюртмалар (барча модуллар)",
   "opsr_pulse_smOrders": "Супермаркет буюртмалари",
-  "opsr_pulse_activeUsers": "Фаол фойдаланувчилар",
+  "opsr_pulse_activeUsers": "Фаол фойдаланувчилар (кечадан бери)",
   "opsr_reason_NOT_TRACKED": "ҳали ўлчанмайди",
   "opsr_reason_QUERY_FAILED": "сўров хатоси",
   "opsr_reason_TOO_MANY": "жуда кўп ёзув",

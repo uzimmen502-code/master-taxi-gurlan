@@ -7819,7 +7819,7 @@
   "opsr_pulse_newUsers": "Yangi foydalanuvçilar",
   "opsr_pulse_orders": "Buyurtmalar (barça modullar)",
   "opsr_pulse_smOrders": "Supermarket buyurtmalari",
-  "opsr_pulse_activeUsers": "Faol foydalanuvçilar",
+  "opsr_pulse_activeUsers": "Faol foydalanuvçilar (keçadan beri)",
   "opsr_reason_NOT_TRACKED": "hali ölçanmaydi",
   "opsr_reason_QUERY_FAILED": "sörov xatosi",
   "opsr_reason_TOO_MANY": "juda köp yozuv",

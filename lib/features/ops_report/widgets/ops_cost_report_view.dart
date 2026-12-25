@@ -1,17 +1,23 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../ops_cost_report_api.dart';
 import '../ops_cost_report_models.dart';
+import '../ops_report_seen_store.dart';
 
 /// «Харажатлар ҳисоботи» — админ панел ва superadmin/эга Профили учун УМУМИЙ кўриниш (минимал панел, Guard §13).
 /// Ҳамма ҳисоб серверда; бу ер фақат кўрсатади. Маълумот йўқ — «Номаълум (UNKNOWN)», ҳеч қачон 0.
 class OpsCostReportView extends StatefulWidget {
-  const OpsCostReportView({super.key, this.api});
+  const OpsCostReportView({super.key, this.api, this.seen});
 
   /// Тестда алмаштирилади; сукут — `getOpsCostReport` callable.
   final OpsCostReportApi? api;
+
+  /// Юкланганда охирги ҳисобот санаси «кўрилди» (Профил қаторидаги белги ўчади; эга 2026-12-25).
+  final OpsReportSeenStore? seen;
 
   @override
   State<OpsCostReportView> createState() => OpsCostReportViewState();
@@ -19,10 +25,18 @@ class OpsCostReportView extends StatefulWidget {
 
 class OpsCostReportViewState extends State<OpsCostReportView> {
   late final OpsCostReportApi _api = widget.api ?? FirebaseOpsCostReportApi();
-  late Future<OpsCostReportBundle> _future = _api.load();
+  late final OpsReportSeenStore _seen = widget.seen ?? OpsReportSeenStore();
+  late Future<OpsCostReportBundle> _future = _load();
+
+  Future<OpsCostReportBundle> _load() async {
+    final b = await _api.load();
+    // Белги учун: кўрсатилган охирги сана «кўрилди» (кутилмайди — кўрсатишни тутиб турмасин).
+    if (b.reports.isNotEmpty) unawaited(_seen.markSeen(b.reports.first.date));
+    return b;
+  }
 
   void reload() {
-    final next = _api.load();
+    final next = _load();
     setState(() {
       _future = next;
     });

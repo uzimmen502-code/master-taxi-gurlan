@@ -40,6 +40,8 @@ import '../repositories/marshrut_driver_repository.dart';
 import '../repositories/rides_repository.dart';
 import '../features/profile/domain/birthday_prompt_push.dart';
 import '../features/profile/screens/news_hub_screen.dart';
+import '../features/ops_report/ops_cost_report_entry.dart' show opsCostReportPushOpens;
+import '../features/ops_report/screens/ops_cost_report_screen.dart';
 import '../features/profile/screens/user_info_screen.dart' show openUserInfoScreen;
 import '../features/profile/screens/order_news_detail_screen.dart';
 import '../features/supermarket/screens/supermarket_home_screen.dart' show openSupermarketWith;
@@ -264,6 +266,13 @@ class PushNavigation {
     final type = (data['type'] ?? '').trim();
     final screen = (data['screen'] ?? '').trim();
     final tab = (data['tab'] ?? '').trim();
+
+    // «Харажатлар ҳисоботи» кунлик push'и (сервер ops_cost_report.js `screen: ops_cost_report`, эга 2026-12-25) →
+    // ҳисобот экрани; рухсат — серверда (фақат эга рақами), push маълумотига ишонилмайди.
+    if (opsCostReportPushOpens(type: type, screen: screen)) {
+      await nav.push(MaterialPageRoute<void>(builder: (_) => const OpsCostReportScreen()));
+      return;
+    }
 
     // «AVA Супермаркет» 2-босқич (сервер cd02561a): ҳафталик эслатма → шу рўйхат; етишмовчилик → буюртма тафсилоти.
     final sm = supermarketPushTarget(data);

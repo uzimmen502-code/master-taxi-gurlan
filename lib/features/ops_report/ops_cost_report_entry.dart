@@ -12,6 +12,16 @@ import 'screens/ops_cost_report_screen.dart';
 /// (харажат) клиентда. `SettingsRepository.defaultDispatcherPhone` бошқа маъно — ишлатилмайди.
 const Set<String> kOpsReportOwnerPhones = {'998912778777'};
 
+/// Сервер push'и ва «Хабарлар» банди (functions/ops_cost_report.js `NEWS_SOURCE`): `type`/`screen` (push) ёки
+/// `source` (admin_news) = `ops_cost_report` → «Харажатлар ҳисоботи» экрани (эга 2026-12-25: 09:00 ҳисобот push
+/// билан келсин). Push маълумотига ишонилмайди — экран рухсатни серверда текширади (`getOpsCostReport`).
+const String kOpsReportNewsSource = 'ops_cost_report';
+
+bool opsCostReportPushOpens({String type = '', String screen = '', String source = ''}) =>
+    type.trim() == kOpsReportNewsSource ||
+    screen.trim() == kOpsReportNewsSource ||
+    source.trim() == kOpsReportNewsSource;
+
 /// «Харажатлар ҳисоботи» (Профил қатори ва админ панел бўлими) кўринадими: ФАҚАТ эга рақами.
 /// Эга 2026-12-25: «суперадмин демасдан қатъий равишда шу рақамга бириктир» — роль ҳисобга олинмайди,
 /// superadmin/admin ҳам кўрмайди (аввал, 2026-12-06: superadmin Профилда, admin панелда кўрарди).

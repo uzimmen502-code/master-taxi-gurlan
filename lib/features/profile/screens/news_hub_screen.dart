@@ -34,6 +34,8 @@ import '../domain/birthday_prompt_push.dart';
 import 'dialog_news_detail_screen.dart';
 import 'order_news_detail_screen.dart';
 import 'user_info_screen.dart' show openUserInfoScreen;
+import '../../ops_report/ops_cost_report_entry.dart' show opsCostReportPushOpens;
+import '../../ops_report/screens/ops_cost_report_screen.dart';
 
 /// «Хабарлар» — битта рўйхат ва тепада филтрлар (эга, 2026-11-02: бошқа
 /// иловалар билан солиштириб такомиллаштириш, таклиф қабул қилинди).
@@ -270,6 +272,12 @@ class _NewsHubScreenState extends State<NewsHubScreen> {
     // Совға олувчи (эга 2026-12-03): топшириш коди экрани (буюртмани ўқий олмайди — фақат код).
     if (fp is NewsItem && fp.source == 'sm_gift_received' && fp.orderId.isNotEmpty) {
       await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SmGiftCodeScreen(orderId: fp.orderId)));
+      return;
+    }
+    // «Харажатлар ҳисоботи» кунлик банди (сервер ops_cost_report.js `source: ops_cost_report`, эга 2026-12-25) —
+    // push билан бир хил экран.
+    if (fp is NewsItem && opsCostReportPushOpens(source: fp.source)) {
+      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const OpsCostReportScreen()));
       return;
     }
     final family = familyRouteOf(fp is NewsItem ? fp.source : '');

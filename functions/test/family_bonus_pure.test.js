@@ -177,5 +177,23 @@ t('reverseRelation/counterOf/capsOf: бобо ↔ набира, чегарала
   assert.deepStrictEqual([caps.grandparents, caps.grandchildren], [4, 60]);
 });
 
+// ── M3 (эга 2026-12-25): ёш фарқи — ота/она ≥15, бобо/буви ≥30 (иккала йўналиш), бошқалар текширилмайди ──
+t('M3 ageGapCheck: ота 15 йил роппа-роса ✔, 1 кун кам ✘; фарзанд томондан ҳам; бобо 30; ака-ука/турмуш ўртоғи — текширилмайди', () => {
+  const ok = (rel, self, other) => fb.ageGapCheck(rel, self, other).ok;
+  assert.strictEqual(ok('father', '2000-03-10', '1985-03-10'), true);
+  assert.strictEqual(ok('father', '2000-03-10', '1985-03-11'), false);
+  assert.strictEqual(fb.ageGapCheck('mother', '2000-03-10', '1990-01-01').code, 'AGE_GAP_IMPLAUSIBLE');
+  assert.strictEqual(ok('son', '1985-03-10', '2000-03-10'), true);
+  assert.strictEqual(ok('daughter', '1985-03-11', '2000-03-10'), false);
+  assert.strictEqual(ok('grandfather', '2000-02-29', '1970-02-28'), true);
+  assert.strictEqual(ok('grandmother', '2000-03-10', '1970-03-11'), false);
+  assert.strictEqual(ok('grandson', '1970-03-10', '2000-03-10'), true);
+  assert.strictEqual(ok('granddaughter', '1971-03-10', '2000-03-10'), false);
+  assert.strictEqual(ok('father', '2000-03-10', '2010-01-01'), false, 'отаси боласидан ёш');
+  for (const rel of ['brother', 'sister', 'spouse']) assert.strictEqual(ok(rel, '2000-03-10', '1940-01-01'), true, rel);
+  assert.strictEqual(fb.ageGapCheck('father', '', '1980-01-01').code, 'AGE_UNKNOWN');
+  assert.deepStrictEqual(fb.AGE_GAP_YEARS, { parent: 15, grandparent: 30 });
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

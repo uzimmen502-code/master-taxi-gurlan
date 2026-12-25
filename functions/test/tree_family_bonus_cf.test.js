@@ -137,6 +137,7 @@ async function main() {
   });
   await check('F2 bobo (2-qadam): V uchun grandfather, G uchun grandson — ikkalasiga', async () => {
     await seed();
+    await db.doc(`users/${V}`).set({ birthDate: birthYearsAgo(26) }, { merge: true }); // M3: бобо (58) ≥30 ёш катта
     const r = await tgClaim('nGf', G);
     assert.deepStrictEqual([r.inv.bonus.relation, r.bonus.results.me, r.bonus.results.other], ['grandfather', 'granted', 'granted'], JSON.stringify(r.bonus));
     const link = await get(`family_links/${pairOf(V, G)}`);
@@ -222,6 +223,44 @@ async function main() {
     const inv = await get(`tree_link_invites/${r.inviteId}`);
     assert.deepStrictEqual([inv.bonus.state, inv.bonus.code], ['skipped', 'WAIT_EXPIRED']);
     assert.strictEqual(await relGrant(V, V, N), undefined);
+  });
+
+  // M3 (эга 2026-12-25): ота/она ≥15 ёш, бобо/буви ≥30 ёш катта (жуфтликнинг иккала йўналиши); акс ҳолда бонус йўқ,
+  // боғланиш қолади. Ака-ука/турмуш ўртоғи — ўзгармайди.
+  await check('F10 M3 bobo 29 yosh 364 kun katta -> ikkalasiga yo\'q (AGE_GAP_IMPLAUSIBLE), link qoladi; 30 yosh -> bor', async () => {
+    await seed();
+    await db.doc(`users/${V}`).set({ birthDate: birthYearsAgo(28, -1) }, { merge: true }); // G (58) V туғилганда 29 ёш 364 кунлик эди
+    const r = await tgClaim('nGf', G); // G: 58 → фарқ 29 йил 364 кун
+    assert.deepStrictEqual([r.bonus.state, r.bonus.results.me, r.bonus.results.other], ['done', 'skip', 'skip'], JSON.stringify(r.bonus));
+    assert.strictEqual(await relGrant(G, V, G), undefined);
+    assert.ok(logs.some((l) => l.includes('AGE_GAP_IMPLAUSIBLE')), 'лог коди');
+    assert.strictEqual((await get(`family_links/${pairOf(V, G)}`)).status, 'active', 'боғланиш қолади');
+    await seed();
+    await db.doc(`users/${V}`).set({ birthDate: birthYearsAgo(28) }, { merge: true }); // фарқ роппа-роса 30
+    const r2 = await tgClaim('nGf', G);
+    assert.deepStrictEqual([r2.bonus.results.me, r2.bonus.results.other], ['granted', 'granted'], JSON.stringify(r2.bonus));
+  });
+  await check('F11 M3 ota 14 yosh katta -> yo\'q (link qoladi); 15 -> bor; aka-uka yosh farqi tekshirilmaydi', async () => {
+    const F = '998906670007';
+    const seedF = async (fatherYears) => {
+      await seed();
+      await db.doc(`users/${V}`).set({ birthDate: birthYearsAgo(25) }, { merge: true });
+      await db.doc(`users/${F}`).set({ name: 'Karim', gender: 'male', birthDate: birthYearsAgo(fatherYears), ...VERIFIED(F) });
+      await db.doc(`device_aliases/${F}`).set({ phone: F, deviceFingerprintHash: fp(F) });
+    };
+    await seedF(39);
+    const r = await tgClaim('nVf', F);
+    assert.deepStrictEqual([r.inv.bonus.relation, r.bonus.results.me, r.bonus.results.other], ['father', 'skip', 'skip'], JSON.stringify(r.bonus));
+    assert.strictEqual((await get(`family_links/${pairOf(V, F)}`)).status, 'active');
+    assert.strictEqual(await relGrant(V, V, F), undefined);
+    await seedF(40);
+    const r2 = await tgClaim('nVf', F);
+    assert.deepStrictEqual([r2.bonus.results.me, r2.bonus.results.other], ['granted', 'granted'], JSON.stringify(r2.bonus));
+    assert.strictEqual((await relGrant(F, V, F)).relation, 'son');
+    await seed();
+    await db.doc(`users/${N}`).set({ birthDate: birthYearsAgo(17) }, { merge: true }); // V 35, ука 17 — фарқ 18, текширилмайди
+    const r3 = await tgClaim('nN', N);
+    assert.deepStrictEqual([r3.bonus.results.me, r3.bonus.results.other], ['granted', 'granted']);
   });
 
   const passed = results.filter(Boolean).length;

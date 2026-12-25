@@ -244,6 +244,27 @@ function ageCheck(birthRaw, atMs, cfg) {
   return { ok: true, age };
 }
 
+/**
+ * M3 (эга 2026-12-25): ёш фарқи — ота/она фарзандидан камида 15 йил, бобо/буви набирасидан камида 30 йил катта бўлиши
+ * керак (жуфтликнинг иккала йўналиши). Бўлмаса — бонус йўқ (боғланиш қолади). Ака-ука, опа-сингил, турмуш ўртоғи —
+ * текширилмайди. [rel] — [selfBirthRaw] эгаси учун иккинчи одам ким. Сана йўқ — `AGE_UNKNOWN` (17–58 текширувидагидек кутилади).
+ */
+const AGE_GAP_YEARS = Object.freeze({ parent: 15, grandparent: 30 });
+const OLDER_REL = Object.freeze({ father: 'parent', mother: 'parent', grandfather: 'grandparent', grandmother: 'grandparent' });
+const YOUNGER_REL = Object.freeze({ son: 'parent', daughter: 'parent', grandson: 'grandparent', granddaughter: 'grandparent' });
+function ageGapCheck(rel, selfBirthRaw, otherBirthRaw) {
+  const kind = OLDER_REL[rel] || YOUNGER_REL[rel];
+  if (!kind) return { ok: true };
+  const self = inc.parseBirthDate(selfBirthRaw);
+  const other = inc.parseBirthDate(otherBirthRaw);
+  if (!self || !other) return { ok: false, code: 'AGE_UNKNOWN' };
+  const [older, younger] = OLDER_REL[rel] ? [other, self] : [self, other];
+  const youngerBornMs = Date.UTC(younger.y, younger.m - 1, younger.d) - TZ_OFFSET_MS; // Тошкент куни боши
+  const gap = inc.ageAt(older, youngerBornMs);
+  if (gap < AGE_GAP_YEARS[kind]) return { ok: false, code: 'AGE_GAP_IMPLAUSIBLE', gap };
+  return { ok: true, gap };
+}
+
 /** Конфиг ёқилганми (ҳужжат бор, kind тўғри, stage = public). Эски internal/pilot — ўчиқ (H1). */
 function engineActive(cfg) {
   return !!cfg && cfg.kind === CONFIG_ID && cfg.stage === 'public';
@@ -567,8 +588,16 @@ function attachFamilyBonus(exportsObj, deps) {
       if (!v.user) { hard.push('NOT_ON_AVA'); continue; }
       if (!c.relative.relations.includes(v.rel)) hard.push('RELATION_NOT_ELIGIBLE');
       if (!isPhoneVerified(v.user.data, v.key)) soft.push('PHONE_NOT_VERIFIED');
-      const a = ageCheck(frozenView(v.user.data, v.prof).view.birthDate, now(), c);
+      v.birthDate = frozenView(v.user.data, v.prof).view.birthDate;
+      const a = ageCheck(v.birthDate, now(), c);
       if (!a.ok) (a.code === 'AGE_UNKNOWN' ? soft : hard).push(a.code);
+    }
+    // M3: ёш фарқи (иккала томон санаси маълум бўлса; йўқ бўлса — юқоридаги AGE_UNKNOWN кутиш).
+    if (!hard.length && !soft.length && views.length === 2) {
+      for (const [self, other] of [[views[0], views[1]], [views[1], views[0]]]) {
+        const g = ageGapCheck(self.rel, self.birthDate, other.birthDate);
+        if (!g.ok && g.code === 'AGE_GAP_IMPLAUSIBLE') { hard.push(g.code); break; }
+      }
     }
     if (hard.length) return finish(all('skip', hard[0]));
     if (soft.length) { res.waiting = true; return finish(all('waiting', soft[0])); }
@@ -838,7 +867,7 @@ function attachFamilyBonus(exportsObj, deps) {
 
 module.exports = {
   attachFamilyBonus, forfeitActiveIncentiveGrants,
-  validateFamilyBonusConfig, defaultConfig, editableOf, changedKeys, tierAmount, ageCheck, engineActive, stageAllows,
+  validateFamilyBonusConfig, defaultConfig, editableOf, changedKeys, tierAmount, ageCheck, ageGapCheck, AGE_GAP_YEARS, engineActive, stageAllows,
   spendRulesOf, applySpendRules, orderCapOf, readSpendRules, planWithRules, carBucketOf, personKeyOf, tashkentDayStartMs, errorMessages,
   CONFIG_ID, VERSIONS, CAR_PLATES, STAGES, KINDS, ALL_RELATIONS, CAR_CATEGORIES, WAIT_CODES, REG_PREFIX, CAR_PREFIX, NOTICE,
 };

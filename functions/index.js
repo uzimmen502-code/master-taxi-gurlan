@@ -19891,6 +19891,13 @@ const TREE_LINK_NOTICE = Object.freeze({
     uz_Latn: { title: 'Oila şajarasi', body: '{name} şajaradagi öz örnini oldi.' },
     ru: { title: 'Семейное древо', body: '{name} занял(а) своё место в древе.' },
   },
+  // Эга 2026-12-25 «ҳа, 3 та уриниш ва хабарни қўш»: осилган claim чегарада бекор қилинди (таклиф қайта очиқ) —
+  // ДАЪВОГАРГА. Тугма номи илова калити `famn_claim_yes` билан айнан бир хил.
+  claim_gave_up: {
+    uz_Cyrl: { title: 'Оила шажараси', body: 'Шажарага уланиш амалга ошмади. Таклифни қайта очиб, «Ҳа, бу менман»ни босинг.' },
+    uz_Latn: { title: 'Oila şajarasi', body: 'Şajaraga ulaniş amalga oşmadi. Taklifni qayta oçib, «Ha, bu menman»ni bosing.' },
+    ru: { title: 'Семейное древо', body: 'Не удалось присоединиться к древу. Откройте приглашение ещё раз и нажмите «Да, это я».' },
+  },
 });
 const treeKinship = require('./tree_kinship');
 const firstNameOf = (s) => String(s || '').trim().split(/\s+/)[0] || '';
@@ -20227,6 +20234,9 @@ exports.treeClaimJanitor = fnCaps.schedule(functions.runWith(fnCaps.scheduler())
   .onRun(async () => {
     const rows = await treeCore.resumeStaleClaims();
     for (const r of rows) {
+      // Чегарада (3 уриниш) бекор қилинган claim — даъвогарга битта «қайта босинг» хабари (ўрин resumeStaleClaims'да
+      // транзакцияда олинган; treeNotify хатони ўзи логлайди — janitor'ни бузмайди).
+      if (r.notifyUid) await treeNotify(r.notifyUid, 'claim_gave_up', {}, { inviteId: r.inviteId });
       if (r.status !== 'accepted') continue;
       try {
         if (r.channel === 'familylinks') {

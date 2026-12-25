@@ -39,12 +39,14 @@ const TREE_CLAIM_LOCK_MS = 10 * 60 * 1000;
 const TREE_CLAIM_STALE_MS = 30 * 60 * 1000;
 /// Janitor бир тикда давом эттирадиган осилган claim'лар (ўтиш одатда сониялар — бир вақтда кўп бўлмайди).
 const TREE_CLAIM_JANITOR_LIMIT = 20;
-/// R1 (REVIEW 2026-12-25): janitor битта осилган claim'ни кўпи билан шунча марта давом эттиради (15 дақиқалик тик —
-/// ~2 соат). Ҳар уриниш `claim.resumeAttempts` ни транзакцияда +1 қилади (йўқ = 0; тик қайта юрса ёки икки тик устма-уст
-/// тушса ҳам ортиқча уриниш йўқ). Чегарада — [abortClaim] (`reopen`: оилалар қайтади, таклиф `pending`/`queued`,
-/// фойдаланувчи «Ҳа, бу менман»ни қайта босади). T2 ўтган бўлса (бекор қилиб бўлмайди) — `claim.gaveUp` белгиси, janitor
-/// уни бошқа давом эттирмайди (лог TREE_CLAIM_GAVE_UP — қўлда кўриш).
-const CLAIM_RESUME_ATTEMPTS_MAX = 8;
+/// R1 (REVIEW 2026-12-25): janitor битта осилган claim'ни кўпи билан шунча марта давом эттиради. Эга 2026-12-25 «ҳа,
+/// 3 та уриниш ва хабарни қўш» (аввал 8 эди): 15 дақиқалик тик, claim [TREE_CLAIM_STALE_MS]дан кейин олинади — тугма
+/// босилгандан тахминан 1–1¼ соат ичида ҳал бўлади. Ҳар уриниш `claim.resumeAttempts` ни транзакцияда +1 қилади
+/// (йўқ = 0; тик қайта юрса ёки икки тик устма-уст тушса ҳам ортиқча уриниш йўқ). Чегарада — [abortClaim] (`reopen`:
+/// оилалар қайтади, таклиф `pending`/`queued`) ва даъвогарга БИТТА хабар: «Ҳа, бу менман»ни қайта босинг
+/// ([takeGaveUpNotice]; матн — index.js `TREE_LINK_NOTICE.claim_gave_up`). T2 ўтган бўлса (бекор қилиб бўлмайди) —
+/// `claim.gaveUp` белгиси, janitor уни бошқа давом эттирмайди, хабар ЙЎҚ (лог TREE_CLAIM_GAVE_UP — қўлда кўриш).
+const CLAIM_RESUME_ATTEMPTS_MAX = 3;
 /// Аудит 2 (fix2 2026-12-24): `claiming` таклифлар doc id тартибида саҳифалаб ўқилади (аввал биринчи 20 таси тартибсиз —
 /// 20 та янги claim эскисини абадий яширарди). Тикда кўпи билан SIZE × PAGES ҳужжат (одатда 0-1).
 const TREE_CLAIM_JANITOR_PAGE_SIZE = 50;
@@ -982,7 +984,12 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
           row.errorCode = (e && e.details && e.details.code) || 'TREE_CLAIM_RESUME_FAILED';
         }
       }
-      if (!row.status && attempts >= CLAIM_RESUME_ATTEMPTS_MAX) row.gaveUp = await giveUpClaim(d.ref, uid, attempts);
+      if (!row.status && attempts >= CLAIM_RESUME_ATTEMPTS_MAX) {
+        const g = await giveUpClaim(d.ref, uid, attempts);
+        row.gaveUp = g.result;
+        // Хабар ўрни шу юритишга тегди — чақирувчи (index.js treeClaimJanitor) даъвогарга юборади.
+        if (g.notify) row.notifyUid = uid;
+      }
       log({ action: 'treeClaimJanitor', result: row.status || 'error', errorCode: row.errorCode, inviteId: d.id,
         user: String(v.claim.uid).slice(-4) });
       out.push(row);
@@ -992,22 +999,46 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
 
   /// R1: чегарага етган claim — бекор (reopen). T2 ўтган бўлса (abortClaim рад этади) — `claim.gaveUp`, janitor олмайди.
   /// Бекор қилиш йиқилса — кейинги тикда қайта (abortClaim идемпотент). Логда телефон йўқ.
+  /// Қайтаради: { result, notify } — `notify:true` фақат «қайта босинг» хабари ўрни ШУ чақирувга текканда.
   async function giveUpClaim(invRef, uid, attempts) {
     const why = { code: 'TREE_CLAIM_GAVE_UP', reopen: true };
     let result = 'aborted';
+    let notify = false;
     try {
       const c = ((await invRef.get()).data() || {}).claim || {};
-      if (String(c.uid || '') !== uid) return 'skipped';
-      if (!(await abortClaim(invRef, { ...c, uid }, why, 'treeClaimJanitor.giveUp'))) {
+      // claim бошқа юритишда бекор бўлган (ёки бошқа одамники) — бу ерда бекор қилинмайди; хабар ўрни текширилади.
+      if (String(c.uid || '') !== uid) result = 'skipped';
+      else if (!(await abortClaim(invRef, { ...c, uid }, why, 'treeClaimJanitor.giveUp'))) {
         await invRef.set({ claim: { gaveUp: true, gaveUpAt: ts() } }, { merge: true });
         result = 'stuck_after_t2';
       }
+      if (result !== 'stuck_after_t2') notify = await takeGaveUpNotice(invRef);
     } catch (e) {
       result = 'abort_failed';
     }
-    console.warn(JSON.stringify({ module: 'tree', action: 'treeClaimJanitor', result: `gave_up_${result}`, errorCode: 'TREE_CLAIM_GAVE_UP',
-      inviteId: invRef.id, attempts }));
-    return result;
+    if (result !== 'skipped' || notify) {
+      console.warn(JSON.stringify({ module: 'tree', action: 'treeClaimJanitor', result: `gave_up_${result}`, errorCode: 'TREE_CLAIM_GAVE_UP',
+        inviteId: invRef.id, attempts, notify }));
+    }
+    return { result, notify };
+  }
+
+  /// «Қайта босинг» хабари ўрни — ҳар бекор қилиш ҲОДИСАСИГА БИТТА (эга 2026-12-25 «ҳа, 3 та уриниш ва хабарни қўш»).
+  /// Шу ҳодиса (`claimAbort.at`) учун хабар ҳали олинмаган бўлса — транзакцияда `claimAbort.noticeAt` қўйилади ва true:
+  /// хабарни ФАҚАТ шу чақирувчи юборади (тик икки марта/устма-уст юрса ҳам битта; юборишдан олдин узилса — хабар
+  /// йўқолади, ТАКРОРЛАНМАЙДИ). Шартлар: таклиф қайта очиқ (`pending`, claim йўқ) ва сабаб TREE_CLAIM_GAVE_UP. `queued`
+  /// (familylinks — автоматик улаш, одам ҳеч нарса босмаган) ва бошқа сабабли бекорлар — хабарсиз. Таклиф кейин яна
+  /// чегарага етса — `claimAbort.at` янгиланади (эски `noticeAt`дан кейин), янги хабар. +1 транзакция фақат чегарада.
+  async function takeGaveUpNotice(invRef) {
+    return db.runTransaction(async (t) => {
+      const s = await t.get(invRef);
+      const x = s.exists ? (s.data() || {}) : {};
+      const a = x.claimAbort || {};
+      if (x.status !== 'pending' || x.claim || a.code !== 'TREE_CLAIM_GAVE_UP') return false;
+      if (a.noticeAt && msOf(a.noticeAt) >= msOf(a.at)) return false;
+      t.set(invRef, { claimAbort: { noticeAt: ts() } }, { merge: true });
+      return true;
+    });
   }
 
   /// Таклиф юборувчи рақамини тасдиқлаганми (Q7). phoneGate йўқ (тест) — текширилмайди.
@@ -1019,7 +1050,7 @@ function makeTreeClaim({ db, admin, functions, core, phoneGate = null }) {
   return {
     TREE_INVITE_LINK_TTL_DAYS, TREE_INVITER_VERIFY_REQUIRED, TREE_CLAIM_LOCK_MS, CLAIM_STEP,
     newInviteToken, inviteTokenValid, inviteDocIdForToken, resolveChain, swapRefs, claimCore, undoClaim, moveRelativeDoc, inviterVerified,
-    undoRelativeMove, resumeStaleClaims, stuckClaims, TREE_CLAIM_STALE_MS, CLAIM_RESUME_ATTEMPTS_MAX,
+    undoRelativeMove, resumeStaleClaims, stuckClaims, TREE_CLAIM_STALE_MS, CLAIM_RESUME_ATTEMPTS_MAX, takeGaveUpNotice,
     // Аудит 2 (fix2 2026-12-24): бекор қилиш, ижара текшируви, бонус қайта юритиш.
     claimLeaseBusy, claimBroken, abortClaim, pendingBonuses, TREE_BONUS_SWEEP_AGE_MS,
   };

@@ -34,6 +34,9 @@ const MSG = 'family_messages';
 const REC = 'family_message_recipients';
 const JOBS = 'family_notify_jobs';
 const CONF = 'family_confirm_digest';
+/** §17в (эга 2026-12-25): юборувчининг Тошкент кунидаги янги хабарлари санағи `{day}_{uid}` (ёпиқ, фақат сервер). */
+const SENDS = 'family_msg_daily';
+const SENDS_KEEP_DAYS = 3;
 const SIDES = Object.freeze(['close', 'father', 'mother', 'spouse', 'other']);
 const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const FILE_RE = /^[A-Za-z0-9_-]{8,40}\.jpg$/;
@@ -274,6 +277,15 @@ function attachFamilyMessages(exportsObj, deps) {
     const [cfg, ctx] = await Promise.all([cfgApi.loadSettings(), callerOf(uid)]);
     await requireStage(cfg, 'messages', ctx);
     if (phoneGate) await phoneGate.assertVerifiedFor(uid, 'sendFamilyMessage');
+    // §17в: кунлик чегара — аввал арзон текширув (олувчилар ҳисобланмасин); ҳақиқий текширув транзакцияда.
+    const dayMax = cfg.limits.messagesPerDayMax;
+    const sendDay = C.dayKeyOf(now());
+    const sendsRef = db.collection(SENDS).doc(`${sendDay}_${uid}`);
+    const overLimit = () => {
+      log({ action: 'send', result: 'refused', errorCode: 'FAMILY_MSG_DAILY_LIMIT', user: uid.slice(-4), day: sendDay, limit: dayMax });
+      return fail('FAMILY_MSG_DAILY_LIMIT', { limit: dayMax });
+    };
+    if ((Number(((await sendsRef.get()).data() || {}).count) || 0) >= dayMax) throw overLimit();
     const r = await resolveRecipients(ctx, { sides, includeNodeIds, excludeNodeIds });
     if (!r.list.length) throw fail('FAMILY_MSG_NO_RECIPIENTS', { withoutAccount: r.withoutAccount });
     if (r.list.length > C.TECH.recipientsMax) {
@@ -305,6 +317,11 @@ function attachFamilyMessages(exportsObj, deps) {
     const out = await db.runTransaction(async (t) => {
       const os = await t.get(opRef(uid, opId));
       if (os.exists) return { replay: true, ...((os.data() || {}).result || {}) };
+      // §17в: санақ шу транзакцияда — икки параллел юбориш 50-ўринни бирга ололмайди; қайта юбориш (opId) санамайди.
+      const sent = Number(((await t.get(sendsRef)).data() || {}).count) || 0;
+      if (sent >= dayMax) throw overLimit();
+      t.set(sendsRef, { uid, day: sendDay, count: sent + 1, updatedAt: FV.serverTimestamp(),
+        expireAt: TS.fromMillis(holiday.startOfKeyMs(holiday.addDays(sendDay, SENDS_KEEP_DAYS))) }, { merge: true });
       const result = { ok: true, messageId: mid, recipientCount: r.list.length, withoutAccountCount: r.withoutAccount };
       t.create(msgRef(mid), msgDoc);
       t.create(metaRef(mid), { authorUid: uid, createdAt: FV.serverTimestamp() });
@@ -857,4 +874,4 @@ function attachFamilyMessages(exportsObj, deps) {
   return { processJob, runSweep, resolveRecipients, uploaderKeyOf };
 }
 
-module.exports = { attachFamilyMessages, uploaderKeyOf, whenText, summaryOf, pushTextFor, MSG, REC, JOBS, CONF, SIDES };
+module.exports = { attachFamilyMessages, uploaderKeyOf, whenText, summaryOf, pushTextFor, MSG, REC, JOBS, CONF, SENDS, SIDES };

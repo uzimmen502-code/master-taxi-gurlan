@@ -19,6 +19,8 @@
  *   M11 олувчи олиш (active:false, push йўқ) ва йўналиш қўшиш (фақат янгиларга «янги»)
  *   M12 тасдиқ: push йўқ, confirmedCount, кунлик навбат; такрор — already; муаллиф/бегона — рад; N/M рўйхати фақат муаллифга
  *   M13 бизнес-лимит йўқ: бир кунда 12 хабар (эски таклиф 10) — ҳаммаси ўтади
+ *   M16 (§17в, эга 2026-12-25) юборувчига Тошкент кунида ≤ 50 янги хабар (созлама limits.messagesPerDayMax), параллел ва
+ *       opId қайта — битта ўрин; таҳрир/бекор санамайди
  *   M15 (M5, эга 2026-12-25) ўзгариш push'и хабарга соатига ≤ 1: соат ичидаги таҳрирлар битта кечиктирилган push'га
  *       бирлашади (охирги қийматлар); вақти келгач sweep юборади — бир марта; кейинги таҳрир яна кечиктирилади
  */
@@ -354,6 +356,60 @@ async function main() {
     // Кейинги таҳрир — яна кечиктирилади (олдинги push ойнасидан бир соат).
     const u4 = await call('updateFamilyMessage', { opId: opId(), messageId: mid5, expectedVersion: 4, patch: { timeKnown: false } }, V);
     assert.strictEqual(u4.pushDeferred, true);
+  });
+
+  await check('M16 (§17в, эга 2026-12-25) юборувчига Тошкент кунида ≤ 50 янги хабар: 50-си ўтади, 51-си FAMILY_MSG_DAILY_LIMIT (3 тил); параллел — битта ғолиб; opId қайта — санамайди; таҳрир/бекор санамайди; кечаги санақ таъсир қилмайди; чегара созламадан', async () => {
+    const C = require('../family_config');
+    const today = C.dayKeyOf(Date.now());
+    const yday = C.dayKeyOf(Date.now() - DAY);
+    const cnt = async (p = V) => ((await db.doc(`family_msg_daily/${today}_${p}`).get()).data() || {}).count;
+    await settings({}); // сукут: limits йўқ → 50
+    // Кечаги кун тўла (50) — бугунга таъсир қилмайди.
+    await db.doc(`family_msg_daily/${yday}_${V}`).set({ uid: V, day: yday, count: 50 });
+    await db.doc(`family_msg_daily/${today}_${V}`).set({ uid: V, day: today, count: 48 });
+    const r49 = await send({ title: '49' });
+    assert.ok(r49.ok && !r49.replay);
+    const op50 = opId();
+    const r50 = await call('sendFamilyMessage', { opId: op50, type: 'gathering', title: '50', sides: ['close'] }, V);
+    assert.ok(r50.ok, JSON.stringify(r50));
+    assert.strictEqual(await cnt(), 50);
+    // Шу opId қайта (тармоқ узилиши) — replay, санақ ўзгармайди, рад этилмайди.
+    const again = await call('sendFamilyMessage', { opId: op50, type: 'gathering', title: '50', sides: ['close'] }, V);
+    assert.deepStrictEqual([again.replay, again.messageId], [true, r50.messageId]);
+    assert.strictEqual(await cnt(), 50);
+    // 51-си — рад, 3 тилда матн, хабар яратилмайди.
+    const before = (await db.collection('family_messages').get()).size;
+    await assert.rejects(send({ title: '51' }), (e) => {
+      assert.strictEqual(e.details && e.details.code, 'FAMILY_MSG_DAILY_LIMIT', e.message);
+      for (const l of ['uz_Cyrl', 'uz_Latn', 'ru']) assert.ok(String((e.details.messages || {})[l] || '').length > 10, l);
+      assert.strictEqual(e.details.limit, 50);
+      return true;
+    });
+    assert.strictEqual((await db.collection('family_messages').get()).size, before);
+    assert.strictEqual(await cnt(), 50);
+    // Таҳрир ва бекор — чегарадан кейин ҳам ишлайди (санамайди).
+    const up = await call('updateFamilyMessage', { opId: opId(), messageId: r50.messageId, expectedVersion: 1, patch: { title: '50+' } }, V);
+    assert.ok(up.ok, JSON.stringify(up));
+    const cn = await call('cancelFamilyMessage', { opId: opId(), messageId: r49.messageId, reason: 'test' }, V);
+    assert.ok(cn.ok, JSON.stringify(cn));
+    assert.strictEqual(await cnt(), 50);
+    // Бошқа юборувчи — ўз санағи.
+    const rw = await send({ title: 'W' }, W);
+    assert.ok(rw.ok);
+    assert.strictEqual(await cnt(W), 1);
+    // Параллел: 49 дан икки бир вақтда — фақат биттаси ўтади.
+    await db.doc(`family_msg_daily/${today}_${V}`).set({ uid: V, day: today, count: 49 });
+    const par = await Promise.allSettled([send({ title: 'p1' }), send({ title: 'p2' })]);
+    assert.strictEqual(par.filter((x) => x.status === 'fulfilled').length, 1, JSON.stringify(par.map((x) => x.status)));
+    assert.strictEqual(par.find((x) => x.status === 'rejected').reason.details.code, 'FAMILY_MSG_DAILY_LIMIT');
+    assert.strictEqual(await cnt(), 50);
+    const ds = (await db.doc(`family_msg_daily/${today}_${V}`).get()).data();
+    assert.ok(ds.expireAt && ds.expireAt.toMillis() > Date.now() + DAY, 'expireAt (TTL/cleanup)');
+    // Чегара — ягона манба `settings/family_network.limits.messagesPerDayMax`.
+    await settings({}, { limits: { photosPerMessage: 300, photosPerPerson: 50, messagesPerDayMax: 51 } });
+    assert.ok((await send({ title: '51 (созлама 51)' })).ok);
+    await expectCode(send({ title: '52' }), 'FAMILY_MSG_DAILY_LIMIT');
+    await settings({});
   });
 
   const passed = results.filter(Boolean).length;

@@ -44,6 +44,8 @@
  *   C26 A2-1 janitor doc id тартибида саҳифалайди (25 та янги claiming эскисини яширмайди)
  *   C27 A2-2/A2-6 claim ойнасида X бошқа ҳисобга уланган / вафот этган — T2 ёзмайди, claim бекор
  *   C28 A2-5 эскирган режа қайта тузилганда таклиф юборувчи тасдиғи қайта текширилади
+ *   C30 R1 (2026-12-25) janitor уриниш чегараси: 8 тадан кейин бекор (reopen), 9-тикда ўқилмайди; қайта claim ўтади
+ *   C31 R1 T2'дан кейинги claim чегарада `gaveUp` — бошқа давом эттирилмайди
  */
 'use strict';
 const assert = require('assert');
@@ -875,6 +877,77 @@ async function main() {
     await expectCode(respond(N, { inviteId: s.inviteId }), 'TREE_INVITER_NOT_VERIFIED');
     assert.strictEqual((await get('tree_persons/nN')).claimedBy, undefined);
     assert.strictEqual((await get(`tree_link_invites/${s.inviteId}`)).status, 'pending');
+  });
+
+  await check('C30 (R1) doim yiqiladigan osilgan claim: janitor 8 urinishdan keyin bekor qiladi (oilalar qaytadi, taklif pending), 9-tikda o\'qimaydi; foydalanuvchi qayta claim qila oladi', async () => {
+    await seed();
+    const s = await send(V, { nodeId: 'nN', toPhone: N });
+    await crashClaim(s.inviteId, N, 1);
+    const iRef = db.doc(`tree_link_invites/${s.inviteId}`);
+    await iRef.set({ claimStartedAt: TS.fromMillis(Date.now() - 40 * 60000) }, { merge: true });
+    const proto = admin.firestore.WriteBatch.prototype;
+    const orig = proto.commit;
+    // Давом эттириш ҳар доим йиқилади (бекор қилиш — `aborting` белгисидан кейин — ўтади).
+    proto.commit = async function commit(...a) {
+      const v = (await iRef.get()).data() || {};
+      if (v.status === 'claiming' && !(v.claim || {}).aborting) throw new Error('boom');
+      return orig.apply(this, a);
+    };
+    try {
+      for (let k = 1; k <= 7; k += 1) {
+        await run(() => fns.treeClaimJanitor.run({}));
+        const v = await get(`tree_link_invites/${s.inviteId}`);
+        assert.deepStrictEqual([v.status, v.claim.resumeAttempts], ['claiming', k], `tik ${k}`);
+      }
+      logs = [];
+      await run(() => fns.treeClaimJanitor.run({}));
+    } finally { proto.commit = orig; }
+    const inv = await get(`tree_link_invites/${s.inviteId}`);
+    assert.deepStrictEqual([inv.status, inv.claim, (inv.claimAbort || {}).code], ['pending', undefined, 'TREE_CLAIM_GAVE_UP'], JSON.stringify(inv));
+    assert.strictEqual((await get('tree_persons/nN')).claimLock, undefined, 'qulf olindi');
+    assert.strictEqual((await get(`users/${N}`)).treeComponentId, 'cmp_N', 'users qaytdi');
+    assert.strictEqual((await db.collection('tree_claim_leases').get()).size, 0);
+    const gl = logs.filter((l) => l.includes('TREE_CLAIM_GAVE_UP'));
+    assert.ok(gl.some((l) => l.includes('gave_up_aborted') && l.includes(s.inviteId) && l.includes('"attempts":8')), gl.join('\n'));
+    assert.ok(gl.every((l) => !l.includes(N)), 'logda telefon yo\'q');
+    assert.ok(gl.filter((l) => l.includes('gave_up_')).every((l) => !l.includes(N.slice(-4))), 'gave_up logida telefon dumi ham yo\'q');
+    // 9-tik: janitor бу таклифни ўқимайди.
+    const qp = admin.firestore.Query.prototype;
+    const qOrig = qp.get;
+    const seen = [];
+    qp.get = async function get2(...a) { const snap = await qOrig.apply(this, a); snap.docs.forEach((d) => seen.push(d.id)); return snap; };
+    try { await run(() => fns.treeClaimJanitor.run({})); } finally { qp.get = qOrig; }
+    assert.ok(!seen.includes(s.inviteId), '9-tikda o\'qildi');
+    // Фойдаланувчи «Ҳа, бу менман»ни қайта босади — ўтади.
+    assert.strictEqual((await respond(N, { inviteId: s.inviteId })).personId, 'nN');
+    assert.strictEqual((await get(`tree_link_invites/${s.inviteId}`)).status, 'accepted');
+    await assertNoSplit([V, M, N], 'R1');
+  });
+
+  await check('C31 (R1) T2 o\'tgan (bekor qilib bo\'lmaydigan) claim chegarada gaveUp belgisi oladi va janitor uni boshqa davom ettirmaydi', async () => {
+    await seed();
+    const s = await send(V, { nodeId: 'nN', toPhone: N });
+    const iRef = db.doc(`tree_link_invites/${s.inviteId}`);
+    await iRef.set({ status: 'claiming', claimStartedAt: TS.fromMillis(Date.now() - 40 * 60000),
+      claim: { uid: N, survivorId: 'nN', victimId: 'selfN', step: 5, resumeAttempts: 7 } }, { merge: true });
+    const tc = require('../tree_claim');
+    assert.strictEqual(tc.CLAIM_RESUME_ATTEMPTS_MAX, 8);
+    // SELF қадамидан кейинги якуний ёзув (`accepted`) ҳар доим йиқилсин.
+    const dp = admin.firestore.DocumentReference.prototype;
+    const origSet = dp.set;
+    dp.set = function set2(data, ...a) {
+      if (this.path === iRef.path && data && data.status === 'accepted') return Promise.reject(new Error('boom'));
+      return origSet.call(this, data, ...a);
+    };
+    try {
+      logs = [];
+      await run(() => fns.treeClaimJanitor.run({}));
+      const v = await get(`tree_link_invites/${s.inviteId}`);
+      assert.deepStrictEqual([v.status, v.claim.resumeAttempts, v.claim.gaveUp], ['claiming', 8, true], JSON.stringify(v));
+      assert.ok(logs.some((l) => l.includes('gave_up_stuck_after_t2') && l.includes('TREE_CLAIM_GAVE_UP')), logs.join('\n'));
+      await run(() => fns.treeClaimJanitor.run({}));
+      assert.strictEqual((await get(`tree_link_invites/${s.inviteId}`)).claim.resumeAttempts, 8, 'qayta olinmadi');
+    } finally { dp.set = origSet; }
   });
 
   const passed = results.filter(Boolean).length;

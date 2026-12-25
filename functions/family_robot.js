@@ -21,7 +21,7 @@ const kinship = require('./tree_kinship');
 const holiday = require('./holiday');
 const C = require('./family_config');
 const i18n = require('./notif_i18n');
-const { MSG, REC, CONF, JOBS, whenText } = require('./family_messages');
+const { MSG, REC, CONF, JOBS, SENDS, whenText } = require('./family_messages');
 
 const DAILY = 'family_robot_daily';
 const RUNS = 'family_robot_runs';
@@ -449,7 +449,7 @@ function attachFamilyRobot(exportsObj, deps) {
   /** Эски ҳужжатлар (`expireAt` < ҳозир): DAILY, MARKS, RUNS + тасдиқ хулосаси (CONF) ва тугаган тарқатиш ишлари (JOBS) —
    *  L2/L3: саҳифалаб, коллекция бошига тикда ≤ CLEAN_MAX_PAGES × 200 (вақт бюджети ичида). */
   async function cleanup(stat, t0) {
-    for (const col of [DAILY, MARKS, RUNS, CONF, JOBS]) {
+    for (const col of [DAILY, MARKS, RUNS, CONF, JOBS, SENDS]) {
       for (let page = 0; page < CLEAN_MAX_PAGES && Date.now() - t0 < TICK_BUDGET_MS; page++) {
         const q = await db.collection(col).where('expireAt', '<', TS.fromMillis(now())).limit(CLEAN_PAGE).get();
         if (q.empty) break;

@@ -7,8 +7,10 @@
  *   limits{photosPerMessage:300, photosPerPerson:50} (эга: «бир альбомга кўпи билан 300 та расм, бир кишидан 50 тагача»)
  *   levelOffsets{"1":[7,3,1,0],"2":[3,0],"3":[1,0],"4":[0]} · level4Push:false · ceremonyOffsets:[3,1,0]
  *   pushHour:9 · summaryMinuteOfDay:1170 (19:30) · closeMaxLevel:2 · replaceHolidayBirthdayPush:true · version, updatedBy
- * Хабар сони ва олувчилар сони бўйича БИЗНЕС-ЛИМИТ ЙЎҚ (эга 2026-12-24 §17а-2: «чегара олиб ташлансин») — фақат мавжуд
- * function_caps техник ҳимояси ва Firestore ҳужжат ҳажми (техник чегара `TECH.recipientsMax`).
+ * Олувчилар сони бўйича БИЗНЕС-ЛИМИТ ЙЎҚ (эга 2026-12-24 §17а-2: «чегара олиб ташлансин») — фақат мавжуд function_caps
+ * техник ҳимояси ва Firestore ҳужжат ҳажми (техник чегара `TECH.recipientsMax`). Хабар СОНИ: битта юборувчидан Тошкент
+ * куни бўйича ≤ `limits.messagesPerDayMax` та ЯНГИ хабар (сукут 50; эга 2026-12-25 §17в — скрипт билан ≤5000 олувчига
+ * оммавий тарқатишдан харажат ҳимояси; таҳрир/бекор/альбом санамайди).
  *
  * `family_settings/{uid}` — фойдаланувчи созламаси (ҳужжат йўқ = сукут): bdMode auto|close|all|off, bdDayOf, ceremonyMode
  * auto|off, msgPush (оилавий хабар push'и; бекор қилиш push'и барибир боради — §17а-4), pinnedNodeIds ≤ 50 («муҳим»).
@@ -54,7 +56,8 @@ const TECH = Object.freeze({
 });
 
 const DEFAULTS = Object.freeze({
-  limits: Object.freeze({ photosPerMessage: 300, photosPerPerson: 50 }),
+  // messagesPerDayMax — эга 2026-12-25 §17в (CONFIRMED, 50): юборувчига Тошкент кунида янги оилавий хабарлар чегараси.
+  limits: Object.freeze({ photosPerMessage: 300, photosPerPerson: 50, messagesPerDayMax: 50 }),
   levelOffsets: Object.freeze({ 1: Object.freeze([7, 3, 1, 0]), 2: Object.freeze([3, 0]), 3: Object.freeze([1, 0]), 4: Object.freeze([0]) }),
   level4Push: false,
   ceremonyOffsets: Object.freeze([3, 1, 0]),
@@ -87,6 +90,9 @@ const ERRORS = Object.freeze({
   FAMILY_MSG_STALE: ['aborted', 'Хабар янгиланган. Саҳифани янгилаб, қайта уриниб кўринг.',
     'Xabar yangilangan. Sahifani yangilab, qayta urinib köring.', 'Сообщение обновилось. Обновите и повторите.'],
   FAMILY_MSG_CANCELLED: ['failed-precondition', 'Маросим бекор қилинган.', 'Marosim bekor qilingan.', 'Мероприятие отменено.'],
+  FAMILY_MSG_DAILY_LIMIT: ['resource-exhausted', 'Бугунги оилавий хабарлар чегарасига етдингиз. Эртага қайта юборинг.',
+    'Bugungi oilaviy xabarlar çegarasiga yetdingiz. Ertaga qayta yuboring.',
+    'Достигнут дневной лимит семейных сообщений. Отправьте завтра.'],
   FAMILY_ALBUM_LIMIT: ['resource-exhausted', 'Расмлар чегарасига етдингиз.', 'Rasmlar çegarasiga yetdingiz.',
     'Достигнут лимит фотографий.'],
   FAMILY_ALBUM_FILE_INVALID: ['invalid-argument', 'Расмни юклаб бўлмади. Қайта уриниб кўринг.',
@@ -160,7 +166,8 @@ function validateSettings(s) {
   if (!list(s.pilotDistrictIds, DISTRICT_RE)) errors.push('PILOT_DISTRICTS_INVALID pilotDistrictIds');
   if (s.limits !== undefined) {
     if (!isObj(s.limits) || !isInt(s.limits.photosPerMessage, 1, 2000) || !isInt(s.limits.photosPerPerson, 1, 2000)
-      || Object.keys(s.limits).some((k) => !['photosPerMessage', 'photosPerPerson'].includes(k))) errors.push('LIMITS_INVALID limits');
+      || (s.limits.messagesPerDayMax !== undefined && !isInt(s.limits.messagesPerDayMax, 1, 1000))
+      || Object.keys(s.limits).some((k) => !['photosPerMessage', 'photosPerPerson', 'messagesPerDayMax'].includes(k))) errors.push('LIMITS_INVALID limits');
   }
   if (s.levelOffsets !== undefined) {
     if (!isObj(s.levelOffsets) || !['1', '2', '3', '4'].every((k) => offsetsList(s.levelOffsets[k], 30))
@@ -192,6 +199,7 @@ function normalizeSettings(raw) {
     limits: {
       photosPerMessage: isInt(lim.photosPerMessage, 1, 2000) ? lim.photosPerMessage : DEFAULTS.limits.photosPerMessage,
       photosPerPerson: isInt(lim.photosPerPerson, 1, 2000) ? lim.photosPerPerson : DEFAULTS.limits.photosPerPerson,
+      messagesPerDayMax: isInt(lim.messagesPerDayMax, 1, 1000) ? lim.messagesPerDayMax : DEFAULTS.limits.messagesPerDayMax,
     },
     levelOffsets: lo,
     level4Push: r.level4Push === true,

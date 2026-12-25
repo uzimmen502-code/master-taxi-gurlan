@@ -239,6 +239,23 @@ async function main() {
 
   // ══════════ Машина ══════════
   const CA = '998917200001'; const CB = '998917200002';
+  await check('R9 M2/M9 рўйхат гранти хатоси (транзакция йиқилди) → retry ҳужжати; janitor қайта уринади → 50 000, битта', async () => {
+    await baseSeed();
+    await setConfig(cfgOf());
+    const P = '998917100009';
+    await db.doc(`incentive_ledger/grant_ava_reg_${P}`).set({ blocker: true });
+    await newUser(P, { ...VERIFIED(P), birthDate: birthYearsAgo(30) });
+    assert.strictEqual(await get(`incentive_grants/ava_reg_${P}`), undefined);
+    const rd = await get(`family_bonus_retries/reg_${P}`);
+    assert.deepStrictEqual([rd && rd.kind, rd && rd.state, rd && rd.attempts], ['registration', 'pending', 0]);
+    await db.doc(`incentive_ledger/grant_ava_reg_${P}`).delete();
+    await db.doc(`family_bonus_retries/reg_${P}`).update({ nextAtMs: 0 });
+    await run(() => fns.treeClaimJanitor.run({}));
+    assert.strictEqual((await get(`incentive_grants/ava_reg_${P}`)).amount, 50000);
+    assert.strictEqual(await get(`family_bonus_retries/reg_${P}`), undefined);
+    await run(() => fns.treeClaimJanitor.run({}));
+    assert.strictEqual((await get(`users/${P}`)).incentiveBalance, 50000);
+  });
   await check('C1 рақам даъвоси оилада биринчига; ҳисобот → 20 000 (battery+oil+tire), хабар; иккинчи ҳисобот → duplicate', async () => {
     await baseSeed();
     await setConfig(cfgOf());

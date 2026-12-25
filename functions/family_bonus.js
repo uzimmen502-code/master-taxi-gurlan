@@ -40,6 +40,15 @@ const DEVICE_CLAIMS = 'incentive_device_claims';
 const CAR_PLATES = 'car_bonus_plates';
 const STATE = 'family_link_state';
 const ADMIN_AUDIT = 'admin_audit';
+/**
+ * M9/M2 (REVIEW_pre_C): грант транзакцияси йиқилса (масалан ABORTED/вақтинча хато) — бонус йўқолмасин: шу ерда қайта уриниш
+ * ҳужжати (сервер, rules match йўқ = ёпиқ). `treeClaimJanitor` (15 дақ.) муддати етганларини қайта юритади; грант id'лари
+ * детерминистик + t.create — иккинчи грант бўлмайди. [FAMILY_BONUS_RETRY_MAX] уринишдан кейин `gave_up` (лог).
+ */
+const RETRIES = 'family_bonus_retries';
+const FAMILY_BONUS_RETRY_MAX = 8;
+const FAMILY_BONUS_RETRY_DELAY_MS = 10 * 60000;
+const FAMILY_BONUS_RETRY_BATCH = 20;
 // H1 (эга 2026-12-25): ички синов/пилот ойнаси ОЛИБ ТАШЛАНДИ — ойнада рўйхатда йўқлар бонусни жимгина йўқотарди
 // (NOT_IN_STAGE). Оилавий бонус фақат ON (`public`, ҳамма учун) ёки OFF (`off`, эски двигател); янги грантни тўхтатиш —
 // админ «Тўхтатиш» (`grantsPaused`). Эски `internal`/`pilot` қиймати (ҳужжатда бўлса) — ўчиқ деб олинади.
@@ -494,6 +503,70 @@ function attachFamilyBonus(exportsObj, deps) {
     return null;
   }
 
+  /** Қайта уриниш ҳужжати (бор бўлса — фақат охирги хато коди; gave_up — тегилмайди). Хатоси — фақат лог. */
+  async function recordRetry(id, data, errorCode) {
+    const ref = db.collection(RETRIES).doc(id);
+    try {
+      await ref.create({ ...data, attempts: 0, state: 'pending', nextAtMs: now() + FAMILY_BONUS_RETRY_DELAY_MS, lastErrorCode: errorCode,
+        createdAt: ts(), updatedAt: ts() });
+      log({ action: 'retryRecorded', result: 'pending', errorCode, kind: data.kind });
+    } catch (e) {
+      if (e && (e.code === 6 || /ALREADY_EXISTS/i.test(String(e.message)))) {
+        await ref.update({ lastErrorCode: errorCode, updatedAt: ts() }).catch(() => {});
+      } else {
+        log({ action: 'retryRecorded', result: 'error', errorCode: 'FAMILY_BONUS_RETRY_WRITE_FAILED', kind: data.kind });
+      }
+    }
+  }
+  const errCodeOf = (e) => String((e && (e.details && e.details.code)) || (e && e.code) || 'GRANT_FAILED').slice(0, 60);
+
+  /**
+   * Муддати етган қайта уринишлар (treeClaimJanitor'дан). Ҳар бир ҳужжат транзакцияда «ижарага» олинади (attempts+1,
+   * nextAtMs олдинга) — устма-уст тиклар бир ҳужжатни икки марта юритмайди. Муваффақият (хато йўқ) → ҳужжат ўчади.
+   */
+  async function runRetries({ nowMs = now(), limit = FAMILY_BONUS_RETRY_BATCH } = {}) {
+    const stat = { due: 0, done: 0, failed: 0, gaveUp: 0 };
+    const snap = await db.collection(RETRIES).where('nextAtMs', '<=', nowMs).orderBy('nextAtMs').limit(limit).get();
+    for (const d of snap.docs) {
+      stat.due += 1;
+      const lease = await db.runTransaction(async (t) => {
+        const s = await t.get(d.ref);
+        const x = s.exists ? (s.data() || {}) : null;
+        if (!x || x.state !== 'pending' || !(Number(x.nextAtMs) <= nowMs)) return null;
+        const attempts = Number.isSafeInteger(x.attempts) ? x.attempts : 0;
+        if (attempts >= FAMILY_BONUS_RETRY_MAX) {
+          t.update(d.ref, { state: 'gave_up', nextAtMs: Number.MAX_SAFE_INTEGER, gaveUpAt: ts(), updatedAt: ts() });
+          return { gaveUp: true, x, attempts };
+        }
+        t.update(d.ref, { attempts: attempts + 1, nextAtMs: nowMs + FAMILY_BONUS_RETRY_DELAY_MS, updatedAt: ts() });
+        return { x, attempts: attempts + 1 };
+      });
+      if (!lease) continue;
+      if (lease.gaveUp) {
+        stat.gaveUp += 1;
+        console.error(JSON.stringify({ module: 'family_bonus', action: 'runRetries', result: 'gave_up', errorCode: 'FAMILY_BONUS_RETRY_GAVE_UP',
+          kind: lease.x.kind, attempts: lease.attempts, lastErrorCode: lease.x.lastErrorCode || '' }));
+        continue;
+      }
+      let ok = false;
+      try {
+        if (lease.x.kind === 'relative') {
+          const r = await grantRelativePair({ sides: lease.x.sides || [], pairKey: lease.x.pairKey });
+          ok = !Object.values(r.results || {}).includes('error');
+        } else if (lease.x.kind === 'registration') {
+          await grantRegistration(lease.x.userDocId);
+          ok = true;
+        }
+      } catch (e) { ok = false; }
+      if (ok) {
+        await d.ref.delete();
+        stat.done += 1;
+      } else stat.failed += 1;
+    }
+    if (stat.due) log({ action: 'runRetries', result: 'ok', ...stat });
+    return stat;
+  }
+
   // ── 3.1 Рўйхат бонуси ──
   /** [userDocId] — users ҳужжати id'си (998… ёки эски 9 хонали). → { result, code? }. */
   async function grantRegistration(userDocId) {
@@ -513,7 +586,7 @@ function attachFamilyBonus(exportsObj, deps) {
     const userRef = db.collection('users').doc(String(userDocId));
     const profRef = db.collection(PROFILES).doc(personKey);
     const oldRefs = [...new Set([personKey, personKey.slice(3)])].map((id) => db.collection(GRANTS).doc(inc.grantIdOf(WOMEN_PROGRAM, id)));
-    const out = await db.runTransaction(async (t) => {
+    const registrationTx = () => db.runTransaction(async (t) => {
       const [cs, gs, us, ps, ...olds] = await Promise.all([t.get(cfgRef), t.get(grantRef), t.get(userRef), t.get(profRef),
         ...oldRefs.map((r) => t.get(r))]);
       if (gs.exists) return { result: 'duplicate' };
@@ -541,6 +614,13 @@ function attachFamilyBonus(exportsObj, deps) {
       });
       return { result: 'granted', amount, validityDays: w.validityDays };
     });
+    let out;
+    try {
+      out = await registrationTx();
+    } catch (e) {
+      await recordRetry(`reg_${personKey}`, { kind: 'registration', userDocId: String(userDocId), personKey }, errCodeOf(e));
+      throw e;
+    }
     if (out.result === 'granted') {
       await notify({ id: String(userDocId), data: (await userRef.get()).data() || {} }, 'granted', { amount: money(out.amount), days: out.validityDays });
     }
@@ -608,9 +688,16 @@ function attachFamilyBonus(exportsObj, deps) {
         if (g.code) res.codes[v.key] = g.code;
       } catch (e) {
         res.results[v.key] = 'error';
+        res.errorCode = errCodeOf(e);
         log({ action: 'grantRelativeSide', result: 'error', errorCode: 'GRANT_FAILED', userId: tail(v.key), msg: String((e && e.message) || e).slice(0, 160) });
       }
     }
+    // M9: бир томон хатоси — қайта уриниш (иккала томон қайта юритилади: олган томон — duplicate, иккинчи грант йўқ).
+    if (Object.values(res.results).includes('error')) {
+      await recordRetry(`rel_${pairKey}`, { kind: 'relative', pairKey, sides: sides.map((s) => ({ key: s.key, rel: s.rel })) }, res.errorCode);
+      res.retry = true;
+    }
+    delete res.errorCode;
     return finish();
   }
 
@@ -862,12 +949,12 @@ function attachFamilyBonus(exportsObj, deps) {
     return { ok: true, versions };
   });
 
-  return { readConfig, relativeConfig, grantRegistration, grantRelativePair, claimCarPlate, activateCarBonus, spendRulesFor };
+  return { readConfig, relativeConfig, grantRegistration, grantRelativePair, claimCarPlate, activateCarBonus, spendRulesFor, runRetries };
 }
 
 module.exports = {
   attachFamilyBonus, forfeitActiveIncentiveGrants,
   validateFamilyBonusConfig, defaultConfig, editableOf, changedKeys, tierAmount, ageCheck, ageGapCheck, AGE_GAP_YEARS, engineActive, stageAllows,
   spendRulesOf, applySpendRules, orderCapOf, readSpendRules, planWithRules, carBucketOf, personKeyOf, tashkentDayStartMs, errorMessages,
-  CONFIG_ID, VERSIONS, CAR_PLATES, STAGES, KINDS, ALL_RELATIONS, CAR_CATEGORIES, WAIT_CODES, REG_PREFIX, CAR_PREFIX, NOTICE,
+  CONFIG_ID, VERSIONS, CAR_PLATES, STAGES, KINDS, RETRIES, FAMILY_BONUS_RETRY_MAX, ALL_RELATIONS, CAR_CATEGORIES, WAIT_CODES, REG_PREFIX, CAR_PREFIX, NOTICE,
 };

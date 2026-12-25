@@ -20263,8 +20263,15 @@ exports.treeClaimJanitor = fnCaps.schedule(functions.runWith(fnCaps.scheduler())
           inviteId: d.id, msg: String((e && e.message) || e).slice(0, 200) }));
       }
     }
+    // M9/M2 (REVIEW_pre_C): йиқилган оилавий бонус грантлари (рўйхат / қариндош томони) — қайта уриниш (≤20/тик,
+    // идемпотент). Бўш навбат — 1 ўқиш. Хато janitor'ни бузмайди.
+    const fbRetry = await familyBonusApi.runRetries().catch((e) => {
+      console.error(JSON.stringify({ module: 'family_bonus', action: 'runRetries', result: 'error', errorCode: 'FAMILY_BONUS_RETRY_SWEEP_FAILED',
+        msg: String((e && e.message) || e).slice(0, 200) }));
+      return null;
+    });
     console.log(JSON.stringify({ module: 'tree', action: 'treeClaimJanitor', result: 'ok', resumed: rows.length,
-      accepted: rows.filter((r) => r.status === 'accepted').length, bonusRetried }));
+      accepted: rows.filter((r) => r.status === 'accepted').length, bonusRetried, familyBonusRetries: fbRetry ? fbRetry.due : -1 }));
     return null;
   });
 

@@ -263,6 +263,50 @@ async function main() {
     assert.deepStrictEqual([r3.bonus.results.me, r3.bonus.results.other], ['granted', 'granted']);
   });
 
+  // M9: бир томон гранти хатоси — қайта уринилади (family_bonus_retries, treeClaimJanitor), иккинчи грант йўқ.
+  await check('F12 M9 bir tomon xatosi -> retry hujjati; janitor qayta urinadi -> granted, ikkinchi grant/hisob yo\'q', async () => {
+    await seed();
+    const gidN = `relative_link_${N}_${pairOf(V, N)}`;
+    await db.doc(`incentive_ledger/grant_${gidN}`).set({ blocker: true }); // N томонининг t.create'и йиқилади
+    const r = await tgClaim('nN', N);
+    assert.deepStrictEqual([r.bonus.results.me, r.bonus.results.other], ['error', 'granted'], JSON.stringify(r.bonus));
+    const rid = `rel_${pairOf(V, N)}`;
+    let rd = await get(`family_bonus_retries/${rid}`);
+    assert.ok(rd, 'retry ҳужжати');
+    assert.deepStrictEqual([rd.kind, rd.attempts, rd.state, rd.pairKey], ['relative', 0, 'pending', pairOf(V, N)]);
+    assert.ok(!JSON.stringify(rd).includes('+998'));
+    // муддати етмаган — тегилмайди
+    await run(() => fns.treeClaimJanitor.run({}));
+    assert.strictEqual((await get(`family_bonus_retries/${rid}`)).attempts, 0);
+    await db.doc(`incentive_ledger/grant_${gidN}`).delete();
+    await db.doc(`family_bonus_retries/${rid}`).update({ nextAtMs: 0 });
+    await run(() => fns.treeClaimJanitor.run({}));
+    assert.strictEqual(await get(`family_bonus_retries/${rid}`), undefined, 'муваффақиятдан кейин ўчади');
+    assert.strictEqual((await relGrant(N, V, N)).amount, 10000);
+    assert.strictEqual((await db.collection('incentive_grants').where('uid', '==', V).get()).size, 1, 'V га иккинчи грант йўқ');
+    assert.deepStrictEqual([(await get(`users/${V}`)).incentiveBalance, (await get(`family_link_state/${V}`)).relBonusCount], [10000, 1]);
+  });
+  await check('F13 M9 doimiy xato -> FAMILY_BONUS_RETRY_MAX urinishdan keyin gave_up (log), janitor boshqa o\'qimaydi', async () => {
+    await seed();
+    await db.doc(`incentive_ledger/grant_relative_link_${N}_${pairOf(V, N)}`).set({ blocker: true });
+    await tgClaim('nN', N);
+    const rid = `rel_${pairOf(V, N)}`;
+    for (let i = 0; i < fb.FAMILY_BONUS_RETRY_MAX; i++) {
+      await db.doc(`family_bonus_retries/${rid}`).update({ nextAtMs: 0 });
+      await run(() => fns.treeClaimJanitor.run({}));
+    }
+    let rd = await get(`family_bonus_retries/${rid}`);
+    assert.deepStrictEqual([rd.state, rd.attempts], ['pending', fb.FAMILY_BONUS_RETRY_MAX]);
+    await db.doc(`family_bonus_retries/${rid}`).update({ nextAtMs: 0 });
+    logs = [];
+    await run(() => fns.treeClaimJanitor.run({}));
+    rd = await get(`family_bonus_retries/${rid}`);
+    assert.strictEqual(rd.state, 'gave_up');
+    assert.ok(logs.some((l) => l.includes('FAMILY_BONUS_RETRY_GAVE_UP')), 'лог');
+    assert.ok(rd.nextAtMs > Date.now() + 365 * DAY, 'энди танланмайди');
+    assert.strictEqual(await relGrant(N, V, N), undefined);
+  });
+
   const passed = results.filter(Boolean).length;
   console.log(`\n${passed} passed, ${results.length - passed} failed`);
   process.exit(passed === results.length ? 0 : 1);

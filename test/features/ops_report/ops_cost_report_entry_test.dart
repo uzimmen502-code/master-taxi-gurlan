@@ -1,5 +1,5 @@
-// Профилдаги «Харажатлар ҳисоботи» қатори: ФАҚАТ эга рақами (эга 2026-12-25 — роль ҳисобга олинмайди,
-// superadmin/admin ҳам кўрмайди; аввал 2026-12-06 superadmin ҳам кўрарди). Профил шу
+// Профилдаги «Харажатлар ҳисоботи» қатори: эга рақами (роли қандай бўлса ҳам) ЁКИ роли admin/superadmin
+// (эга 2026-12-25: эрталаб «қатъий шу рақамга», кечқурун саволга «ҳа» — админларга ҳам очилди). Профил шу
 // `opsCostReportProfileRows` ни ишлатади; ҳақиқий рухсат — серверда (`requireOpsAdmin`).
 // «Янги ҳисобот» белгиси (эга 2026-12-25 «Профил ичига жойлаштир»): admin_news/ops_cost_report_daily.reportDate
 // ≠ қурилмада кўрилган сана → нуқта; қатор очилганда сана «кўрилди».
@@ -15,6 +15,7 @@ import '../ev_charging/ev_test_support.dart';
 Future<void> _pumpSection(
   WidgetTester tester, {
   required String phone,
+  String role = 'user',
   Future<String?> Function()? latest,
   OpsReportSeenStore? seen,
 }) async {
@@ -28,7 +29,7 @@ Future<void> _pumpSection(
           title: 'test',
           children: [
             CabinetRow(icon: Icons.person, title: 'other', onTap: () {}),
-            ...opsCostReportProfileRows(context, phone: phone, latestDate: latest ?? () async => null, seen: seen),
+            ...opsCostReportProfileRows(context, role: role, phone: phone, latestDate: latest ?? () async => null, seen: seen),
           ],
         ),
       ),
@@ -42,19 +43,21 @@ void main() {
   const rowKey = ValueKey('profile-ops-cost-report');
   const dotKey = ValueKey('cabinet-row-badge');
 
-  test('кўриниш қоидаси: фақат эга рақами — ҳа; бошқа рақам ёки рақамсиз — йўқ (роль йўқ)', () {
-    expect(opsCostReportVisibleFor(phone: '998901112233'), isFalse);
-    expect(opsCostReportVisibleFor(phone: ''), isFalse);
-    // Эга рақами — ҳар қандай форматда.
-    expect(opsCostReportVisibleFor(phone: '998912778777'), isTrue);
-    expect(opsCostReportVisibleFor(phone: '+998 (91) 277-87-77'), isTrue);
-    expect(opsCostReportVisibleFor(phone: '912778777'), isTrue);
+  test('кўриниш қоидаси: эга рақами — ҳа (роли user ҳам); бошқа рақам ёки рақамсиз (user/dispatcher/finance) — йўқ', () {
+    expect(opsCostReportVisibleFor(role: 'user', phone: '998901112233'), isFalse);
+    expect(opsCostReportVisibleFor(role: 'dispatcher', phone: ''), isFalse);
+    expect(opsCostReportVisibleFor(role: 'finance', phone: '998901112233'), isFalse);
+    // Эга рақами — ҳар қандай форматда, роли user бўлса ҳам.
+    expect(opsCostReportVisibleFor(role: 'user', phone: '998912778777'), isTrue);
+    expect(opsCostReportVisibleFor(role: 'user', phone: '+998 (91) 277-87-77'), isTrue);
+    expect(opsCostReportVisibleFor(role: 'user', phone: '912778777'), isTrue);
   });
 
-  test('роль параметри йўқ — superadmin/admin учун алоҳида йўл қолмаган (эга 2026-12-25)', () {
-    // Функция фақат `phone` қабул қилади: роль орқали очилиш имкони компиляция даражасида йўқ.
-    final rule = opsCostReportVisibleFor;
-    expect(rule(phone: '998901112233'), isFalse);
+  test('роль: admin/superadmin — ҳа, бошқа рақамда ҳам (эга 2026-12-25 «ҳа»); регистр/бўшлиқ фарқ қилмайди; auditor — йўқ', () {
+    expect(opsCostReportVisibleFor(role: 'admin', phone: '998901112233'), isTrue);
+    expect(opsCostReportVisibleFor(role: 'superadmin', phone: ''), isTrue);
+    expect(opsCostReportVisibleFor(role: ' SuperAdmin ', phone: ''), isTrue);
+    expect(opsCostReportVisibleFor(role: 'auditor', phone: ''), isFalse);
   });
 
   test('белги қоидаси: охирги сана бор ва кўрилган санадан фарқли → белги; йўқ/тенг → йўқ', () {
@@ -75,10 +78,17 @@ void main() {
     expect(await s.seenDate(), '2026-12-05');
   });
 
-  testWidgets('бошқа рақамда қатор ЙЎҚ (бўлимда ортиқча чизиқ ҳам йўқ) — роли superadmin бўлса ҳам', (tester) async {
+  testWidgets('бошқа рақамда, роли user — қатор ЙЎҚ (бўлимда ортиқча чизиқ ҳам йўқ)', (tester) async {
     await _pumpSection(tester, phone: '998901112233');
     expect(find.byKey(rowKey), findsNothing);
     expect(find.byType(Divider), findsNothing);
+  });
+
+  testWidgets('бошқа рақамда, роли superadmin ёки admin — қатор бор (эга 2026-12-25 «ҳа»)', (tester) async {
+    await _pumpSection(tester, phone: '998901112233', role: 'superadmin');
+    expect(find.byKey(rowKey), findsOneWidget);
+    await _pumpSection(tester, phone: '998901112233', role: 'admin');
+    expect(find.byKey(rowKey), findsOneWidget);
   });
 
   testWidgets('эга рақами — қатор бор, матн уч тил файлидан; ҳисобот ҳужжати йўқ → белги йўқ', (tester) async {

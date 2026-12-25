@@ -386,8 +386,8 @@ class _ProfileViewState extends State<_ProfileView> {
                       MaterialPageRoute(builder: (_) => const SellerPosScreen()),
                     ),
                   ),
-                // «Харажатлар ҳисоботи» — фақат эга рақами (эга 2026-12-25; роль ҳисобга олинмайди); рухсат — серверда.
-                ...opsCostReportProfileRows(context, phone: c.phone),
+                // «Харажатлар ҳисоботи» — эга рақами ёки admin/superadmin (эга 2026-12-25 «ҳа»); рухсат — серверда.
+                ...opsCostReportProfileRows(context, role: c.role, phone: c.phone),
               ],
             ),
             CabinetSection(

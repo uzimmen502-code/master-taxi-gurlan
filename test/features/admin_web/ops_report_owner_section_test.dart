@@ -2,9 +2,9 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-/// «Харажатлар ҳисоботи» админ панел бўлими — ФАҚАТ эга рақами (эга 2026-12-25: «суперадмин демасдан қатъий
-/// равишда шу рақамга бириктир»). `admin_shell.dart` `dart:html`ни импорт қилади — VM тестида юкланмайди, манба
-/// матни текширилади (dispatcher_scope_sections_test.dart намунаси).
+/// «Харажатлар ҳисоботи» админ панел бўлими — admin/superadmin ЁКИ эга рақами (эга 2026-12-25 «ҳа»; шу куни
+/// эрталабки «фақат шу рақамга» бекор). Бўлим рухсати (grant) очмайди. `admin_shell.dart` `dart:html`ни импорт
+/// қилади — VM тестида юкланмайди, манба матни текширилади (dispatcher_scope_sections_test.dart намунаси).
 void main() {
   final src = File('lib/features/admin_web/screens/admin_shell.dart')
       .readAsStringSync()
@@ -22,34 +22,35 @@ void main() {
     return sectionsSrc.substring(from, to);
   }
 
-  test('«Харажатлар ҳисоботи» бўлими — access ownerPhone (роль эмас)', () {
+  test('«Харажатлар ҳисоботи» бўлими — access ownerPhoneOrAdmin', () {
     final block = sectionBlock('Харажатлар ҳисоботи');
-    expect(block, contains('access: _SectionAccess.ownerPhone,'));
+    expect(block, contains('access: _SectionAccess.ownerPhoneOrAdmin,'));
     expect(block, isNot(contains('_SectionAccess.users')));
     expect(block, isNot(contains('grantSection:')), reason: 'бўлим рухсати (grant) билан очилмасин');
   });
 
-  test('ownerPhone фақат шу бўлимда — бошқа бўлимлар ўзгармаган', () {
-    expect('_SectionAccess.ownerPhone'.allMatches(sectionsSrc).length, 1);
+  test('ownerPhoneOrAdmin фақат шу бўлимда — бошқа бўлимлар ўзгармаган', () {
+    expect('_SectionAccess.ownerPhoneOrAdmin'.allMatches(sectionsSrc).length, 1);
   });
 
-  test('`_roleAllows`: ownerPhone роль бўйича ҲЕЧ ҚАЧОН очилмайди', () {
-    final i = src.indexOf('case _SectionAccess.ownerPhone:');
+  test('`_roleAllows`: ownerPhoneOrAdmin — фақат admin/superadmin (dispatcher/finance эмас)', () {
+    final i = src.indexOf('case _SectionAccess.ownerPhoneOrAdmin:');
     expect(i, greaterThan(0));
     final j = src.indexOf('case _SectionAccess.', i + 1);
     final body = src.substring(i, j < 0 ? src.indexOf('\n    }', i) : j);
-    expect(body, contains('return false'));
-    expect(body, isNot(contains("r == '")));
+    expect(body, contains("r == 'admin' || r == 'superadmin'"));
+    expect(body, isNot(contains('dispatcher')));
+    expect(body, isNot(contains('finance')));
   });
 
-  test('`visibleFor`: ownerPhone — рақам `opsCostReportVisibleFor` билан, grant текширувидан ОЛДИН', () {
+  test('`visibleFor`: ownerPhoneOrAdmin — роль + рақам `opsCostReportVisibleFor` билан, grant текширувидан ОЛДИН', () {
     final i = src.indexOf('bool visibleFor(');
     expect(i, greaterThan(0));
-    final own = src.indexOf('_SectionAccess.ownerPhone', i);
+    final own = src.indexOf('_SectionAccess.ownerPhoneOrAdmin', i);
     final grant = src.indexOf('final gs = grantSection;', i);
     expect(own, greaterThan(0));
-    expect(grant, greaterThan(own), reason: 'ownerPhone текшируви grant текширувидан олдин қайтади');
-    expect(src.substring(own, grant), contains('opsCostReportVisibleFor(phone:'));
+    expect(grant, greaterThan(own), reason: 'ownerPhoneOrAdmin текшируви grant текширувидан олдин қайтади');
+    expect(src.substring(own, grant), contains('opsCostReportVisibleFor(role: role, phone:'));
     expect(src, contains("import '../../ops_report/ops_cost_report_entry.dart';"));
     // Рақам auth'дан (токен телефони), клиент киритган қиймат эмас.
     expect(src, contains('s.visibleFor(role, _grants.has, auth.phoneDigits)'));

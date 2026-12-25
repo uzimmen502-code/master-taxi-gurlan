@@ -34,12 +34,16 @@ bool opsCostReportPushOpens({String type = '', String screen = '', String source
     screen.trim() == kOpsReportNewsSource ||
     source.trim() == kOpsReportNewsSource;
 
-/// «Харажатлар ҳисоботи» (Профил қатори ва админ панел бўлими) кўринадими: ФАҚАТ эга рақами.
-/// Эга 2026-12-25: «суперадмин демасдан қатъий равишда шу рақамга бириктир» — роль ҳисобга олинмайди,
-/// superadmin/admin ҳам кўрмайди (аввал, 2026-12-06: superadmin Профилда, admin панелда кўрарди).
-/// Сервер `requireOpsAdmin` ҳам фақат рақамни текширади.
-bool opsCostReportVisibleFor({required String phone}) =>
-    kOpsReportOwnerPhones.contains(canonicalPhoneId(phone));
+/// «Харажатлар ҳисоботи» (Профил қатори ва админ панел бўлими) кўринадими: эга рақами (роли қандай бўлса ҳам)
+/// ЁКИ роли admin/superadmin. Эга 2026-12-25: эрталаб «қатъий шу рақамга» деган эди, кечқурун «ҳисоботни
+/// админларга ҳам очишга рухсат бераман» + саволга «ҳа» — admin ва superadmin Профилда ҳам, панелда ҳам кўради;
+/// 09:00 push — фақат эга рақамига. Сервер `requireOpsAdmin` ҳам шундай (рақам ёки users.role); бу ер фақат
+/// кўриниш — ҳақиқий рухсат серверда.
+bool opsCostReportVisibleFor({required String role, required String phone}) {
+  final r = role.trim().toLowerCase();
+  if (r == 'admin' || r == 'superadmin') return true;
+  return kOpsReportOwnerPhones.contains(canonicalPhoneId(phone));
+}
 
 /// Охирги ҳисобот санаси — `admin_news/ops_cost_report_daily.reportDate`. Йўқ/хато → null (белги йўқ).
 Future<String?> opsReportLatestDateFromNews({FirebaseFirestore? db}) async {
@@ -56,11 +60,12 @@ Future<String?> opsReportLatestDateFromNews({FirebaseFirestore? db}) async {
 /// Профил бўлимига қўшиладиган қаторлар (кўринмаса — бўш рўйхат, бўлимда ортиқча чизиқ қолмайди).
 List<Widget> opsCostReportProfileRows(
   BuildContext context, {
+  required String role,
   required String phone,
   Future<String?> Function()? latestDate,
   OpsReportSeenStore? seen,
 }) {
-  if (!opsCostReportVisibleFor(phone: phone)) return const [];
+  if (!opsCostReportVisibleFor(role: role, phone: phone)) return const [];
   return [OpsCostReportProfileRow(latestDate: latestDate, seen: seen)];
 }
 

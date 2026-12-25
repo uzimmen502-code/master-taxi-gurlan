@@ -151,7 +151,7 @@ void main() {
     expect(_grantEnabled(t), isFalse);
     expect(find.textContaining('СТИР ва ҳуқуқий мақом сўралмайди'), findsOneWidget);
     expect(find.textContaining('админ журналига ёзилади'), findsOneWidget);
-    expect(_checked(t, 'smpg_dir_all'), isFalse, reason: 'йўналишни админ ўзи танлайди');
+    expect(_checked(t, 'smpg_dir_all'), isTrue, reason: 'эга 2026-12-25: «Ҳаммаси» олдиндан белгиланган');
 
     await t.enterText(_k('smpg_a_phone'), '91 111');
     await t.tap(_k('smpg_a_find'));
@@ -173,7 +173,10 @@ void main() {
     await t.pumpAndSettle();
     expect(find.descendant(of: _k('smpg_a_found'), matching: find.text('Топилди: Алишер К. · Гурлан тумани')), findsOneWidget);
     expect(_k('smpg_a_already'), findsNothing);
-    expect(_grantEnabled(t), isFalse, reason: 'йўналиш танланмаган');
+    expect(_grantEnabled(t), isTrue, reason: 'сукут «Ҳаммаси» — топилгач дарҳол рухсат бериш мумкин');
+    await t.tap(_k('smpg_dir_all'));
+    await t.pump();
+    expect([_checked(t, 'smpg_dir_all'), _grantEnabled(t)], [false, false], reason: 'белги олинса — йўналиш танланмаган');
 
     await t.tap(_k('smpg_dir_food'));
     await t.tap(_k('smpg_dir_perfume'));
@@ -202,6 +205,8 @@ void main() {
     await t.tap(_k('smpg_a_find'));
     await t.pumpAndSettle();
     expect(svc.findCalls.single, '911112233');
+    await t.tap(_k('smpg_dir_all')); // сукут «Ҳаммаси» — аввал белгиси олинади
+    await t.pump();
     await t.tap(_k('smpg_dir_perfume'));
     await t.tap(_k('smpg_dir_food'));
     await t.pump();
@@ -215,6 +220,26 @@ void main() {
     await t.tap(_k('smpg_a_grant'));
     await t.pumpAndSettle();
     expect(svc.grantCalls.single, {'phone': '911112233', 'directionsAll': false, 'directions': ['food', 'perfume'], 'note': ''});
+  });
+
+  // Эга 2026-12-25: «Ҳаммаси олдиндан белгилансин».
+  testWidgets('«Ҳамкор қўшиш»: сукут «Ҳаммаси» — ўзгартирмасдан рухсат; аввалги ҳамкор танлови янги қидирувга юқмайди', (t) async {
+    final svc = await _pump(t);
+    await t.tap(_k('smpa_grant_add'));
+    await t.pumpAndSettle();
+    // Аввал мавжуд ҳамкор (фақат «Озиқ-овқат») — унинг танлови кўрсатилади.
+    await t.enterText(_k('smpg_a_phone'), '998902222222');
+    await t.tap(_k('smpg_a_find'));
+    await t.pumpAndSettle();
+    expect([_checked(t, 'smpg_dir_all'), _checked(t, 'smpg_dir_food')], [false, true]);
+    // Кейин ҳали ҳамкор бўлмаган рақам — яна сукут «Ҳаммаси» (админ танловга тегмаган).
+    await t.enterText(_k('smpg_a_phone'), '998911112233');
+    await t.tap(_k('smpg_a_find'));
+    await t.pumpAndSettle();
+    expect([_checked(t, 'smpg_dir_all'), _checked(t, 'smpg_dir_food'), _grantEnabled(t)], [true, false, true]);
+    await t.tap(_k('smpg_a_grant'));
+    await t.pumpAndSettle();
+    expect(svc.grantCalls.single, {'phone': '998911112233', 'directionsAll': true, 'directions': <String>[], 'note': ''});
   });
 
   testWidgets('«Ҳамкор қўшиш»: аллақачон ҳамкор — жорий йўналишлари кўрсатилади; тўхтатилган — рухсат берилмайди', (t) async {

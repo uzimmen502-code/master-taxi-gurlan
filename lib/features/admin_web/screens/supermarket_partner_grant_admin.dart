@@ -132,7 +132,10 @@ class _SmGrantPartnerDialogState extends State<SmGrantPartnerDialog> {
   final _noteCtl = TextEditingController();
   List<({String id, String name})> _directions = const [];
   bool _dirsLoaded = false;
-  bool _all = false;
+  // Эга 2026-12-25: «Ҳаммаси олдиндан белгилансин» — янги рухсат ойнаси «Ҳаммаси» билан очилади (админ хоҳласа
+  // белгини олиб, айрим йўналишларни танлайди). [_dirsTouched] — админ танловни ўзи ўзгартирган: қидирув уни бузмайди.
+  bool _all = true;
+  bool _dirsTouched = false;
   Set<String> _selected = const {};
   bool _busy = false;
   String? _error;
@@ -207,6 +210,10 @@ class _SmGrantPartnerDialogState extends State<SmGrantPartnerDialog> {
         if (p != null) {
           _all = p['directionsAll'] == true;
           _selected = _all ? const {} : {for (final x in (p['directions'] is List ? p['directions'] as List : const [])) '$x'};
+        } else if (!_dirsTouched) {
+          // Ҳали ҳамкор эмас ва админ танловга тегмаган — сукут «Ҳаммаси» (аввалги қидирувдан қолган танлов юқмасин).
+          _all = true;
+          _selected = const {};
         }
       });
     } catch (e) {
@@ -330,10 +337,14 @@ class _SmGrantPartnerDialogState extends State<SmGrantPartnerDialog> {
                   enabled: !_busy,
                   // «Ҳаммаси» белгиланса қолганларининг белгиси олинади.
                   onAll: (all) => setState(() {
+                    _dirsTouched = true;
                     _all = all;
                     _selected = const {};
                   }),
-                  onToggle: (id, on) => setState(() => _selected = on ? {..._selected, id} : ({..._selected}..remove(id))),
+                  onToggle: (id, on) => setState(() {
+                    _dirsTouched = true;
+                    _selected = on ? {..._selected, id} : ({..._selected}..remove(id));
+                  }),
                 ),
               const SizedBox(height: 6),
               TextField(

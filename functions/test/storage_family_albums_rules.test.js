@@ -8,7 +8,8 @@
  * Қулф:
  *   SA1 фаол олувчи ўқийди (getMetadata, getDownloadURL); active:false / бегона / кирмаган — рад
  *   SA2 олувчи янги расм юклайди (image/*, < 8MB, ном қолипи); бегона хабарга, расм эмас, катта, нотўғри ном/калит — рад
- *   SA3 `_tmp/` — ҳар кирган юклайди, ҳеч ким ўқимайди; ўзгартириш (устидан ёзиш) ва ўчириш — рад
+ *   SA3 `_tmp/` — фақат ЎЗ калити (sha256(телефон)[0:16]) остига юклайди, ҳеч ким ўқимайди; ўзгартириш ва ўчириш — рад
+ *   SA6 (M8, REVIEW_pre_C 2026-12-25) бегона калит остига юклаш — рад (альбомда ҳам, `_tmp`да ҳам); телефонсиз — рад
  *   SA4 Маълум чеклов (ҳужжатлаштирилади): токенли download URL rules'ни четлаб ўтади — шунинг учун URL сақланмайди
  *   SA5 регрессия: 12-07 хавфсизлик тузатишлари (tv_clips эгаси, circles аъзоси) ўзгармаган
  */
@@ -28,6 +29,10 @@ const STRANGER = '998911000103';
 const MID = 'msgA1';
 const KEY = 'ab12cd34ef56ab78';
 const FILE = `family_albums/${MID}/${KEY}/photo0001.jpg`;
+/** Сервер `uploaderKeyOf` ва илова `familyUploaderKey` билан бир хил: sha256(телефон) нинг 16 hex белгиси. */
+/** Ҳар юриш — янги файл номлари (эмулятор Storage'и тозаланмайди; аввалги файл «устидан ёзиш» деб рад этилмасин). */
+const RUN = Date.now().toString(36);
+const keyOf = (p) => require('crypto').createHash('sha256').update(String(p)).digest('hex').slice(0, 16);
 
 const results = [];
 async function check(name, fn) {
@@ -64,7 +69,7 @@ async function main() {
     }
   });
   await check('SA2 олувчи юклайди; бегона хабар, расм эмас, ≥ 8MB, нотўғри ном/калит — рад', async () => {
-    await assertSucceeds(put(as(REC), `family_albums/${MID}/${KEY}/photo0002.jpg`));
+    await assertSucceeds(put(as(REC), `family_albums/${MID}/${keyOf(REC)}/photo0002_${RUN}.jpg`));
     await assertFails(put(as(STRANGER), `family_albums/${MID}/${KEY}/photo0003.jpg`));
     await assertFails(put(as(GONE), `family_albums/${MID}/${KEY}/photo0004.jpg`));
     await assertFails(put(as(REC), `family_albums/other/${KEY}/photo0005.jpg`));
@@ -75,7 +80,7 @@ async function main() {
     await assertFails(put(as(REC), `family_albums/${MID}/NOTHEX0000000000/photo0009.jpg`));
   });
   await check('SA3 _tmp: юклаш — ҳа; ўқиш — ҳеч ким; устидан ёзиш ва ўчириш — рад (альбомда ҳам)', async () => {
-    await lbl(1, assertSucceeds(put(as(STRANGER), `family_albums/_tmp/${KEY}/cover0002.jpg`)));
+    await lbl(1, assertSucceeds(put(as(STRANGER), `family_albums/_tmp/${keyOf(STRANGER)}/cover0002_${RUN}.jpg`)));
     await lbl(2, assertFails(as(STRANGER).ref(`family_albums/_tmp/${KEY}/cover0001.jpg`).getMetadata()));
     await lbl(3, assertFails(as(REC).ref(`family_albums/_tmp/${KEY}/cover0001.jpg`).getDownloadURL()));
     await lbl(4, assertFails(put(as(REC), `family_albums/_tmp/${KEY}/cover0001.jpg`))); // мавжуд файл — update
@@ -83,6 +88,13 @@ async function main() {
     await lbl(6, assertFails(as(REC).ref(FILE).delete()));
     await lbl(7, assertFails(as(REC).ref(`family_albums/_tmp/${KEY}/cover0001.jpg`).delete()));
     await lbl(8, assertFails(as(REC).ref(`family_albums/${MID}/${KEY}`).listAll()));
+  });
+  await check('SA6 (M8) бегона калит остига юклаш — рад: альбомда ва _tmp да; телефонсиз — рад', async () => {
+    await lbl(1, assertFails(put(as(REC), `family_albums/${MID}/${keyOf(STRANGER)}/photo0010.jpg`)));
+    await lbl(2, assertFails(put(as(REC), `family_albums/${MID}/${KEY}/photo0011.jpg`)));
+    await lbl(3, assertFails(put(as(STRANGER), `family_albums/_tmp/${keyOf(REC)}/cover0003.jpg`)));
+    await lbl(4, assertFails(put(anon(), `family_albums/_tmp/${keyOf(REC)}/cover0004.jpg`)));
+    await lbl(5, assertSucceeds(put(as(REC), `family_albums/_tmp/${keyOf(REC)}/cover0005_${RUN}.jpg`)));
   });
   await check('SA4 маълум чеклов: токенли URL rules\'ни четлаб ўтади (шу сабаб URL Firestore\'да сақланмайди)', async () => {
     const url = await as(REC).ref(FILE).getDownloadURL();

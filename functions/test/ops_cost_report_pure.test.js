@@ -307,6 +307,43 @@ async function main() {
     assert.deepStrictEqual(R.OPS_REPORT_OWNER_PHONES, ['998912778777']);
   });
 
+  await check('P15 push матни: уч тил, ҳолат бўйича рўйхат (≤3, қолгани +N), body ≤ 120, номаълум тил → uz_Cyrl, бузуқ ҳисобот → UNKNOWN; «тузилмади» матни', () => {
+    const m = (st) => ({ status: st });
+    const okMetrics = Object.fromEntries(R.METRIC_KEYS.map((k) => [k, m('OK')]));
+    const rep = { date: '2026-12-05', overallStatus: 'OK', metrics: okMetrics, budget: m('OK') };
+    const LI = { uz_Cyrl: 0, uz_Latn: 1, ru: 2 };
+    for (const lang of Object.keys(LI)) {
+      const t = R.reportPushText(rep, lang);
+      assert.ok(t.title.includes('2026-12-05'), lang);
+      assert.strictEqual(t.body, R.PUSH_TEXT.OK[LI[lang]], lang);
+      assert.strictEqual(t.status, 'OK');
+    }
+    assert.strictEqual(R.reportPushText(rep, 'xx').body, R.PUSH_TEXT.OK[0], 'номаълум тил → uz_Cyrl');
+    const bad = { ...rep, overallStatus: 'ANOMALY', metrics: { ...okMetrics, firestoreReads: m('ANOMALY'), firestoreWrites: m('ANOMALY'), logBytes: m('ANOMALY') }, budget: m('ANOMALY') };
+    const a = R.reportPushText(bad, 'uz_Cyrl');
+    assert.strictEqual(a.status, 'ANOMALY');
+    assert.strictEqual(a.body, 'Аномалия: Firestore ўқишлар, Firestore ёзувлар, Логлар ҳажми +1! Ҳисоботни кўринг.');
+    const high = { ...rep, overallStatus: 'HIGH', metrics: { ...okMetrics, gen1Executions: m('HIGH') } };
+    assert.strictEqual(R.reportPushText(high, 'ru').body, 'Выше нормы: Вызовы функций. Откройте отчёт.');
+    const unk = { ...rep, overallStatus: 'UNKNOWN', budget: m('UNKNOWN') };
+    assert.strictEqual(R.reportPushText(unk, 'uz_Latn').body, 'Noma\'lum körsatkiçlar: Byudjet. Hisobotni köring.');
+    const all = { ...rep, overallStatus: 'ANOMALY', metrics: Object.fromEntries(R.METRIC_KEYS.map((k) => [k, m('ANOMALY')])), budget: m('ANOMALY') };
+    for (const lang of Object.keys(LI)) {
+      const b = R.reportPushText(all, lang).body;
+      assert.ok(b.length <= R.PUSH_BODY_MAX, `${lang}: ${b.length}`);
+      assert.ok(b.includes('+4'), b);
+    }
+    for (const st of ['OK', 'HIGH', 'ANOMALY', 'UNKNOWN']) for (const i of [0, 1, 2]) assert.ok(R.PUSH_TEXT[st][i].length <= R.PUSH_BODY_MAX);
+    assert.strictEqual(R.reportPushText(null, 'ru').status, 'UNKNOWN', 'бузуқ ҳисобот — ташланмайди');
+    assert.strictEqual(R.reportPushText({ overallStatus: 'WEIRD' }, 'ru').status, 'UNKNOWN');
+    const f = R.reportFailedPushText('2026-12-05', 'ru');
+    assert.ok(f.title.includes('2026-12-05') && f.title.startsWith('⚠️'));
+    assert.strictEqual(f.status, 'FAILED');
+    assert.strictEqual(f.body, R.PUSH_TEXT.failedBody[2]);
+    assert.strictEqual(R.NEWS_DOC_ID, 'ops_cost_report_daily');
+    assert.strictEqual(R.NEWS_SOURCE, 'ops_cost_report');
+  });
+
   const failed = results.filter((x) => !x).length;
   console.log(`\n${results.length - failed}/${results.length} passed`);
   process.exit(failed ? 1 : 0);

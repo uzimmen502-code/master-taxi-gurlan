@@ -356,9 +356,10 @@ courierTaskPayout.attachCourierTaskPayout(exports, { functions, db, admin, requi
 const { attachAdminStaleTasks } = require('./admin_stale_tasks');
 attachAdminStaleTasks(exports, { functions, db, requireCallerRoles });
 // «Харажатлар ҳисоботи» — AVA SYSTEM GUARD 3.3 «минимал Guard» (эга 2026-12-06): Budget → Pub/Sub `onBillingBudgetAlert`,
-// кунлик 09:00 Тошкент Cloud Monitoring ҳисоботи `opsCostReportDaily`, ўқиш `getOpsCostReport` (admin/superadmin + эга
-// рақами). Фақат ЯНГИ функциялар, ҳар бири ўз builder'ида (minInstances йўқ). Telegram — кейин (`notifyReport`).
-require('./ops_cost_report').attachOpsCostReport(exports, { functions, db, admin, callerPhone, canonicalUid });
+// кунлик 09:00 Тошкент Cloud Monitoring ҳисоботи `opsCostReportDaily` (ёзилгач эга рақамига push + «Хабарлар» —
+// `notifyUserInApp`, эга 2026-12-25), ўқиш `getOpsCostReport` (ФАҚАТ эга рақами, эга 2026-12-25). Фақат ЯНГИ функциялар,
+// ҳар бири ўз builder'ида (minInstances йўқ). Telegram — кейин (`notifyReport`).
+require('./ops_cost_report').attachOpsCostReport(exports, { functions, db, admin, callerPhone, canonicalUid, notifyUserInApp });
 // «Барча буюртмалар» (D-ALL-1…11, 2026-10-11): `order_index` триггерлари
 // ва админ бўлим рухсатлари (docs/barcha_buyurtmalar_taklifi_uz.md).
 const { attachOrderIndex } = require('./order_index');

@@ -10,6 +10,8 @@
 const assert = require('assert');
 const admin = require('firebase-admin');
 const functions = require('firebase-functions');
+const fs = require('fs');
+const path = require('path');
 
 process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:18080';
 process.env.GCLOUD_PROJECT = process.env.GCLOUD_PROJECT || 'demo-ops-cost';
@@ -26,9 +28,13 @@ const OWNER = '998912778777';
 
 let nowMs = Date.parse('2026-12-06T04:00:00Z'); // 09:00 Тошкент
 let monitoring = null;
+// Эга push'и (эга 2026-12-25): index.js `notifyUserInApp` ўрнига ёзиб олувчи сохта — чақирувлар текширилади.
+const notifyCalls = [];
+let notifyFail = false;
 const api = {};
 R.attachOpsCostReport(api, {
   functions, db, admin,
+  notifyUserInApp: async (args) => { if (notifyFail) throw new Error('FCM_DOWN'); notifyCalls.push(args); },
   callerPhone: (ctx) => String((ctx.auth && ctx.auth.token && ctx.auth.token.phone_number) || '').replace(/\D/g, ''),
   canonicalUid: (v) => { const d = String(v || '').replace(/\D/g, ''); return d.length === 9 ? `998${d}` : d; },
   nowMs: () => nowMs,
@@ -161,6 +167,20 @@ async function main() {
     assert.strictEqual(rep.topFunctions.items[0].name, 'getMarketFeed');
     assert.ok(rep.generatedAt && typeof rep.generatedAt.toMillis === 'function');
     assert.strictEqual(rep.ownerActionRequired, false);
+    // Эга push'и (эга 2026-12-25): фақат эга рақамига, детерминистик admin_news ID, OK матни, белги ҳужжатда.
+    assert.strictEqual(notifyCalls.length, 1, 'эга рақамига битта push');
+    const n = notifyCalls[0];
+    assert.strictEqual(n.userId, OWNER);
+    assert.strictEqual(n.source, R.NEWS_SOURCE);
+    assert.strictEqual(n.dataType, R.NEWS_SOURCE);
+    assert.strictEqual(n.screen, R.NEWS_SOURCE, 'илова push_navigation шу экранни очади');
+    assert.strictEqual(n.newsDocId, R.NEWS_DOC_ID, 'детерминистик — «Хабарлар»да фақат охиргиси, коллекция ўсмайди');
+    assert.ok(n.title.includes('2026-12-05'), n.title);
+    assert.strictEqual(n.body, R.PUSH_TEXT.OK[0], 'users.appLang йўқ → uz_Cyrl');
+    assert.deepStrictEqual(n.extraNews, { reportDate: '2026-12-05', reportStatus: 'OK' });
+    assert.deepStrictEqual(n.extraData, { date: '2026-12-05', status: 'OK' });
+    const marked = (await db.collection(R.COL_REPORTS).doc('2026-12-05').get()).data();
+    assert.strictEqual(marked.notifiedAtMs, nowMs, 'push белгиси ҳисобот ҳужжатида');
   });
   await check('C7 қайта ишга тушса — ўша ҳужжат тўлиқ алмашади; маълумот йўқ → null (0 эмас)', async () => {
     monitoring = fakeMonitoring({ ...NORMAL, firestoreWrites: 4900000, logBytes: null, firestoreReads: 'PERMISSION_DENIED' }, { items: null, reason: 'PERMISSION_DENIED' });
@@ -176,6 +196,8 @@ async function main() {
     assert.strictEqual(rep.monitoringStatus, 'ERROR');
     assert.deepStrictEqual(rep.anomalies, ['firestoreWrites']);
     assert.strictEqual(rep.ownerActionRequired, true);
+    assert.strictEqual(notifyCalls.length, 1, 'қайта ишга тушганда иккинчи push ЙЎҚ (такрор-гард)');
+    assert.strictEqual(rep.notifiedAtMs, nowMs, 'белги тўлиқ алмаштиришдан кейин қайта ёзилган — учинчи тик ҳам жим');
   });
   await check('C8 меъёр `server_config/ops_cost_report` дан; нотўғри майдон — сукут + огоҳлантириш', async () => {
     await db.collection('server_config').doc('ops_cost_report').set({ norms: { firestoreWrites: 1000000, firestoreReads: 'many' }, anomalyFactor: 10 });
@@ -189,14 +211,62 @@ async function main() {
     assert.strictEqual(rep.thresholds.anomalyFactor, 10);
     await db.collection('server_config').doc('ops_cost_report').delete();
   });
+  await check('C8b push: аномалия — ANOMALY матни (рўйхат), тил users.appLang=ru; push хатоси ҳисоботни тўхтатмайди ва белги қўйилмайди (кейинги тик қайта юборади); тузилмаса — «тузилмади» push\'и', async () => {
+    await db.collection('users').doc(OWNER).set({ role: 'user', appLang: 'ru' });
+    nowMs = Date.parse('2026-12-08T04:00:00Z'); // 09:00 Тошкент → «кеча» 2026-12-07
+    monitoring = fakeMonitoring({ ...NORMAL, firestoreReads: 900000, firestoreWrites: 4900000 }, { items: [], reason: null });
+    await api.opsCostReportDaily.run({}, {});
+    assert.strictEqual(notifyCalls.length, 2);
+    const n = notifyCalls[1];
+    assert.ok(n.title.includes('2026-12-07') && n.title.startsWith('📊'), n.title);
+    assert.strictEqual(n.body, 'Аномалия: Чтения Firestore, Записи Firestore! Откройте отчёт.');
+    assert.strictEqual(n.extraNews.reportStatus, 'ANOMALY');
+    assert.ok(n.body.length <= R.PUSH_BODY_MAX);
+    // push хатоси: ҳисобот ёзилади, белги йўқ → кейинги тик қайта юборади
+    await db.collection(R.COL_REPORTS).doc('2026-12-07').delete();
+    notifyFail = true;
+    await api.opsCostReportDaily.run({}, {});
+    let rep = (await db.collection(R.COL_REPORTS).doc('2026-12-07').get()).data();
+    assert.strictEqual(rep.overallStatus, 'ANOMALY', 'ҳисобот барибир ёзилган');
+    assert.strictEqual(rep.notifiedAtMs, undefined, 'push кетмади — белги йўқ');
+    assert.strictEqual(notifyCalls.length, 2);
+    notifyFail = false;
+    await api.opsCostReportDaily.run({}, {});
+    assert.strictEqual(notifyCalls.length, 3, 'белги йўқ эди — қайта юборилди');
+    rep = (await db.collection(R.COL_REPORTS).doc('2026-12-07').get()).data();
+    assert.strictEqual(rep.notifiedAtMs, nowMs);
+    // ҳисобот тузилмади (Monitoring мижози йўқ) → «тузилмади» push\'и, ҳужжат ёзилмайди
+    await db.collection(R.COL_REPORTS).doc('2026-12-07').delete();
+    monitoring = null;
+    await api.opsCostReportDaily.run({}, {});
+    assert.strictEqual(notifyCalls.length, 4);
+    assert.ok(notifyCalls[3].title.startsWith('⚠️') && notifyCalls[3].title.includes('2026-12-07'), notifyCalls[3].title);
+    assert.strictEqual(notifyCalls[3].body, R.PUSH_TEXT.failedBody[2]);
+    assert.strictEqual(notifyCalls[3].extraNews.reportStatus, 'FAILED');
+    assert.strictEqual((await db.collection(R.COL_REPORTS).doc('2026-12-07').get()).exists, false);
+    // тозалаш — кейинги текширувлар (C11: 14 кун) ўзгармасин
+    await db.collection('users').doc(OWNER).set({ role: 'user' });
+    nowMs = Date.parse('2026-12-06T04:00:00Z');
+    monitoring = fakeMonitoring(NORMAL, { items: [], reason: null });
+  });
+  await check('C8c цикл йўқ (манба): index.js notifyUserInApp admin_news\'ни pushDirect:true билан ёзади, onAdminNewsCreate pushDirect\'да push\'ни ТАКРОРЛАМАЙДИ; attach deps\'да notifyUserInApp бор', () => {
+    const idx = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
+    const nu = idx.indexOf('async function notifyUserInApp(');
+    assert.ok(nu > 0);
+    assert.ok(idx.slice(nu, nu + 2500).includes('pushDirect: true'), 'notifyUserInApp → pushDirect: true');
+    assert.ok(/d\.pushDirect === true\s*\?\s*Promise\.resolve\(/.test(idx), 'onAdminNewsCreate: pushDirect → push юборилмайди');
+    assert.ok(/attachOpsCostReport\(exports, \{[^}]*notifyUserInApp[^}]*\}\)/.test(idx), 'attach deps: notifyUserInApp');
+  });
 
   // ── Callable рухсати ──
-  await check('C9 рухсат: аноним/телефонсиз, user, dispatcher, finance — рад; клиент юборган рақамга ишонилмайди', async () => {
+  await check('C9 рухсат: аноним/телефонсиз, user, dispatcher, finance, admin, superadmin — рад (эга 2026-12-25: фақат эга рақами); клиент юборган рақамга ишонилмайди', async () => {
     assert.strictEqual(await codeOf(api.getOpsCostReport.run({}, {})), 'AUTH_REQUIRED');
     assert.strictEqual(await codeOf(call({ auth: { uid: 'anon', token: {} } })), 'PHONE_TOKEN_REQUIRED');
     assert.strictEqual(await codeOf(call(ctxOf(USER))), 'OPS_REPORT_FORBIDDEN');
     assert.strictEqual(await codeOf(call(ctxOf(DISPATCHER))), 'OPS_REPORT_FORBIDDEN');
     assert.strictEqual(await codeOf(call(ctxOf(FINANCE))), 'OPS_REPORT_FORBIDDEN');
+    assert.strictEqual(await codeOf(call(ctxOf(ADMIN))), 'OPS_REPORT_FORBIDDEN', 'admin роли ҳам кўрмайди (эга 2026-12-25)');
+    assert.strictEqual(await codeOf(call(ctxOf(SUPER))), 'OPS_REPORT_FORBIDDEN', 'superadmin роли ҳам кўрмайди (эга 2026-12-25)');
     assert.strictEqual(await codeOf(call(ctxOf(USER), { phone: OWNER, ownerPhone: OWNER })), 'OPS_REPORT_FORBIDDEN');
     assert.strictEqual(await codeOf(call(ctxOf('998909999999'))), 'OPS_REPORT_FORBIDDEN', 'users ҳужжати йўқ');
     try { await call(ctxOf(USER)); } catch (e) {
@@ -205,9 +275,7 @@ async function main() {
       assert.ok(!/stack|Error:/i.test(e.message), 'фойдаланувчига ички матн чиқмайди');
     }
   });
-  await check('C10 рухсат: superadmin, admin, эга рақами (роли user ҳам, 9 хонали токен ҳам) — OK', async () => {
-    assert.strictEqual(await codeOf(call(ctxOf(SUPER))), 'OK');
-    assert.strictEqual(await codeOf(call(ctxOf(ADMIN))), 'OK');
+  await check('C10 рухсат: фақат эга рақами (роли user ҳам, 9 хонали токен ҳам, users ҳужжати бўлмаса ҳам) — OK', async () => {
     assert.strictEqual(await codeOf(call(ctxOf(OWNER))), 'OK', 'эга рақами, роли user');
     assert.strictEqual(await codeOf(call(ctxOf('912778777'))), 'OK', 'канон 998… га келтирилади');
     await db.collection('users').doc(OWNER).delete();
@@ -224,7 +292,7 @@ async function main() {
       periodMonth: '2026-11', budgetId: 'budget-1', costMinor: 9000, budgetMinor: 3500, currencyCode: 'USD', currencyExponent: 2, lastPublishTimeMs: 5,
     });
     await batch.commit();
-    const res = await call(ctxOf(SUPER));
+    const res = await call(ctxOf(OWNER));
     assert.strictEqual(res.ok, true);
     assert.strictEqual(res.canView, true);
     assert.strictEqual(res.reports.length, 14);
@@ -239,7 +307,7 @@ async function main() {
     assert.strictEqual(res.reportStale, false);
     assert.doesNotThrow(() => JSON.stringify(res));
     nowMs = Date.parse('2026-12-07T06:00:00Z'); // 11:00 Тошкент, 12-06 ҳисоботи йўқ
-    const later = await call(ctxOf(ADMIN));
+    const later = await call(ctxOf(OWNER));
     assert.strictEqual(later.expectedLatestDate, '2026-12-06');
     assert.strictEqual(later.reportStale, true);
   });

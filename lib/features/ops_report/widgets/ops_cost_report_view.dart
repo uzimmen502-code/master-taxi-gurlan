@@ -126,6 +126,7 @@ class _ReportBody extends StatelessWidget {
           )
         else ...[
           _LatestDayCard(report: latest),
+          _PulseCard(report: latest),
           _HistoryCard(reports: bundle.reports),
         ],
       ],
@@ -386,6 +387,42 @@ class _MetricRow extends StatelessWidget {
           const SizedBox(height: 2),
           OpsStatusChip(metric.status),
         ]),
+      ]),
+    );
+  }
+}
+
+// ── Илова пульси (эга 2026-12-25) ──
+
+class _PulseCard extends StatelessWidget {
+  const _PulseCard({required this.report});
+  final OpsDailyReport report;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ava;
+    return _Card(
+      title: context.tr('opsr_pulse_title'),
+      child: Column(key: const ValueKey('opsr-pulse'), children: [
+        for (final p in report.pulse)
+          Padding(
+            key: ValueKey('opsr-pulse-${p.key}'),
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(context.tr('opsr_pulse_${p.key}'), style: const TextStyle(fontWeight: FontWeight.w600)),
+                  if (p.value == null && _reasonText(context, p.reason).isNotEmpty)
+                    Text(_reasonText(context, p.reason), style: TextStyle(fontSize: 12, color: c.ink2)),
+                ]),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                p.value == null ? context.tr('opsr_value_unknown') : '${p.value}',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ]),
+          ),
       ]),
     );
   }

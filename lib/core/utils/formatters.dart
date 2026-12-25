@@ -17,6 +17,14 @@ DateTime tashkentDayStartUtc(DateTime now) {
   return DateTime.utc(local.year, local.month, local.day).subtract(offset);
 }
 
+/// Тошкент кунининг калити `YYYY-MM-DD` (UTC+5, ёзги вақт йўқ) — сервер `yesterdayKey`/`tashkentDayWindow`
+/// (functions/ops_cost_report.js) билан бир хил кун. Қурилма вақт зонасига боғлиқ эмас.
+String tashkentDayKey(DateTime now) {
+  final local = now.toUtc().add(const Duration(hours: 5));
+  String two(int v) => v < 10 ? '0$v' : '$v';
+  return '${local.year}-${two(local.month)}-${two(local.day)}';
+}
+
 /// `notifications.targetPhone` ва FCM listener учун каноник формат (фақат рақамлар).
 String notificationTargetPhone(String raw) {
   final d = phoneDigits(raw);

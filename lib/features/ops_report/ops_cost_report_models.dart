@@ -142,6 +142,24 @@ class OpsMonthlyNorm {
   final String basis;
 }
 
+/// «Илова пульси» калитлари (эга 2026-12-25) — сервер `PULSE_KEYS` билан бир хил тартиб.
+const List<String> kOpsPulseKeys = ['newUsers', 'orders', 'smOrders', 'activeUsers'];
+
+/// Пульс қатори: `value == null` — маълумот йўқ (сабаби `reason`: NOT_TRACKED · QUERY_FAILED · NO_DATA · TOO_MANY),
+/// ҳеч қачон 0 деб кўрсатилмайди; `0` — ҳақиқий сон (count). Эски ҳисоботда `pulse` йўқ → ҳаммаси null.
+class OpsPulseItem {
+  const OpsPulseItem({required this.key, required this.value, required this.reason});
+
+  factory OpsPulseItem.fromMap(String key, Object? raw) {
+    final m = _map(raw);
+    return OpsPulseItem(key: key, value: _int(m['value']), reason: m['reason'] == null ? null : _str(m['reason']));
+  }
+
+  final String key;
+  final int? value;
+  final String? reason;
+}
+
 class OpsDailyReport {
   const OpsDailyReport({
     required this.date,
@@ -155,6 +173,7 @@ class OpsDailyReport {
     required this.monitoringOk,
     required this.ownerActionRequired,
     required this.monthlyNorm,
+    required this.pulse,
   });
 
   factory OpsDailyReport.fromMap(Object? raw) {
@@ -179,6 +198,7 @@ class OpsDailyReport {
       monitoringOk: m['monitoringStatus'] == 'OK',
       ownerActionRequired: m['ownerActionRequired'] == true,
       monthlyNorm: OpsMonthlyNorm.fromMap(thresholds['monthlyCostNorm']),
+      pulse: [for (final k in kOpsPulseKeys) OpsPulseItem.fromMap(k, _map(m['pulse'])[k])],
     );
   }
 
@@ -194,6 +214,9 @@ class OpsDailyReport {
   final bool monitoringOk;
   final bool ownerActionRequired;
   final OpsMonthlyNorm? monthlyNorm;
+
+  /// «Илова пульси» — `kOpsPulseKeys` тартибида (ҳар доим 4 та).
+  final List<OpsPulseItem> pulse;
 
   OpsMetric? metric(String key) {
     for (final m in metrics) {

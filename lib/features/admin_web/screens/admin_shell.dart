@@ -584,14 +584,14 @@ class _AdminShellState extends State<AdminShell> {
       access: _SectionAccess.superOnly,
     ),
     // AVA SYSTEM GUARD 3.3 «минимал Guard» (эга 2026-12-06): кунлик ресурс сарфи ва ойлик харажат.
-    // Эга 2026-12-25: ФАҚАТ эга рақами (`kOpsReportOwnerPhones`), роль эмас — сервер `getOpsCostReport` ҳам шундай;
-    // superadmin/admin бўлимни кўрмайди.
+    // Эга 2026-12-25 «ҳа»: admin/superadmin ЁКИ эга рақами (`kOpsReportOwnerPhones`, роли қандай бўлса ҳам) —
+    // сервер `getOpsCostReport` ҳам шундай; бўлим рухсати (grant) билан очилмайди.
     _AdminSection(
       group: 'Фойдаланувчилар ва созламалар',
       label: 'Харажатлар ҳисоботи',
       icon: Icons.query_stats,
       description: 'Кунлик ресурс сарфи (меъёр билан), ойлик харажат ва бюджет',
-      access: _SectionAccess.ownerPhone,
+      access: _SectionAccess.ownerPhoneOrAdmin,
     ),
     // AVA AI агенти (эга 2026-12-15, С7): модел, агент босқичи, синовчилар, пилот туманлар, кунлик бюджет,
     // нарх қидириш ва лимитлар. Ёзиш — `assistantAdminUpdateSettings` callable (admin/superadmin).
@@ -994,9 +994,9 @@ class _AdminSection {
   final String? grantSection;
 
   bool visibleFor(String role, [bool Function(String section)? hasGrant, String? phoneDigits]) {
-    // Фақат эга рақами (эга 2026-12-25): роль ҳам, бўлим рухсати (grant) ҳам очмайди — сервер ҳам шундай.
-    if (access == _SectionAccess.ownerPhone) {
-      return opsCostReportVisibleFor(phone: phoneDigits ?? '');
+    // Эга рақами ёки admin/superadmin (эга 2026-12-25 «ҳа»); бўлим рухсати (grant) очмайди — сервер ҳам шундай.
+    if (access == _SectionAccess.ownerPhoneOrAdmin) {
+      return opsCostReportVisibleFor(role: role, phone: phoneDigits ?? '');
     }
     final gs = grantSection;
     if (gs != null && hasGrant != null && hasGrant(gs)) return true;
@@ -1024,15 +1024,16 @@ class _AdminSection {
         return r == 'admin' || r == 'superadmin';
       case _SectionAccess.superOnly:
         return r == 'superadmin';
-      case _SectionAccess.ownerPhone:
-        return false; // роль бўйича ҳеч қачон — фақат рақам (`visibleFor`)
+      case _SectionAccess.ownerPhoneOrAdmin:
+        return r == 'admin' || r == 'superadmin'; // рақам қисми — `visibleFor` (`opsCostReportVisibleFor`)
     }
   }
 }
 
 /// `dispatch` — буюртма ва курьер (admin/superadmin/dispatcher); `ops` — admin/superadmin;
-/// `ownerPhone` — фақат эга рақами (`kOpsReportOwnerPhones`), роль ва grant ҳисобга олинмайди (эга 2026-12-25).
-enum _SectionAccess { dispatch, ops, finance, opsAndFinance, users, superOnly, ownerPhone }
+/// `ownerPhoneOrAdmin` — эга рақами (`kOpsReportOwnerPhones`, ҳар қандай роль) ёки admin/superadmin, grant
+/// ҳисобга олинмайди (эга 2026-12-25 «ҳа»).
+enum _SectionAccess { dispatch, ops, finance, opsAndFinance, users, superOnly, ownerPhoneOrAdmin }
 
 /// «Буюртмалар» бўлими (D-ALL-1): биринчи таб — «Барча буюртмалар»
 /// (superadmin ёки бўлим рухсати), иккинчи — мавжуд доска (ops роли).

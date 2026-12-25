@@ -21,6 +21,22 @@
  *   тугун/ёзув/таклиф/redirect ишора қилади, расмлари бор, комплект бошқа, claim давом этмоқда, `users.treePersonId`
  *   ноаниқ ва ҳ.к. Шубҳа бўлса — ўчирилмайди.
  *
+ * «Профил устун» қоидаси (эга 2026-12-25 «Ҳа, тайёрла»): «Мен» ёзувининг исм/расм/жинс/сана/телефон/манзили профилдан
+ *   олинади (tree_core.syncSelfRelativePerson — ягона манба `users/{uid}`). Шунинг учун D'даги фарқли профил майдони ўз
+ *   маълумот ЭМАС, агар профилда шу майдон БЎШ ЭМАС ва ҳақиқий «Мен» шу қийматда (ёки бўш) бўлса — D кейин тегилган бўлса
+ *   ҳам (`stale_vs_profile`). Профилда бўш майдон, профилга тенг бўлмаган ҳақиқий «Мен», профилдан келмайдиган майдон
+ *   (изоҳ, вафот ва ҳ.к.) — аввалгидек ЎЧИРИЛМАЙДИ. Профилдаги сана матн «КК.ОО.ЙЙЙЙ» бўлса ҳам ўқилади (фақат солиштириш).
+ *
+ * `--merge` (эга 2026-12-25 «Ҳа, тайёрла»; сукутда ЎЧИҚ — рад кодлари аввалгидек): нусханинг ўз боғланиши бор ёки унга
+ *   бошқа тугун/ёзув ишора қилади (фарзандлар, турмуш ўртоғи нотўғри «Мен»га уланган) — БИТТА транзакцияда: нусханинг
+ *   ота/она/турмуш ўртоғи ҳақиқий «Мен»нинг БЎШ жойига; нусхага ишора қилган тугунлар ва шу одамнинг шахсий ёзувлари
+ *   ҳақиқий «Мен»га; `tree_redirects/{D}` → S (серверда бирлаштириш қолдирадиган из — эски id келса ҳақиқий «Мен»
+ *   топилади; ёзув ўчганда триггер тугунга тегмайди); сўнг нусха ўчади. Натижа сервердаги `mergeTreePersons` билан
+ *   бир хил (тест C11 иккаласини солиштиради). Рад: боғланишлар зид (иккала «Мен»да ҳар хил), ишора бошқа оиладан ёки
+ *   бошқа одамнинг ёзувидан, ҳақиқий «Мен» тугунининг эгаси бошқа одам, ўзига ишора. Тарихга (tree_history) ёзилмайди —
+ *   аудит ва қайтариш шу воситада (backup: ҳар ўзгарган ҳужжатнинг before-image'и + қайси майдон нимага ўзгаргани;
+ *   `--restore` фақат восита ёзган қиймат ҳали турган майдонни қайтаради).
+ *
  * Хавфсизлик (27, 28-банд; SYSTEM GUARD 3.3): `--project` МАЖБУРИЙ; сукут — DRY RUN (ҲЕЧ НАРСА ёзилмайди; текширувлар
  *   --apply билан БИР ХИЛ код орқали). `--apply` production'да фақат `--confirm-production <project>` билан (C босқичи
  *   рухсати, DRY RUN ҳисоботини эга кўргандан кейин). DRY RUN ҳам production'ни ЎҚИЙДИ — унга ҳам рухсат керак.
@@ -32,6 +48,7 @@
  *
  *   node functions/tools/cleanup_duplicate_self_nodes.js --project <id>                          # DRY RUN ҳисоботи
  *   node functions/tools/cleanup_duplicate_self_nodes.js --project <id> --apply [--limit N] [--uid <uid>]
+ *   … [--merge]   # DRY RUN'да ҳам, --apply'да ҳам: боғланиши бор нусхалар бирлаштириш режасига киради
  *   node functions/tools/cleanup_duplicate_self_nodes.js --project <id> --verify [--backup <backup.ndjson>]
  *   node functions/tools/cleanup_duplicate_self_nodes.js --project <id> --restore <backup.ndjson> [--apply]   # қайтариш
  *   Эмулятор: FIRESTORE_EMULATOR_HOST=127.0.0.1:<p> … --project demo-xxx. Production — раҳбарнинг ADC'си
@@ -41,7 +58,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { encodeValue, decodeValue } = require('./migrate_family_links_to_tree');
+const { encodeValue, decodeValue, makeDeps: makeCoreDeps } = require('./migrate_family_links_to_tree');
 
 const PAGE = 300;
 const BACKUP_DIR = path.join(__dirname, 'backup');
@@ -68,6 +85,7 @@ function parseArgs(argv) {
   const limit = Number(val('--limit'));
   return {
     project: val('--project'), apply: argv.includes('--apply'), verify: argv.includes('--verify'), backup: val('--backup'),
+    merge: argv.includes('--merge'),
     restore: val('--restore'), uid: val('--uid'), confirmProduction: val('--confirm-production'),
     limit: Number.isSafeInteger(limit) && limit > 0 ? limit : null,
   };
@@ -83,13 +101,9 @@ function assertWriteAllowed(args, env = process.env) {
   return writes;
 }
 
-function makeDeps(project, { admin: adminIn = null } = {}) {
-  const admin = adminIn || require('firebase-admin');
-  if (!admin.apps.length) {
-    if (process.env.FIRESTORE_EMULATOR_HOST) admin.initializeApp({ projectId: project });
-    else admin.initializeApp({ projectId: project, credential: admin.credential.applicationDefault() });
-  }
-  return { admin, db: admin.firestore() };
+/** Боғлиқликлар (эмулятор ёки ADC) — миграция воситасиники: { admin, db, core } (core — tree_core ёрдамчилари). */
+function makeDeps(project, opts = {}) {
+  return makeCoreDeps(project, opts);
 }
 
 const isEmpty = (v) => v === undefined || v === null || v === '' || v === false
@@ -105,6 +119,26 @@ function same(a, b) {
 function ownKeys(d, s, ignore) {
   return Object.keys(d || {}).filter((k) => !ignore.has(k) && !isEmpty(d[k]) && !same(d[k], (s || {})[k]));
 }
+
+/**
+ * Профилдаги туғилган сана — фақат СОЛИШТИРИШ учун: сервер ўқийдиган шакллар (core.parseBirthDateValue) ёки матн
+ * «КК.ОО.ЙЙЙЙ» (production 2026-12-25: 43 профилда шундай; сервер бу шаклни ўқимайди — ҳақиқий «Мен»да сана бўш қолган).
+ */
+function profileBirthDate(core, raw) {
+  const parsed = core.parseBirthDateValue(raw);
+  if (parsed) return parsed;
+  const m = /^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/.exec(String(raw || '').trim());
+  return m ? core.parseBirthDateValue(`${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`) : null;
+}
+/** Профилдан келадиган «Мен» майдонлари (tree_core.profileSelfFields — ягона манба). Исм йўқ профил («Мен» ўрнини босар) — бўш. */
+function profileValues(core, user) {
+  const u = user || {};
+  const p = core.profileSelfFields(u);
+  const named = String(u.name || u.fullName || u.displayName || '').trim();
+  return { fullName: named ? p.fullName : '', photoUrl: p.photoUrl, gender: p.gender, phone: p.phone, address: p.address,
+    birthDate: p.birthDate || profileBirthDate(core, u.birthDate) };
+}
+const sameProfileValue = (core, k, a, b) => (k === 'birthDate' ? core.treeDateSame(a, b) : same(a, b));
 
 /**
  * Номзодлар (фақат ўқиш): (1) бутун `tree_persons` (бўлаклаб) → бир одам эгаллаган 2+ тугун; (2) ҳар фойдаланувчининг
@@ -175,10 +209,12 @@ async function scanCandidates({ db, admin }, { uid: onlyUid = '' } = {}) {
 }
 
 /**
- * Битта номзод: шартлар ТРАНЗАКЦИЯДА қайта ўқиб текширилади; [apply] бўлса — backup, сўнг ўчириш (шу транзакцияда).
- * DRY RUN айнан шу йўлдан ўтади (ёзувсиз). Қайтаради: { uid, dupId, selfId, status: delete|deleted|skip|gone, code, … }.
+ * Битта номзод: шартлар ТРАНЗАКЦИЯДА қайта ўқиб текширилади; [apply] бўлса — backup, сўнг ёзиш (шу транзакцияда).
+ * DRY RUN айнан шу йўлдан ўтади (ёзувсиз). Қайтаради: { uid, dupId, selfId, status, code, … }; status:
+ * delete|deleted — нусха ўчади; merge|merged ([merge] берилганда) — нусханинг боғланишлари ҳақиқий «Мен»га кўчади, сўнг
+ * нусха ўчади; skip (сабаб коди билан); gone.
  */
-async function cleanOne({ db, admin }, cand, { apply = false, runId = '', onBackup = null, nowMs = Date.now() } = {}) {
+async function cleanOne({ db, admin, core }, cand, { apply = false, merge = false, runId = '', onBackup = null, nowMs = Date.now() } = {}) {
   const { uid, dupId: D, selfId: S } = cand;
   const base = { uid, dupId: D, selfId: S };
   const skip = (code, extra = {}) => ({ ...base, status: 'skip', code, ...extra });
@@ -219,22 +255,37 @@ async function cleanOne({ db, admin }, cand, { apply = false, runId = '', onBack
     if (String(nodeD.componentId || '') !== String(nodeS.componentId || '')) return skip('COMPONENT_DIFFERS');
     if (nodeD.claimLock || nodeS.claimLock) return skip('CLAIM_IN_PROGRESS');
     if (recD && recD.isSelf !== true) return skip('REC_NOT_SELF');
-    if (LINK_FIELDS.some((f) => !isEmpty(nodeD[f]) || (recD && !isEmpty(recD[f])))) return skip('DUP_HAS_LINKS');
+    const hasLinks = LINK_FIELDS.some((f) => !isEmpty(nodeD[f]) || (recD && !isEmpty(recD[f])));
+    if (hasLinks && !merge) return skip('DUP_HAS_LINKS');
     if (s.redirD.exists) return skip('DUP_REDIRECT');
 
     const any = async (q) => !(await t.get(q.limit(1))).empty;
+    // Нусхага ишора қилувчилар: сукутда — биттаси бўлса ҳам рад; [merge] — ҳаммаси ўқилади (ҳақиқий «Мен»га кўчирилади).
+    const refNodes = new Map(); const refRecs = new Map(); // йўл → { ref, id, data, fields }
     for (const f of LINK_FIELDS) {
-      if (await any(db.collection('tree_persons').where(f, '==', D))) return skip('DUP_REFERENCED', { by: `tree_persons.${f}` });
-      if (await any(db.collectionGroup('people').where(f, '==', D))) return skip('DUP_REFERENCED', { by: `people.${f}` });
+      const qNodes = db.collection('tree_persons').where(f, '==', D);
+      const qRecs = db.collectionGroup('people').where(f, '==', D);
+      if (!merge) {
+        if (await any(qNodes)) return skip('DUP_REFERENCED', { by: `tree_persons.${f}` });
+        if (await any(qRecs)) return skip('DUP_REFERENCED', { by: `people.${f}` });
+        continue;
+      }
+      for (const [map, q] of [[refNodes, qNodes], [refRecs, qRecs]]) {
+        for (const d of (await t.get(q)).docs) {
+          if (!map.has(d.ref.path)) map.set(d.ref.path, { ref: d.ref, id: d.id, data: d.data() || {}, fields: [] });
+          map.get(d.ref.path).fields.push(f);
+        }
+      }
     }
     if (await any(db.collection('tree_redirects').where('to', '==', D))) return skip('DUP_REDIRECT');
     if (await any(db.collection('tree_link_invites').where('fromNodeId', '==', D))) return skip('DUP_IN_INVITE');
     if (await any(db.collection('tree_link_invites').where('toUid', '==', uid).where('status', '==', 'claiming'))) return skip('CLAIM_IN_PROGRESS');
     if (await any(refs.recD.collection('photos'))) return skip('DUP_HAS_PHOTOS');
 
-    // D'нинг ўз маълумоти борми (S'да йўқ қиймат)? Профил майдонидаги фарқ «эскирган нусха» ҳисобланади — фақат (1) D
-    // яратилгандан кейин тегилмаган ВА (2) S'да шу майдон БЎШ ЭМАС бўлса (S янгироқ қиймат билан алмаштирган). S'да бўш,
-    // D'да бор қиймат — ягона нусха бўлиши мумкин: ЎЧИРИЛМАЙДИ (production 2026-12-25: 1 ҳолат — туғилган сана фақат D'да).
+    // D'нинг ўз маълумоти борми (S'да йўқ қиймат)? Профил майдонидаги фарқ ўз маълумот ЭМАС, агар:
+    //  (а) «эскирган-тегилмаган»: D яратилгандан кейин тегилмаган ВА S'да шу майдон БЎШ ЭМАС (S янгироқ қиймат олган), ёки
+    //  (б) «профил устун»: профилда шу майдон БЎШ ЭМАС ва S шу қийматда (ёки бўш) — «Мен» майдонлари профилдан олинади.
+    // Қолгани (профилда ҳам, S'да ҳам йўқ қиймат; профилдан келмайдиган майдон) — ягона нусха бўлиши мумкин: ЎЧИРИЛМАЙДИ.
     const sRec = { ...nodeS, ...(recS || {}) };
     const ownNode = ownKeys(nodeD, nodeS, NODE_IGNORE);
     const ownRec = ownKeys(recD, sRec, REC_IGNORE);
@@ -245,35 +296,87 @@ async function cleanOne({ db, admin }, cand, { apply = false, runId = '', onBack
     const untouched = created.length > 0 && updated.length > 0 && Math.max(...updated) - Math.min(...created) <= UNTOUCHED_WINDOW_MS;
     let reason = 'identical';
     if (own.length) {
-      if (!own.every((k) => PROFILE_FIELDS.has(k)) || !untouched || missingInSelf.length) {
+      const P = profileValues(core, user);
+      const realOf = (k) => [...(ownNode.includes(k) ? [nodeS[k]] : []), ...(ownRec.includes(k) ? [sRec[k]] : [])];
+      const staleUntouched = (k) => untouched && !missingInSelf.includes(k);
+      const byProfile = (k) => !isEmpty(P[k]) && realOf(k).every((v) => isEmpty(v) || sameProfileValue(core, k, v, P[k]));
+      if (own.some((k) => !PROFILE_FIELDS.has(k) || !(staleUntouched(k) || byProfile(k)))) {
         return skip('DUP_HAS_OWN_DATA', { fields: own, untouched, missingInSelf });
       }
-      reason = 'stale_profile';
+      reason = own.every(staleUntouched) ? 'stale_profile' : 'stale_vs_profile';
     }
     // Ўз туғилган куни индекси D'ни кўрсатса — S'га кўчади (сана бир хил бўлсагина; акс ҳолда қўл билан кўриш керак).
     const moveSelfIdx = !!selfIdx && selfIdx.personId === D;
     if (moveSelfIdx && !same((recD || nodeD).birthDate || null, (recS || nodeS).birthDate || null)) return skip('SELF_BIRTHDAY_INDEX_MISMATCH');
 
-    const plan = { ...base, type: unclaimed ? 'unclaimed' : 'claimed', reason, fields: own, record: !!recD, birthdayIndex: s.bdIdx.exists,
-      selfIndexMoved: moveSelfIdx };
-    if (!apply) return { ...plan, status: 'delete' };
+    // [merge] режаси: нусханинг боғланишлари ҳақиқий «Мен»нинг бўш жойига, нусхага ишоралар — ҳақиқий «Мен»га.
+    let mp = null;
+    if (hasLinks || refNodes.size || refRecs.size) {
+      const comp = String(nodeS.componentId || '');
+      if (nodeS.ownerUid !== uid) return skip('MERGE_SELF_SHARED'); // «Мен» тугунининг бошқа эгаси бор — унинг нусхаси ҳам ўзгарарди
+      const fill = {};
+      for (const f of LINK_FIELDS) {
+        const d = isEmpty(nodeD[f]) ? null : nodeD[f];
+        if (recD && !isEmpty(recD[f]) && recD[f] !== d) return skip('MERGE_RECORD_LINK_MISMATCH', { field: f });
+        if (d === null) continue;
+        if (d === S || d === D) return skip('MERGE_SELF_LINK', { field: f });
+        if ((!isEmpty(nodeS[f]) && nodeS[f] !== d) || (recS && !isEmpty(recS[f]) && recS[f] !== d)) return skip('MERGE_LINK_CONFLICT', { field: f });
+        if (isEmpty(nodeS[f])) fill[f] = d;
+      }
+      const targets = [...new Set(Object.values(fill))];
+      if (targets.length) {
+        const tSnaps = await t.getAll(...targets.map(tp));
+        if (tSnaps.some((x) => !x.exists || String((x.data() || {}).componentId || '') !== comp)) return skip('MERGE_LINK_TARGET_BAD');
+      }
+      for (const r of refNodes.values()) {
+        if (r.id === S) return skip('MERGE_SELF_LINK', { by: 'tree_persons' });
+        if (String(r.data.componentId || '') !== comp) return skip('MERGE_REF_OTHER_COMPONENT');
+        if (r.data.claimLock) return skip('CLAIM_IN_PROGRESS');
+      }
+      for (const r of refRecs.values()) {
+        if (r.ref.parent.path !== people.path) return skip('MERGE_REF_FOREIGN_RECORD'); // бошқа одамнинг шахсий ёзуви — тегилмайди
+        if (r.id === S || r.id === D) return skip('MERGE_SELF_LINK', { by: 'people' });
+      }
+      mp = { fill, refNodes: [...refNodes.values()], refRecs: [...refRecs.values()] };
+    }
+
+    const type = unclaimed ? 'unclaimed' : 'claimed';
+    const plan = { ...base, type, reason, fields: own, record: !!recD, birthdayIndex: s.bdIdx.exists, selfIndexMoved: moveSelfIdx,
+      ...(mp ? { links: Object.keys(mp.fill).sort(), referrers: mp.refNodes.length, records: mp.refRecs.length } : {}) };
+    if (!apply) return { ...plan, status: mp ? 'merge' : 'delete' };
 
     const touched = ['nodeD', ...(recD ? ['recD'] : []), ...(s.bdIdx.exists ? ['bdIdx'] : []), ...(moveSelfIdx ? ['selfIdx'] : [])];
-    if (onBackup) await onBackup(touched.map((k) => ({ path: refs[k].path, exists: true, data: data(k) })));
+    const rows = touched.map((k) => ({ path: refs[k].path, exists: true, data: data(k) }));
+    const updates = []; // { ref, before, set } — фақат шу майдонлар ўзгаради
+    if (mp) {
+      if (Object.keys(mp.fill).length) {
+        updates.push({ ref: refs.nodeS, before: nodeS, set: mp.fill });
+        // «Мен» ёзувига тугундаги ота/она/турмуш ўртоғи ҳам (S1 I4 — syncSelfRelativePerson ҳам шундай қилади).
+        const recFill = Object.fromEntries(Object.entries(mp.fill).filter(([k, v]) => recS && recS[k] !== v));
+        if (Object.keys(recFill).length) updates.push({ ref: refs.recS, before: recS, set: recFill });
+      }
+      for (const r of [...mp.refNodes, ...mp.refRecs]) updates.push({ ref: r.ref, before: r.data, set: Object.fromEntries(r.fields.map((f) => [f, S])) });
+      rows.push(...updates.map((u) => ({ path: u.ref.path, exists: true, data: u.before, op: 'update', set: u.set })));
+      rows.push({ path: refs.redirD.path, exists: false, data: null, op: 'create', set: { to: S } });
+    }
+    if (onBackup) await onBackup(rows.map((r) => ({ ...r, cand: D })));
     t.delete(refs.nodeD);
     if (recD) t.delete(refs.recD);
     if (s.bdIdx.exists) t.delete(refs.bdIdx);
     if (moveSelfIdx) t.update(refs.selfIdx, { personId: S, updatedAt: ts() });
+    for (const u of updates) t.update(u.ref, { ...u.set, updatedAt: ts() });
+    if (mp) t.set(refs.redirD, { to: S, createdAt: ts() });
     t.set(db.collection('admin_audit').doc(`tree_dup_self_${runId}`), {
       kind: AUDIT_KIND, action: 'treeDuplicateSelfCleanup', actor: ACTOR, runId, reason: REASON, at: ts(),
-      deleted: admin.firestore.FieldValue.increment(1),
-      rows: admin.firestore.FieldValue.arrayUnion({ uid, dupId: D, selfId: S, why: reason, type: plan.type, atMs: nowMs }),
+      [mp ? 'merged' : 'deleted']: admin.firestore.FieldValue.increment(1),
+      rows: admin.firestore.FieldValue.arrayUnion({ uid, dupId: D, selfId: S, why: reason, type,
+        ...(mp ? { action: 'merge', links: plan.links, referrers: plan.referrers, records: plan.records } : {}), atMs: nowMs }),
     }, { merge: true });
-    return { ...plan, status: 'deleted' };
+    return { ...plan, status: mp ? 'merged' : 'deleted' };
   }, apply ? {} : { readOnly: true });
 }
 
-/** DRY RUN ёки --apply. Қайтаради: { runId, apply, scan, total, byStatus, byCode, byReason, rows, backupFile }. */
+/** DRY RUN ёки --apply ([args.merge] — боғланиши бор нусхалар бирлаштирилади). Қайтаради: { runId, apply, scan, total, byStatus, byCode, byReason, rows, backupFile }. */
 async function runClean(deps, args, log = () => {}) {
   const prefix = `dupself_${args.project}`;
   const runId = args.runId || `r${Date.now().toString(36)}`;
@@ -284,7 +387,8 @@ async function runClean(deps, args, log = () => {}) {
       fs.mkdirSync(BACKUP_DIR, { recursive: true });
       backupFile = path.join(BACKUP_DIR, `${prefix}_${runId}.ndjson`);
     }
-    fs.appendFileSync(backupFile, rows.map((r) => JSON.stringify({ path: r.path, exists: r.exists, data: encodeValue(r.data) })).join('\n') + '\n');
+    fs.appendFileSync(backupFile, rows.map((r) => JSON.stringify({ path: r.path, exists: r.exists, data: encodeValue(r.data), cand: r.cand,
+      ...(r.op ? { op: r.op, set: encodeValue(r.set) } : {}) })).join('\n') + '\n');
   } : null;
   const out = { runId, apply: !!args.apply, scan: { ...scan, candidates: scan.candidates.length }, total: 0,
     byStatus: {}, byCode: {}, byReason: {}, byType: {}, rows: [] };
@@ -293,7 +397,7 @@ async function runClean(deps, args, log = () => {}) {
     out.total += 1;
     let r;
     try {
-      r = await cleanOne(deps, cand, { apply: !!args.apply, runId, onBackup });
+      r = await cleanOne(deps, cand, { apply: !!args.apply, merge: !!args.merge, runId, onBackup });
     } catch (e) {
       r = { ...cand, status: 'error', code: String((e && e.code) || 'EXCEPTION'), message: String((e && e.message) || e).slice(0, 200) };
     }
@@ -304,7 +408,7 @@ async function runClean(deps, args, log = () => {}) {
     out.rows.push(r);
     log({ user: tail4(r.uid), dup: shortId(r.dupId), self: shortId(r.selfId), type: r.type, status: r.status, code: r.code || '', reason: r.reason || '',
       fields: r.fields && r.fields.length ? r.fields : undefined, missingInSelf: r.missingInSelf && r.missingInSelf.length ? r.missingInSelf : undefined,
-      by: r.by, selfIndexMoved: r.selfIndexMoved || undefined });
+      by: r.by, field: r.field, selfIndexMoved: r.selfIndexMoved || undefined, links: r.links, referrers: r.referrers, records: r.records });
     if (args.apply) {
       fs.mkdirSync(BACKUP_DIR, { recursive: true });
       fs.writeFileSync(path.join(BACKUP_DIR, `${prefix}.progress.json`), JSON.stringify({ runId, processed: out.total,
@@ -315,9 +419,11 @@ async function runClean(deps, args, log = () => {}) {
   return out;
 }
 
+/** Backup қаторлари: бир номзоднинг бир йўли бир неча марта ёзилган бўлса (транзакция қайта уринган) — commit олдидаги ОХИРГИ
+ *  нусха; ҳар хил номзодларники (битта «Мен»га икки нусха бирлашган) — алоҳида, ёзилиш тартибида. */
 const readBackup = (file) => {
-  const last = new Map(); // бир йўл бир неча марта ёзилган бўлса (транзакция қайта уринган) — commit олдидаги ОХИРГИ нусха
-  for (const l of fs.readFileSync(file, 'utf8').split('\n').filter(Boolean)) { const r = JSON.parse(l); last.set(r.path, r); }
+  const last = new Map();
+  for (const l of fs.readFileSync(file, 'utf8').split('\n').filter(Boolean)) { const r = JSON.parse(l); last.set(`${r.cand || ''}|${r.path}`, r); }
   return last;
 };
 
@@ -325,10 +431,21 @@ const readBackup = (file) => {
 async function runVerify(deps, args, log = () => {}) {
   const { db } = deps;
   const dry = await runClean(deps, { ...args, apply: false, limit: null });
-  const out = { remaining: dry.total, wouldDelete: dry.byStatus.delete || 0, skipped: dry.byStatus.skip || 0, byCode: dry.byCode, checked: 0, bad: 0 };
+  const out = { remaining: dry.total, wouldDelete: dry.byStatus.delete || 0, ...(args.merge ? { wouldMerge: dry.byStatus.merge || 0 } : {}),
+    skipped: dry.byStatus.skip || 0, byCode: dry.byCode, checked: 0, bad: 0 };
   if (!args.backup) return out;
   const rows = readBackup(args.backup);
   for (const r of rows.values()) {
+    if (r.op) { // бирлаштириш ёзган ҳужжат: восита ёзган қийматлар жойидами
+      out.mergeDocs = (out.mergeDocs || 0) + 1;
+      const cur = await db.doc(r.path).get();
+      const set = decodeValue(r.set, deps.admin) || {};
+      if (!cur.exists || !Object.keys(set).every((k) => same((cur.data() || {})[k], set[k]))) {
+        out.bad += 1;
+        log({ doc: `${r.path.split('/')[0]}/…/${shortId(r.path.split('/').pop())}`, issues: ['MERGE_WRITE_MISSING'] });
+      }
+      continue;
+    }
     if (!r.path.startsWith('tree_persons/')) continue;
     out.checked += 1;
     const D = r.path.split('/')[1];
@@ -351,18 +468,38 @@ async function runVerify(deps, args, log = () => {}) {
   return out;
 }
 
-/** `--restore <file>` (қайтариш): before-image'лар қайта ёзилади. DRY — сони. Мавжуд ҳужжат устидан ЁЗИЛМАЙДИ (индексдан ташқари). */
+/**
+ * `--restore <file>` (қайтариш), охирги ёзилгандан бошлаб. DRY — сони. Ўчирилган ҳужжат — қайта ёзилади (мавжуд ҳужжат
+ * устидан ЁЗИЛМАЙДИ, индексдан ташқари). Бирлаштириш ўзгартирган ҳужжат — фақат восита ўзгартирган майдонлар ва фақат
+ * ҳозир ҳам восита ёзган қийматда турса (кейин фойдаланувчи ўзгартирган бўлса — тегилмайди, `kept`). Восита яратган
+ * redirect — ўзгармаган бўлса ўчади.
+ */
 async function runRestore(deps, args, log = () => {}) {
   const { db, admin } = deps;
   const rows = [...readBackup(args.restore).values()];
   const out = { docs: rows.length, applied: 0, kept: 0 };
   if (!args.apply) return out;
-  for (const r of rows) {
+  for (const r of [...rows].reverse()) {
     const ref = db.doc(r.path);
     const isIndex = r.path.startsWith('holiday_self_birthday_index/');
     const done = await db.runTransaction(async (t) => {
       const cur = await t.get(ref);
-      if (cur.exists && !isIndex) return false; // қайта яратилган/бошқа маълумот — тегилмайди
+      const c = cur.exists ? (cur.data() || {}) : null;
+      if (r.op === 'create') {
+        const set = decodeValue(r.set, admin) || {};
+        if (!c || !Object.keys(set).every((k) => same(c[k], set[k]))) return false;
+        t.delete(ref);
+        return true;
+      }
+      if (r.op === 'update') {
+        const set = decodeValue(r.set, admin) || {};
+        const before = decodeValue(r.data, admin) || {};
+        if (!c || !Object.keys(set).every((k) => same(c[k], set[k]))) return false;
+        const back = Object.fromEntries(Object.keys(set).map((k) => [k, k in before ? before[k] : admin.firestore.FieldValue.delete()]));
+        t.update(ref, { ...back, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+        return true;
+      }
+      if (c && !isIndex) return false; // қайта яратилган/бошқа маълумот — тегилмайди
       t.set(ref, decodeValue(r.data, admin));
       return true;
     });
@@ -378,7 +515,7 @@ async function main() {
   const emulator = !!process.env.FIRESTORE_EMULATOR_HOST;
   const deps = makeDeps(args.project);
   const log = (o) => console.log(JSON.stringify(o));
-  console.log(`${args.apply && !args.verify ? 'APPLY' : 'DRY RUN'} — loyiha ${args.project} | ${emulator ? `emulator ${process.env.FIRESTORE_EMULATOR_HOST}` : 'PRODUCTION (Admin SDK, ADC)'}`);
+  console.log(`${args.apply && !args.verify ? 'APPLY' : 'DRY RUN'}${args.merge ? ' +merge' : ''} — loyiha ${args.project} | ${emulator ? `emulator ${process.env.FIRESTORE_EMULATOR_HOST}` : 'PRODUCTION (Admin SDK, ADC)'}`);
   if (args.verify) { log(await runVerify(deps, args, log)); return; }
   if (args.restore) { log(await runRestore(deps, args, log)); return; }
   const r = await runClean(deps, args, log);

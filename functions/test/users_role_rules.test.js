@@ -216,6 +216,11 @@ async function main() {
     await assertFails(phoneCtx(NEWU).doc(`users/${NEWU}`).set({ phone: NEWU, bonusBalance: 1000000 }));
     await assertFails(phoneCtx(NEWU).doc(`users/${NEWU}`).set({ phone: NEWU, role: 'admin' }));
   });
+  await seed();
+  await check("C8 «Илова пульси» ping (user_activity_ping.dart): hujjat YO'Q bo'lsa faqat lastActiveAt bilan set(merge) — RAD (create `phone` talab qiladi → qobiq hujjat yaratilmaydi; hisob o'chirilgan, prefs'da raqam qolgan holat)", async () => {
+    await assertFails(phoneCtx(NEWU).doc(`users/${NEWU}`).set({ lastActiveAt: now }, { merge: true }));
+    await assertFails(phoneCtx(NEWU).doc(`users/${NEWU}`).set({ lastActiveAt: now, phoneDigits: NEWU }, { merge: true }));
+  });
 
   // ─── O-17: payout KYC belgisi va qurilma cheklovi — faqat server ─────
   await seed();

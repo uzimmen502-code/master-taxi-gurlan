@@ -11,6 +11,11 @@
  *  2. `opsCostReportDaily` — ҳар куни 09:00 Asia/Tashkent: «кеча» ҳисоботи
  *     `ops_daily_reports/{YYYY-MM-DD}`. Кун = ТОШКЕНТ календар куни (UTC+5, ёзги вақт йўқ):
  *     [D 00:00+05:00, D+1 00:00+05:00). Қайта ишга тушса ўша ҳужжат тўлиқ алмашади (идемпотент).
+ *     Ёзилгач — эга рақамига push + «Хабарлар» банди (эга 2026-12-25 «мен талаб қиламан»): `notifyUserInApp`
+ *     (admin_news `pushDirect: true` → `onAdminNewsCreate` push'ни ТАКРОРЛАМАЙДИ, фақат badge; цикл йўқ),
+ *     детерминистик `admin_news/ops_cost_report_daily` (ҳар куни алмашади — ўсмайди). Кунига БИТТА push:
+ *     ҳисобот ҳужжатидаги `notifiedAtMs` — қайта ишга тушса (retry) иккинчи push кетмайди. Ҳисобот тузилмаса —
+ *     «тузилмади» push'и (эга билсин). Матн уч тилда (users.appLang; йўқ — uz_Cyrl).
  *     Манба — Cloud Monitoring REST (timeSeries.list, ALIGN_SUM + REDUCE_SUM), ADC токени
  *     firebase-admin орқали (янги пакет йўқ; `googleapis` катта — ҳар cold start'га юк бўлмасин).
  *     Маълумот йўқ ёки API хато — `value: null`, `status: 'UNKNOWN'` (ҲЕЧ ҚАЧОН 0 эмас).
@@ -34,11 +39,13 @@
  * minInstances ЙЎҚ; timeoutSeconds/memory аниқ ёзилган.
  *
  * Telegram S0/S1 — бу вазифада ЙЎҚ (бот токенини раҳбар Secret Manager'га қўяди, §2.1). Кенгайтириш
- * нуқтаси: `attachOpsCostReport(..., { notifyReport })` — ҳисобот ёзилгандан кейин чақирилади.
+ * нуқтаси: `attachOpsCostReport(..., { notifyReport })` — ҳисобот ёзилгандан (ва push'дан) кейин чақирилади.
+ * `notifyUserInApp` deps'да бўлмаса (эски уланиш) — push йўқ, ҳисобот барибир ёзилади.
  */
 'use strict';
 
 const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
+const i18n = require('./notif_i18n'); // фақат тил танлаш (users.appLang) — матн шу модулда (merge-conflict бўлмасин)
 
 const MODULE = 'ops_cost_report';
 const BUDGET_TOPIC = 'billing-budget-alerts';
@@ -54,6 +61,10 @@ const CONFIG_DOC = Object.freeze(['server_config', 'ops_cost_report']);
  * ўзгармайди. Клиентдаги нусха: lib/features/ops_report/ops_cost_report_entry.dart `kOpsReportOwnerPhones`.
  */
 const OPS_REPORT_OWNER_PHONES = Object.freeze(['998912778777']);
+/** admin_news ҳужжати (детерминистик — «Хабарлар»да фақат охирги ҳисобот; ўсмайди) ва манба/push тури. */
+const NEWS_DOC_ID = 'ops_cost_report_daily';
+const NEWS_SOURCE = 'ops_cost_report';
+const PUSH_BODY_MAX = 120; // notifyUserInApp FCM body'ни 120 белгида кесади — матн шунга сиғсин
 const SCHEDULE = '0 9 * * *';
 const TIME_ZONE = 'Asia/Tashkent';
 const DAY_BASIS = 'Asia/Tashkent';
@@ -125,6 +136,60 @@ const USER_TEXT = Object.freeze({
 function messagesOf(key) {
   const t = USER_TEXT[key] || USER_TEXT.INTERNAL;
   return { uz_Cyrl: t[0], uz_Latn: t[1], ru: t[2] };
+}
+
+/**
+ * Эга push'и матни — уч тил (эга 2026-10-15 қоидаси), иловадаги `opsr_*` калитлари билан бир хил сўзлар.
+ * `{date}` — Тошкент куни (YYYY-MM-DD), `{items}` — меъёрдан чиққан кўрсаткичлар рўйхати.
+ */
+const PUSH_TEXT = Object.freeze({
+  title: ['📊 Кунлик харажат ҳисоботи — {date}', '📊 Kunlik xarajat hisoboti — {date}', '📊 Ежедневный отчёт о расходах — {date}'],
+  OK: ['Ҳаммаси меъёрда. Батафсил — ҳисоботда.', 'Hammasi me\'yorda. Batafsil — hisobotda.', 'Всё в норме. Подробности — в отчёте.'],
+  HIGH: ['Меъёрдан юқори: {items}. Ҳисоботни кўринг.', 'Me\'yordan yuqori: {items}. Hisobotni köring.', 'Выше нормы: {items}. Откройте отчёт.'],
+  ANOMALY: ['Аномалия: {items}! Ҳисоботни кўринг.', 'Anomaliya: {items}! Hisobotni köring.', 'Аномалия: {items}! Откройте отчёт.'],
+  UNKNOWN: ['Номаълум кўрсаткичлар: {items}. Ҳисоботни кўринг.', 'Noma\'lum körsatkiçlar: {items}. Hisobotni köring.', 'Нет данных: {items}. Откройте отчёт.'],
+  failedTitle: ['⚠️ Харажат ҳисоботи тузилмади — {date}', '⚠️ Xarajat hisoboti tuzilmadi — {date}', '⚠️ Отчёт о расходах не сформирован — {date}'],
+  failedBody: ['Сервер ҳисоботни туза олмади. Логларни текширинг.', 'Server hisobotni tuza olmadi. Loglarni tekşiring.', 'Сервер не смог сформировать отчёт. Проверьте логи.'],
+});
+/** Кўрсаткич номлари (илова `opsr_m_*` / бюджет) — push'да қисқа. */
+const PUSH_LABELS = Object.freeze({
+  firestoreReads: ['Firestore ўқишлар', 'Firestore öqişlar', 'Чтения Firestore'],
+  firestoreWrites: ['Firestore ёзувлар', 'Firestore yozuvlar', 'Записи Firestore'],
+  firestoreDeletes: ['Firestore ўчиришлар', 'Firestore öçirişlar', 'Удаления Firestore'],
+  gen1Executions: ['Функция чақирувлари', 'Funksiya çaqiruvlari', 'Вызовы функций'],
+  cloudRunRequests: ['Cloud Run', 'Cloud Run', 'Cloud Run'],
+  logBytes: ['Логлар ҳажми', 'Loglar hajmi', 'Объём логов'],
+  budget: ['Бюджет', 'Byudjet', 'Бюджет'],
+});
+const LANG_INDEX = Object.freeze({ uz_Cyrl: 0, uz_Latn: 1, ru: 2 });
+
+function fillText(tpl, params) {
+  return tpl.replace(/\{(\w+)\}/g, (_, k) => (params[k] === undefined ? `{${k}}` : String(params[k])));
+}
+
+/**
+ * Ҳисоботдан push матни (тоза). Умумий ҳолат бўйича: OK — қисқа; HIGH/ANOMALY/UNKNOWN — ўша ҳолатдаги
+ * кўрсаткичлар (энг кўпи 3 та, қолгани «+N»). Body ≤ PUSH_BODY_MAX (FCM кесмасин).
+ */
+function reportPushText(report, lang) {
+  const li = LANG_INDEX[i18n.normalizeLang(lang)];
+  const r = report || {};
+  const status = STATUS_RANK[r.overallStatus] === undefined ? 'UNKNOWN' : r.overallStatus;
+  const metrics = r.metrics || {};
+  const keys = METRIC_KEYS.filter((k) => metrics[k] && metrics[k].status === status);
+  if (r.budget && r.budget.status === status) keys.push('budget');
+  const names = keys.slice(0, 3).map((k) => PUSH_LABELS[k][li]);
+  const items = names.join(', ') + (keys.length > 3 ? ` +${keys.length - 3}` : '');
+  const title = fillText(PUSH_TEXT.title[li], { date: r.date || '' });
+  let body = fillText(PUSH_TEXT[status][li], { items: items || '—' });
+  if (body.length > PUSH_BODY_MAX) body = `${body.slice(0, PUSH_BODY_MAX - 1)}…`;
+  return { title, body, status };
+}
+
+/** Ҳисобот тузилмаганда (тоза). */
+function reportFailedPushText(dateKey, lang) {
+  const li = LANG_INDEX[i18n.normalizeLang(lang)];
+  return { title: fillText(PUSH_TEXT.failedTitle[li], { date: dateKey || '' }), body: PUSH_TEXT.failedBody[li], status: 'FAILED' };
 }
 
 // ══════════════════════ ТОЗА ФУНКЦИЯЛАР ══════════════════════
@@ -757,31 +822,92 @@ function attachOpsCostReport(exportsObj, deps) {
   // 2. Кунлик ҳисобот — 09:00 Тошкент, «кеча» (Тошкент куни).
   // Жадвал чегараси ягона манбадан (function_caps.js SCHEDULER = 1). Мавзу trigger'и (юқорида) 2 — ўз
   // қарори, TRIGGER чегарасидан паст.
+  /**
+   * Эга рақам(лар)ига push + «Хабарлар» банди (эга 2026-12-25). `notifyUserInApp` (index.js) admin_news'ни
+   * `pushDirect: true` билан ёзади ва FCM'ни ўзи юборади — `onAdminNewsCreate` push'ни такрорламайди (цикл йўқ).
+   * Детерминистик `NEWS_DOC_ID`: кечаги банд алмашади (коллекция ўсмайди). Тил — users.appLang (1 ўқиш).
+   * Қайтаради: нечта юборилди (0 — notifier йўқ ёки хато; хато ҳисоботни ТЎХТАТМАЙДИ).
+   */
+  async function notifyOwners(textOf, dateKey) {
+    if (typeof deps.notifyUserInApp !== 'function') {
+      log({ action: 'opsCostReportDaily.notify', result: 'skipped', errorCode: 'NO_NOTIFIER', date: dateKey });
+      return 0;
+    }
+    let sent = 0;
+    for (const phone of OPS_REPORT_OWNER_PHONES) {
+      try {
+        const lang = await i18n.langOfPhone(db, phone);
+        const txt = textOf(lang);
+        await deps.notifyUserInApp({
+          userId: phone, title: txt.title, body: txt.body, category: 'info',
+          source: NEWS_SOURCE, dataType: NEWS_SOURCE, screen: NEWS_SOURCE,
+          extraNews: { reportDate: dateKey, reportStatus: txt.status },
+          extraData: { date: dateKey, status: txt.status },
+          newsDocId: NEWS_DOC_ID,
+        });
+        sent += 1;
+      } catch (e) {
+        log({ action: 'opsCostReportDaily.notify', result: 'error', errorCode: 'NOTIFY_FAILED', date: dateKey, user: phone.slice(-4) });
+      }
+    }
+    log({ action: 'opsCostReportDaily.notify', result: 'ok', date: dateKey, sent, recipients: OPS_REPORT_OWNER_PHONES.length });
+    return sent;
+  }
+
   exportsObj.opsCostReportDaily = fresh(fnCaps.scheduler({ timeoutSeconds: 120, memory: '256MB' }))
     .pubsub.schedule(SCHEDULE)
     .timeZone(TIME_ZONE)
     .onRun(async () => {
       const started = Date.now();
+      const dateKey = yesterdayKey(now());
+      // Такрор-гард: шу кун учун push аллақачон кетган бўлса (retry/қайта ишга тушиш) — иккинчиси йўқ.
+      // `runDailyReport` ҳужжатни ТЎЛИҚ алмаштиради (C7 шартномаси), шунинг учун белги ОЛДИН ўқилади ва
+      // кейин қайта ёзилади (merge). Ўқиш хатоси — гард йўқ деб ҳисобланади (push муҳимроқ).
+      let notifiedAtMs = null;
       try {
-        const report = await runDailyReport({ db, admin, monitoring: monitoringFactory(), nowMs: now() });
+        const prev = await db.collection(COL_REPORTS).doc(dateKey).get();
+        const v = prev.exists ? (prev.data() || {}).notifiedAtMs : null;
+        if (Number.isSafeInteger(v) && v > 0) notifiedAtMs = v;
+      } catch (e) {
+        log({ action: 'opsCostReportDaily.notify', result: 'warn', errorCode: 'NOTIFY_GUARD_READ_FAILED', date: dateKey });
+      }
+      let report = null;
+      try {
+        report = await runDailyReport({ db, admin, monitoring: monitoringFactory(), nowMs: now() });
         log({
           action: 'opsCostReportDaily', result: 'ok', date: report.date, overallStatus: report.overallStatus,
           monitoringStatus: report.monitoringStatus, anomalies: report.anomalies,
           reasons: METRIC_KEYS.map((k) => report.metrics[k].reason).filter(Boolean),
           durationMs: Date.now() - started,
         });
-        if (typeof deps.notifyReport === 'function') {
-          try {
-            await deps.notifyReport(report);
-          } catch (e) {
-            log({ action: 'opsCostReportDaily.notify', result: 'error', errorCode: 'NOTIFY_FAILED' });
-          }
-        }
       } catch (e) {
         log({
           action: 'opsCostReportDaily', result: 'error', errorCode: 'OPS_REPORT_BUILD_FAILED',
           durationMs: Date.now() - started,
         });
+        // Эга билсин: ҳисобот тузилмади (гардсиз — ҳужжат йўқ; кунлик жадвалда retry йўқ, такрор камдан-кам).
+        if (notifiedAtMs == null) await notifyOwners((lang) => reportFailedPushText(dateKey, lang), dateKey);
+        return null;
+      }
+      try {
+        if (notifiedAtMs == null) {
+          const sent = await notifyOwners((lang) => reportPushText(report, lang), report.date);
+          if (sent > 0) notifiedAtMs = now();
+        } else {
+          log({ action: 'opsCostReportDaily.notify', result: 'skipped', errorCode: 'ALREADY_NOTIFIED', date: report.date });
+        }
+        if (notifiedAtMs != null) {
+          await db.collection(COL_REPORTS).doc(report.date).set({ notifiedAtMs }, { merge: true });
+        }
+      } catch (e) {
+        log({ action: 'opsCostReportDaily.notify', result: 'error', errorCode: 'NOTIFY_MARK_FAILED', date: report.date });
+      }
+      try {
+        if (typeof deps.notifyReport === 'function') {
+          await deps.notifyReport(report);
+        }
+      } catch (e) {
+        log({ action: 'opsCostReportDaily.notify', result: 'error', errorCode: 'NOTIFY_HOOK_FAILED' });
       }
       return null;
     });
@@ -836,6 +962,7 @@ module.exports = {
   attachOpsCostReport,
   // тестлар ва tools учун
   MODULE, BUDGET_TOPIC, COL_EVENTS, COL_STATE, COL_REPORTS, CONFIG_DOC, OPS_REPORT_OWNER_PHONES,
+  NEWS_DOC_ID, NEWS_SOURCE, PUSH_BODY_MAX, PUSH_TEXT, PUSH_LABELS, reportPushText, reportFailedPushText,
   SCHEDULE, TIME_ZONE,
   METRICS, METRIC_KEYS, DEFAULT_CONFIG, NOT_COVERED, REPORT_HISTORY_DAYS,
   currencyExponent, decimalToScaledInt, toMinorUnits, tashkentDate, yesterdayKey, tashkentDayWindow,

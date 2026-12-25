@@ -86,6 +86,7 @@ import 'splash_taglines_screen.dart';
 import 'users_devices_screen.dart';
 import 'device_approvals_screen.dart';
 import '../../ops_report/ops_cost_report_admin_section.dart';
+import '../../ops_report/ops_cost_report_entry.dart';
 
 /// Admin Web Panel — асосий навигaция (sidebar + контент).
 ///
@@ -114,7 +115,7 @@ class _AdminShellState extends State<AdminShell> {
   List<_AdminSection> _visibleSections(AdminAuthService auth) {
     final role = (auth.role ?? '').trim().toLowerCase();
     return _sections
-        .where((s) => s.visibleFor(role, _grants.has))
+        .where((s) => s.visibleFor(role, _grants.has, auth.phoneDigits))
         .toList(growable: false);
   }
 
@@ -583,13 +584,14 @@ class _AdminShellState extends State<AdminShell> {
       access: _SectionAccess.superOnly,
     ),
     // AVA SYSTEM GUARD 3.3 «минимал Guard» (эга 2026-12-06): кунлик ресурс сарфи ва ойлик харажат.
-    // Сервер `getOpsCostReport` — admin/superadmin (dispatcher ЭМАС), шунинг учун `users`.
+    // Эга 2026-12-25: ФАҚАТ эга рақами (`kOpsReportOwnerPhones`), роль эмас — сервер `getOpsCostReport` ҳам шундай;
+    // superadmin/admin бўлимни кўрмайди.
     _AdminSection(
       group: 'Фойдаланувчилар ва созламалар',
       label: 'Харажатлар ҳисоботи',
       icon: Icons.query_stats,
       description: 'Кунлик ресурс сарфи (меъёр билан), ойлик харажат ва бюджет',
-      access: _SectionAccess.users,
+      access: _SectionAccess.ownerPhone,
     ),
     // AVA AI агенти (эга 2026-12-15, С7): модел, агент босқичи, синовчилар, пилот туманлар, кунлик бюджет,
     // нарх қидириш ва лимитлар. Ёзиш — `assistantAdminUpdateSettings` callable (admin/superadmin).
@@ -991,7 +993,11 @@ class _AdminSection {
   /// танийдиган бўлимларда қўйилади.
   final String? grantSection;
 
-  bool visibleFor(String role, [bool Function(String section)? hasGrant]) {
+  bool visibleFor(String role, [bool Function(String section)? hasGrant, String? phoneDigits]) {
+    // Фақат эга рақами (эга 2026-12-25): роль ҳам, бўлим рухсати (grant) ҳам очмайди — сервер ҳам шундай.
+    if (access == _SectionAccess.ownerPhone) {
+      return opsCostReportVisibleFor(phone: phoneDigits ?? '');
+    }
     final gs = grantSection;
     if (gs != null && hasGrant != null && hasGrant(gs)) return true;
     return _roleAllows(role);
@@ -1018,12 +1024,15 @@ class _AdminSection {
         return r == 'admin' || r == 'superadmin';
       case _SectionAccess.superOnly:
         return r == 'superadmin';
+      case _SectionAccess.ownerPhone:
+        return false; // роль бўйича ҳеч қачон — фақат рақам (`visibleFor`)
     }
   }
 }
 
-/// `dispatch` — буюртма ва курьер (admin/superadmin/dispatcher); `ops` — admin/superadmin.
-enum _SectionAccess { dispatch, ops, finance, opsAndFinance, users, superOnly }
+/// `dispatch` — буюртма ва курьер (admin/superadmin/dispatcher); `ops` — admin/superadmin;
+/// `ownerPhone` — фақат эга рақами (`kOpsReportOwnerPhones`), роль ва grant ҳисобга олинмайди (эга 2026-12-25).
+enum _SectionAccess { dispatch, ops, finance, opsAndFinance, users, superOnly, ownerPhone }
 
 /// «Буюртмалар» бўлими (D-ALL-1): биринчи таб — «Барча буюртмалар»
 /// (superadmin ёки бўлим рухсати), иккинчи — мавжуд доска (ops роли).

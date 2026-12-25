@@ -6,26 +6,25 @@ import '../profile/widgets/cabinet_ui.dart';
 import 'screens/ops_cost_report_screen.dart';
 
 /// Эга рақами — сервердаги `OPS_REPORT_OWNER_PHONES` (functions/ops_cost_report.js) нусхаси, ФАҚАТ
-/// Профилда қатор кўринсинми-йўқми учун (раҳбар 2026-12-06: «бу рақам меники, Фойдаланувчи ҳолатида
-/// ҳам кўришим мумкин бўлсин»). Ҳақиқий рухсатни сервер текширади (токен телефони); бу рўйхат
-/// ўзгарса — серверда ҳам. Ҳар Профил очилишида callable чақирмаслик учун (харажат) клиентда.
-/// `SettingsRepository.defaultDispatcherPhone` бошқа маъно — ишлатилмайди.
+/// Профилда қатор / админ панелда бўлим кўринсинми-йўқми учун (раҳбар 2026-12-06: «бу рақам меники,
+/// Фойдаланувчи ҳолатида ҳам кўришим мумкин бўлсин»). Ҳақиқий рухсатни сервер текширади (токен
+/// телефони); бу рўйхат ўзгарса — серверда ҳам. Ҳар Профил очилишида callable чақирмаслик учун
+/// (харажат) клиентда. `SettingsRepository.defaultDispatcherPhone` бошқа маъно — ишлатилмайди.
 const Set<String> kOpsReportOwnerPhones = {'998912778777'};
 
-/// Профилда «Харажатлар ҳисоботи» қатори: superadmin ёки эга рақами (ҳар қандай роль).
-/// admin — админ панелда кўради (Профилда эмас, эга қарори).
-bool opsCostReportVisibleFor({required String role, required String phone}) {
-  if (role.trim().toLowerCase() == 'superadmin') return true;
-  return kOpsReportOwnerPhones.contains(canonicalPhoneId(phone));
-}
+/// «Харажатлар ҳисоботи» (Профил қатори ва админ панел бўлими) кўринадими: ФАҚАТ эга рақами.
+/// Эга 2026-12-25: «суперадмин демасдан қатъий равишда шу рақамга бириктир» — роль ҳисобга олинмайди,
+/// superadmin/admin ҳам кўрмайди (аввал, 2026-12-06: superadmin Профилда, admin панелда кўрарди).
+/// Сервер `requireOpsAdmin` ҳам фақат рақамни текширади.
+bool opsCostReportVisibleFor({required String phone}) =>
+    kOpsReportOwnerPhones.contains(canonicalPhoneId(phone));
 
 /// Профил бўлимига қўшиладиган қаторлар (кўринмаса — бўш рўйхат, бўлимда ортиқча чизиқ қолмайди).
 List<Widget> opsCostReportProfileRows(
   BuildContext context, {
-  required String role,
   required String phone,
 }) {
-  if (!opsCostReportVisibleFor(role: role, phone: phone)) return const [];
+  if (!opsCostReportVisibleFor(phone: phone)) return const [];
   return [
     CabinetRow(
       key: const ValueKey('profile-ops-cost-report'),

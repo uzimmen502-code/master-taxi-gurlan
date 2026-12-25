@@ -273,21 +273,21 @@ const _t = <String, List<String>>{
   // Сигнал ёрлиқлари ва қисқа изоҳ (сервер сигнал номи бўйича; номаълум сигнал ўз номи билан кўрсатилади)
   'sig_DEVICE_SHARED': ['Битта қурилма — бир нечта ҳисоб', 'Bitta qurilma — bir nechta hisob', 'Одно устройство — несколько аккаунтов'],
   'sigx_DEVICE_SHARED': [
-    'Бонус олган ҳисоблар битта қурилмадан ишлатилган.',
-    'Bonus olgan hisoblar bitta qurilmadan ishlatilgan.',
-    'Аккаунты, получившие бонус, использовались с одного устройства.',
+    'Бу ҳисобга бонус берилмади: шу қурилмада аввал бошқа ҳисоб шу турдаги бонусни олган.',
+    'Bu hisobga bonus berilmadi: shu qurilmada avval boshqa hisob shu turdagi bonusni olgan.',
+    'Этому аккаунту бонус не выдан: на этом устройстве такой бонус уже получил другой аккаунт.',
   ],
   'sig_FRESH_PAIR': ['Янги ҳисоблар жуфтлиги', 'Yangi hisoblar juftligi', 'Пара новых аккаунтов'],
   'sigx_FRESH_PAIR': [
-    'Қариндошлик боғланиши яқинда очилган ҳисоблар ўртасида тузилган.',
-    "Qarindoshlik bog'lanishi yaqinda ochilgan hisoblar o'rtasida tuzilgan.",
-    'Родственная связь создана между недавно зарегистрированными аккаунтами.',
+    'Қариндош бонуси берилди; иккала ҳисоб ҳам жуда яқинда рўйхатдан ўтиб, рўйхат бонусини олган.',
+    "Qarindosh bonusi berildi; ikkala hisob ham juda yaqinda ro'yxatdan o'tib, ro'yxat bonusini olgan.",
+    'Бонус за родственника выдан; оба аккаунта зарегистрированы совсем недавно и получили бонус за регистрацию.',
   ],
-  'sig_RELATIVE_BURST': ['Қисқа вақтда кўп қариндош', "Qisqa vaqtda ko'p qarindosh", 'Много родственников за короткое время'],
+  'sig_RELATIVE_BURST': ['Бир кунда кўп қариндош бонуси', "Bir kunda ko'p qarindosh bonusi", 'Много бонусов за родственников за день'],
   'sigx_RELATIVE_BURST': [
-    'Қисқа вақт ичида одатдагидан кўп қариндош бонуси олинган.',
-    "Qisqa vaqt ichida odatdagidan ko'p qarindosh bonusi olingan.",
-    'За короткое время получено необычно много бонусов за родственников.',
+    'Бир киши бир кун ичида одатдагидан кўп қариндош бонуси олди (бонуслар берилган).',
+    "Bir kishi bir kun ichida odatdagidan ko'p qarindosh bonusi oldi (bonuslar berilgan).",
+    'Один человек за один день получил необычно много бонусов за родственников (бонусы выданы).',
   ],
   'sig_AGE_GAP_REJECTED': ['Ёш фарқи тўғри келмади', "Yosh farqi to'g'ri kelmadi", 'Не прошла проверка разницы в возрасте'],
   'sigx_AGE_GAP_REJECTED': [
@@ -297,9 +297,9 @@ const _t = <String, List<String>>{
   ],
   'sig_PLATE_CONTESTED': ['Битта давлат рақами — бир нечта даъво', "Bitta davlat raqami — bir nechta da'vo", 'Один госномер — несколько заявок'],
   'sigx_PLATE_CONTESTED': [
-    'Битта машина рақамига бир нечта киши бонус сўраган.',
-    "Bitta mashina raqamiga bir nechta kishi bonus so'ragan.",
-    'На один номер машины бонус запросили несколько человек.',
+    'Бир киши банд қилган машина рақамини яна бир киши киритди — рақам биринчи киритган кишида қолди.',
+    "Bir kishi band qilgan mashina raqamini yana bir kishi kiritdi — raqam birinchi kiritgan kishida qoldi.",
+    'Номер машины, уже занятый одним человеком, ввёл ещё один — номер остался за первым.',
   ],
   // Хато матнлари (сервер `VALIDATION_<path>` билан бир хил калит)
   'err_stage': ['Босқич нотўғри.', "Bosqich noto'g'ri.", 'Неверный этап.'],

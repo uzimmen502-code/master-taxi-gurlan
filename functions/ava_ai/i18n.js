@@ -49,7 +49,8 @@ const MODULE_NAMES = Object.freeze({
   carpet_wash: { uz_Cyrl: 'Гилам ювиш', uz_Latn: 'Gilam yuviş', ru: 'Стирка ковров' }, // home_module_carpet
   milk: { uz_Cyrl: 'Сут қабул', uz_Latn: 'Sut qabul', ru: 'Приём молока' }, // milk_short_label
   oil_change: { uz_Cyrl: 'Мой алмаштириш', uz_Latn: 'Moy almaştiriş', ru: 'Замена масла' }, // home_module_oil_change
-  circles: { uz_Cyrl: 'Менинг яқинларим', uz_Latn: 'Mening yaqinlarim', ru: 'Мои близкие' }, // home_module_relatives
+  // Эга 2026-12-26: бўлим номи ҳамма жойда битта — «Яқинларим — Оила шажараси» (илова `home_module_relatives` билан бир хил).
+  circles: { uz_Cyrl: 'Яқинларим — Оила шажараси', uz_Latn: 'Yaqinlarim — Oila şajarasi', ru: 'Мои близкие — Семейное древо' }, // home_module_relatives
   ev_charging: { uz_Cyrl: 'EV зарядлаш станциялари', uz_Latn: 'EV zaryadlaş stansiyalari', ru: 'Зарядные станции EV' }, // home_module_ev_charging
   tv_market: { uz_Cyrl: 'AVAGRAM', uz_Latn: 'AVAGRAM', ru: 'AVAGRAM' }, // home_module_tv_market
   business_map: { uz_Cyrl: 'Заводлар, фабрикалар, цехлар', uz_Latn: 'Zavodlar, fabrikalar, sexlar', ru: 'Заводы, фабрики, цеха' }, // factory_title

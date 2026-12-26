@@ -4154,7 +4154,7 @@
   "wlt_l_credit": "Kredit",
   "wlt_l_credit_mod": "{module} — kredit",
   "wlt_l_payout_request": "Qoldiqni qaytariş arizasi",
-  "wlt_l_payout_paid": "Pul yeçildi",
+  "wlt_l_payout_paid": "Qoldiq qaytarildi",
   "wlt_l_courier_payout": "Kuryer haqi (jönatma)",
   "wlt_l_courier_fee": "Xizmat haqi: {amount}",
   "wlt_l_wholesale_hold": "Ulgurji buyurtma uçun uşlandi",

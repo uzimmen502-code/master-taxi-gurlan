@@ -4154,7 +4154,7 @@
   "wlt_l_credit": "Кредит",
   "wlt_l_credit_mod": "{module} — кредит",
   "wlt_l_payout_request": "Заявка на возврат остатка",
-  "wlt_l_payout_paid": "Деньги выведены",
+  "wlt_l_payout_paid": "Остаток возвращён",
   "wlt_l_courier_payout": "Оплата курьеру (доставка)",
   "wlt_l_courier_fee": "Сервисный сбор: {amount}",
   "wlt_l_wholesale_hold": "Удержано за оптовый заказ",

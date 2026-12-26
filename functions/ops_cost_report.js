@@ -103,6 +103,14 @@ const METRICS = Object.freeze([
 const METRIC_KEYS = Object.freeze(METRICS.map((m) => m.key));
 const TOP_FUNCTIONS_TYPE = 'cloudfunctions.googleapis.com/function/execution_count';
 
+// «Робот» банди (эга 2026-12-26: «харажатни ошиб кетишини назорат қилиш учун кунлик ҳисоботга қўшимча банд кирит»).
+// Роботнинг сервер функциялари: чақирувлари топ рўйхат учун АЛЛАҚАЧОН олинган Monitoring жавобидан ажратилади —
+// қўшимча Monitoring сўрови йўқ. Меъёр қатъий сон эмас (ўйлаб топилмайди) — олдинги кунлар ўртачаси.
+// Номлар манбаси: daily_digest.js (getMyDigest, dailyDigestRun), robot_words.js (robotReportUnknown) — тест қулфлайди.
+const ROBOT_FUNCTIONS = Object.freeze(['getMyDigest', 'robotReportUnknown', 'dailyDigestRun']);
+const ROBOT_BASELINE_DAYS = 7; // PROPOSED: ўртача — шунча олдинги ҳисоботдан
+const ROBOT_BASELINE_MIN_DAYS = 3; // PROPOSED: бундан кам бўлса меъёр йўқ → UNKNOWN / NO_NORM (сон кўрсатилади)
+
 /**
  * Сукут конфиг. norms — кунлик ўртача (2026-11-19..27, раҳбар ўлчови 2026-12-06; CONFIRMED ўлчов).
  * logBytes: раҳбар «0.07 GB» деган — 0.07 × 10^9 байт олинди (GB/GiB фарқи ~7 %, 5× чегарада аҳамиятсиз;
@@ -474,7 +482,7 @@ function evaluateBudgets(states, periodMonth, cfg) {
  * @param {Array<object>} p.budgetStates
  * @param {object} p.config — resolveConfig() натижаси
  */
-function buildDailyReport({ window, samples, top, budgetStates, config, generatedAtMs, pulse }) {
+function buildDailyReport({ window, samples, top, budgetStates, config, generatedAtMs, pulse, robotHistory }) {
   const metrics = {};
   for (const key of METRIC_KEYS) metrics[key] = evaluateMetric((samples || {})[key], config.norms[key], config);
   const t = top || {};
@@ -489,6 +497,7 @@ function buildDailyReport({ window, samples, top, budgetStates, config, generate
   const overallStatus = worst([...METRIC_KEYS.map((k) => metrics[k].status), budget.status]);
   const ownerActionRequired = overallStatus === 'ANOMALY' || overallStatus === 'HIGH'
     || monitoringStatus === 'ERROR' || budget.status === 'UNKNOWN';
+  const pulseOut = normalizePulse(pulse);
   return {
     schemaVersion: SCHEMA_VERSION,
     date: window.dateKey,
@@ -514,7 +523,12 @@ function buildDailyReport({ window, samples, top, budgetStates, config, generate
     configSource: config.source,
     configWarnings: config.warnings,
     notCovered: [...NOT_COVERED],
-    pulse: normalizePulse(pulse), // «Илова пульси» (эга 2026-12-25) — маълумот, ҳолатга таъсир қилмайди
+    pulse: pulseOut, // «Илова пульси» (эга 2026-12-25) — маълумот, ҳолатга таъсир қилмайди
+    // «Робот» банди (эга 2026-12-26) — ўз ҳолати бор; умумий ҳолат/push'га таъсир ҚИЛМАЙДИ (умумий сигнал — gen1Executions).
+    robot: evaluateRobot({
+      top: t, history: robotHistory, gen1Executions: metrics.gen1Executions.value,
+      activeUsers: pulseOut.activeUsers.value, config,
+    }),
     generatedAtMs: Number.isSafeInteger(generatedAtMs) ? generatedAtMs : null,
   };
 }
@@ -547,8 +561,8 @@ function sumPoints(series, startMs, endMs) {
   return count ? Math.round(sum) : null;
 }
 
-/** Функциялар бўйича гуруҳланган жавоб → энг кўп чақирилган N та (цикл белгиси). */
-function topFunctionsFrom(series, startMs, endMs, limit) {
+/** Функциялар бўйича гуруҳланган жавоб → ном → чақирувлар (тоза). */
+function functionTotalsFrom(series, startMs, endMs) {
   const byName = new Map();
   for (const s of Array.isArray(series) ? series : []) {
     const name = String((s && s.resource && s.resource.labels && s.resource.labels.function_name) || '').slice(0, 100);
@@ -557,10 +571,70 @@ function topFunctionsFrom(series, startMs, endMs, limit) {
     if (v == null) continue;
     byName.set(name, (byName.get(name) || 0) + v);
   }
-  return [...byName.entries()]
+  return byName;
+}
+
+/** Энг кўп чақирилган N та функция (цикл белгиси). */
+function topFunctionsFrom(series, startMs, endMs, limit) {
+  return [...functionTotalsFrom(series, startMs, endMs).entries()]
     .map(([name, executions]) => ({ name, executions }))
     .sort((a, b) => b.executions - a.executions || a.name.localeCompare(b.name))
     .slice(0, limit);
+}
+
+/**
+ * Номлари берилган функциялар чақирувлари (тартиб — `names`). Жавобда қатори йўқ функция — 0 чақирув:
+ * Monitoring чақирилмаган функция учун қатор қайтармайди (сўровнинг ўзи муваффақиятли бўлганда).
+ */
+function watchedFunctionsFrom(series, startMs, endMs, names) {
+  const totals = functionTotalsFrom(series, startMs, endMs);
+  return (Array.isArray(names) ? names : []).map((name) => ({ name, executions: totals.get(name) || 0 }));
+}
+
+// ── «Робот» банди (тоза) ──
+
+/** Меъёр: олдинги кунлар (янгидан эскига) робот чақирувлари ўртачаси. Кун етмаса — `norm: null`. */
+function robotBaseline(history) {
+  const vals = (Array.isArray(history) ? history : [])
+    .filter((v) => Number.isSafeInteger(v) && v >= 0)
+    .slice(0, ROBOT_BASELINE_DAYS);
+  if (vals.length < ROBOT_BASELINE_MIN_DAYS) return { norm: null, days: vals.length };
+  return { norm: Math.round(vals.reduce((a, b) => a + b, 0) / vals.length), days: vals.length };
+}
+
+/**
+ * Робот сервер чақирувлари ↔ меъёр (ҳолат қоидаси — умумий кўрсаткичлар билан БИР ХИЛ: highFactor / anomalyFactor).
+ * Маълумот йўқ → UNKNOWN (0 ЭМАС). `shareBp` — барча gen1 чақирувларидаги улуш (1/10000), `perActiveUserX100` —
+ * бир фаол фойдаланувчига чақирув × 100 (бутун сон; каср сақланмайди).
+ */
+function evaluateRobot({ top, history, gen1Executions, activeUsers, config }) {
+  const t = top || {};
+  const base = robotBaseline(history);
+  const watched = Array.isArray(t.watched) ? t.watched : null;
+  if (!watched) {
+    return {
+      status: 'UNKNOWN', reason: t.reason || 'NO_DATA', total: null, norm: base.norm, normDays: base.days,
+      ratioPct: null, shareBp: null, perActiveUserX100: null, items: [],
+    };
+  }
+  const items = watched
+    .filter((w) => w && typeof w.name === 'string' && w.name && Number.isSafeInteger(w.executions) && w.executions >= 0)
+    .map((w) => ({ name: w.name.slice(0, 100), executions: w.executions }));
+  const total = items.reduce((a, b) => a + b.executions, 0);
+  const m = evaluateMetric({ value: total }, base.norm, config);
+  const all = Number.isSafeInteger(gen1Executions) && gen1Executions > 0 ? gen1Executions : null;
+  const users = Number.isSafeInteger(activeUsers) && activeUsers > 0 ? activeUsers : null;
+  return {
+    status: m.status,
+    reason: m.reason,
+    total,
+    norm: m.norm,
+    normDays: base.days,
+    ratioPct: m.ratioPct,
+    shareBp: all == null ? null : Math.round((total * 10000) / all),
+    perActiveUserX100: users == null ? null : Math.round((total * 100) / users),
+    items,
+  };
 }
 
 function monitoringReason(err) {
@@ -641,7 +715,11 @@ function createMonitoringClient({ projectId, getAccessToken, httpGet, timeoutMs 
           'aggregation.groupByFields': 'resource.label.function_name',
         });
         if (!series.length) return { items: null, reason: 'NO_DATA' };
-        return { items: topFunctionsFrom(series, w.startMs, w.endMs, limit), reason: null };
+        return {
+          items: topFunctionsFrom(series, w.startMs, w.endMs, limit),
+          watched: watchedFunctionsFrom(series, w.startMs, w.endMs, ROBOT_FUNCTIONS),
+          reason: null,
+        };
       } catch (e) {
         return { items: null, reason: monitoringReason(e), httpStatus: (e && e.response && e.response.status) || null };
       }
@@ -800,6 +878,23 @@ async function loadConfig(db) {
 }
 
 /**
+ * «Робот» банди меъёри учун: шу кундан ОЛДИНГИ ҳисоботлардаги робот чақирувлари (янгидан эскига; банд йўқ эски
+ * ҳисобот → null, ўртачага кирмайди). Ўқиш хатоси → [] (меъёр йўқ; ҳисобот тўхтамайди). Кунига ≤7 ўқиш.
+ */
+async function loadRobotHistory({ db, dateKey }) {
+  try {
+    const s = await db.collection(COL_REPORTS)
+      .where('date', '<', dateKey).orderBy('date', 'desc').limit(ROBOT_BASELINE_DAYS).get();
+    return s.docs.map((d) => {
+      const r = (d.data() || {}).robot;
+      return r && Number.isSafeInteger(r.total) ? r.total : null;
+    });
+  } catch (e) {
+    return [];
+  }
+}
+
+/**
  * Кунлик ҳисоботни тузиш ва ёзиш (`ops_daily_reports/{date}` — тўлиқ алмаштириш, идемпотент).
  * @param {object} p
  * @param {string} [p.dateKey] — сукут: «кеча» (Тошкент), `nowMs` га нисбатан
@@ -809,16 +904,18 @@ async function runDailyReport({ db, admin, monitoring, nowMs = Date.now(), dateK
   const window = tashkentDayWindow(key);
   if (!window) throw new Error(`DATE_KEY_INVALID:${key}`);
   const config = await loadConfig(db);
-  const [sampleList, top, budgetSnap, pulse] = await Promise.all([
+  const [sampleList, top, budgetSnap, pulse, robotHistory] = await Promise.all([
     Promise.all(METRICS.map((m) => monitoring.sum(m.type, window))),
     monitoring.topFunctions(window, config.topFunctionsLimit),
     db.collection(COL_STATE).where('periodMonth', '==', key.slice(0, 7)).limit(10).get(),
     loadPulse({ db, admin, window }),
+    loadRobotHistory({ db, dateKey: key }),
   ]);
   const samples = {};
   METRICS.forEach((m, i) => { samples[m.key] = sampleList[i]; });
   const report = buildDailyReport({
     window, samples, top, budgetStates: budgetSnap.docs.map((d) => d.data() || {}), config, generatedAtMs: nowMs, pulse,
+    robotHistory,
   });
   await db.collection(COL_REPORTS).doc(key).set({
     ...report, generatedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -949,6 +1046,7 @@ function attachOpsCostReport(exportsObj, deps) {
           action: 'opsCostReportDaily', result: 'ok', date: report.date, overallStatus: report.overallStatus,
           monitoringStatus: report.monitoringStatus, anomalies: report.anomalies,
           reasons: METRIC_KEYS.map((k) => report.metrics[k].reason).filter(Boolean),
+          robotStatus: report.robot.status, robotTotal: report.robot.total,
           durationMs: Date.now() - started,
         });
       } catch (e) {
@@ -1040,5 +1138,7 @@ module.exports = {
   currencyExponent, decimalToScaledInt, toMinorUnits, tashkentDate, yesterdayKey, tashkentDayWindow,
   periodMonthOf, parseBudgetMessage, stateDocId, usedBpOf, resolveConfig, evaluateMetric, evaluateBudgets,
   buildDailyReport, pointValue, sumPoints, topFunctionsFrom, createMonitoringClient, toPlain, expectedLatestDate,
+  ROBOT_FUNCTIONS, ROBOT_BASELINE_DAYS, ROBOT_BASELINE_MIN_DAYS, functionTotalsFrom, watchedFunctionsFrom,
+  robotBaseline, evaluateRobot, loadRobotHistory,
   ingestBudgetMessage, runDailyReport, messagesOf,
 };

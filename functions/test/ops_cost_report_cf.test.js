@@ -352,6 +352,73 @@ async function main() {
     assert.strictEqual(later.reportStale, true);
   });
 
+  // ── «Робот» банди (эга 2026-12-26): меъёр — олдинги кунлар ҳисоботларидан ──
+  const robotTop = (digest) => ({
+    items: [{ name: 'getMyDigest', executions: digest }],
+    watched: [
+      { name: 'getMyDigest', executions: digest }, { name: 'robotReportUnknown', executions: 0 },
+      { name: 'dailyDigestRun', executions: 1 },
+    ],
+    reason: null,
+  });
+  await check('C12 робот банди: биринчи кунлар — сон бор, меъёр йўқ (NO_NORM); 3 кундан кейин — ўртача; ўша кун ва кейинги кунлар меъёрга кирмайди', async () => {
+    await wipe(R.COL_REPORTS);
+    const run = async (dateKey, digest) => {
+      monitoring = fakeMonitoring(NORMAL, robotTop(digest));
+      return R.runDailyReport({ db, admin, monitoring, dateKey });
+    };
+    const d1 = await run('2026-12-10', 99);
+    assert.strictEqual(d1.robot.total, 100);
+    assert.strictEqual(d1.robot.status, 'UNKNOWN');
+    assert.strictEqual(d1.robot.reason, 'NO_NORM');
+    assert.strictEqual(d1.robot.normDays, 0);
+    await run('2026-12-11', 199);
+    const d3 = await run('2026-12-12', 299);
+    assert.strictEqual(d3.robot.normDays, 2);
+    assert.strictEqual(d3.robot.norm, null, '2 кун — ҳали меъёр йўқ');
+    const d4 = await run('2026-12-13', 399);
+    assert.strictEqual(d4.robot.norm, 200, '(100+200+300)/3');
+    assert.strictEqual(d4.robot.normDays, 3);
+    assert.strictEqual(d4.robot.total, 400);
+    assert.strictEqual(d4.robot.ratioPct, 200);
+    assert.strictEqual(d4.robot.status, 'OK', 'айнан 2× — OK');
+    assert.strictEqual(d4.robot.shareBp, 200, '400 / 20000');
+    // Шу кун қайта ҳисобланса (идемпотент): ўз ёзуви ва кейинги кун меъёрга КИРМАЙДИ.
+    await run('2026-12-14', 9999);
+    const again = await run('2026-12-13', 1099);
+    assert.strictEqual(again.robot.norm, 200);
+    assert.strictEqual(again.robot.total, 1100);
+    assert.strictEqual(again.robot.status, 'ANOMALY');
+    assert.strictEqual(again.overallStatus, 'OK', 'робот ҳолати умумий ҳолатга таъсир қилмайди');
+    const saved = (await db.collection(R.COL_REPORTS).doc('2026-12-13').get()).data();
+    assert.deepStrictEqual(saved.robot, again.robot);
+  });
+  await check('C13 робот банди: эски ҳисоботларда банд йўқ (160 гача ёзилган) — улар меъёрга кирмайди, ҳисобот тузилади; Monitoring хато — UNKNOWN', async () => {
+    await wipe(R.COL_REPORTS);
+    for (const date of ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04']) {
+      await db.collection(R.COL_REPORTS).doc(date).set({ date, overallStatus: 'OK' }); // эски шакл: `robot` йўқ
+    }
+    monitoring = fakeMonitoring(NORMAL, robotTop(49));
+    const rep = await R.runDailyReport({ db, admin, monitoring, dateKey: '2026-12-05' });
+    assert.strictEqual(rep.robot.total, 50);
+    assert.strictEqual(rep.robot.normDays, 0);
+    assert.strictEqual(rep.robot.reason, 'NO_NORM');
+    monitoring = fakeMonitoring(NORMAL, { items: null, reason: 'PERMISSION_DENIED' });
+    const denied = await R.runDailyReport({ db, admin, monitoring, dateKey: '2026-12-06' });
+    assert.strictEqual(denied.robot.total, null);
+    assert.strictEqual(denied.robot.status, 'UNKNOWN');
+    assert.strictEqual(denied.robot.reason, 'PERMISSION_DENIED');
+    assert.deepStrictEqual(await R.loadRobotHistory({ db, dateKey: '2026-12-07' }), [null, 50, null, null, null, null]);
+    const broken = { collection() { throw new Error('down'); } };
+    assert.deepStrictEqual(await R.loadRobotHistory({ db: broken, dateKey: '2026-12-07' }), [], 'ўқиш хатоси — ҳисобот тўхтамайди');
+    // Callable жавобида банд ўзгаришсиз етиб боради (эга экрани шундан ўқийди).
+    nowMs = Date.parse('2026-12-06T06:00:00Z');
+    const res = await call(ctxOf(OWNER));
+    assert.strictEqual(res.reports[1].date, '2026-12-05');
+    assert.strictEqual(res.reports[1].robot.total, 50);
+    assert.strictEqual(res.reports[2].robot, undefined, 'эски ҳисобот — банд йўқ (илова «маълумот йўқ» кўрсатади)');
+  });
+
   const failed = results.filter((x) => !x).length;
   console.log(`\n${results.length - failed}/${results.length} passed`);
   process.exit(failed ? 1 : 0);

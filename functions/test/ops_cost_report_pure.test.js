@@ -251,7 +251,13 @@ async function main() {
     assert.strictEqual(denied.value, null);
     assert.strictEqual(denied.reason, 'PERMISSION_DENIED');
     assert.strictEqual((await client.sum('run.googleapis.com/request_count', W)).reason, 'TIMEOUT');
-    assert.deepStrictEqual(await client.topFunctions(W, 10), { items: [{ name: 'loopFn', executions: 7 }], reason: null });
+    assert.deepStrictEqual(await client.topFunctions(W, 10), {
+      items: [{ name: 'loopFn', executions: 7 }],
+      // «Робот» банди (эга 2026-12-26): ўша жавобдан — қатори йўқ функция 0 чақирув; қўшимча сўров йўқ.
+      watched: R.ROBOT_FUNCTIONS.map((name) => ({ name, executions: 0 })),
+      reason: null,
+    });
+    assert.strictEqual(calls.filter((c) => c.cfg.params['aggregation.groupByFields']).length, 1, 'функциялар бўйича сўров — битта');
     const c0 = calls[0];
     assert.strictEqual(c0.url, 'https://monitoring.googleapis.com/v3/projects/demo-proj/timeSeries');
     assert.strictEqual(c0.cfg.headers.Authorization, 'Bearer TEST_TOKEN');
@@ -355,6 +361,116 @@ async function main() {
     assert.strictEqual(noPulse.overallStatus, rep.overallStatus, 'пульс ҳолатни ўзгартирмайди');
     assert.strictEqual(R.SM_ORDER_TYPE, 'platform');
     assert.strictEqual(R.SM_ORDER_SUBTYPE, 'supermarket');
+  });
+
+  // ── «Робот» банди (эга 2026-12-26) ──
+  const cfgR = R.resolveConfig(null);
+  const topR = (digest, unknown = 0, run = 1) => ({
+    items: [],
+    watched: [
+      { name: 'getMyDigest', executions: digest }, { name: 'robotReportUnknown', executions: unknown },
+      { name: 'dailyDigestRun', executions: run },
+    ],
+    reason: null,
+  });
+
+  await check('R1 робот функциялари номи — кодда МАВЖУД экспортлар (ном ўзгарса банд жимгина 0 бўлиб қолмасин)', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const src = ['daily_digest.js', 'robot_words.js']
+      .map((f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')).join('\n');
+    assert.deepStrictEqual([...R.ROBOT_FUNCTIONS], ['getMyDigest', 'robotReportUnknown', 'dailyDigestRun']);
+    for (const name of R.ROBOT_FUNCTIONS) assert.ok(src.includes(`exportsObj.${name} = `), `экспорт йўқ: ${name}`);
+  });
+
+  await check('R2 Monitoring жавобидан ажратиш: берилган номлар, шу тартибда; қатори йўқ — 0; ойнадан ташқари нуқта — ҳисобга кирмайди', () => {
+    const pt = (v, iso = W.endIso) => ({ interval: { endTime: iso }, value: { int64Value: String(v) } });
+    const fn = (name, ...points) => ({ resource: { labels: { function_name: name } }, points });
+    const series = [
+      fn('getMyDigest', pt(40), pt(2)), fn('other', pt(900)), fn('getMyDigest', pt(8)),
+      fn('robotReportUnknown', pt(5, '2026-12-07T00:00:00.000Z')),
+    ];
+    assert.deepStrictEqual(R.watchedFunctionsFrom(series, W.startMs, W.endMs, R.ROBOT_FUNCTIONS), [
+      { name: 'getMyDigest', executions: 50 }, { name: 'robotReportUnknown', executions: 0 }, { name: 'dailyDigestRun', executions: 0 },
+    ]);
+    assert.deepStrictEqual(R.watchedFunctionsFrom(series, W.startMs, W.endMs, null), []);
+    assert.deepStrictEqual(R.topFunctionsFrom(series, W.startMs, W.endMs, 1), [{ name: 'other', executions: 900 }], 'топ рўйхат ўзгармаган');
+  });
+
+  await check('R3 меъёр: олдинги кунлар ўртачаси; 3 кундан кам — йўқ (чегара 2 / 3); фақат охирги 7 кун; яроқсиз қиймат ташланади', () => {
+    assert.deepStrictEqual(R.robotBaseline([100, 200]), { norm: null, days: 2 });
+    assert.deepStrictEqual(R.robotBaseline([100, 200, 300]), { norm: 200, days: 3 });
+    assert.deepStrictEqual(R.robotBaseline([100, null, 'x', -5, 1.5, 200, 301]), { norm: 200, days: 3 }, '601/3 → 200 (яхлит)');
+    assert.deepStrictEqual(R.robotBaseline([10, 10, 10, 10, 10, 10, 10, 9000]), { norm: 10, days: 7 }, '8-кун кирмайди');
+    assert.deepStrictEqual(R.robotBaseline(null), { norm: null, days: 0 });
+    assert.strictEqual(R.ROBOT_BASELINE_DAYS, 7);
+    assert.strictEqual(R.ROBOT_BASELINE_MIN_DAYS, 3);
+  });
+
+  await check('R4 ҳолат: меъёрдан ≤2× — OK (чегара), >2× — HIGH, >5× — ANOMALY; улуш ва бир фойдаланувчига — бутун сон', () => {
+    const hist = [100, 100, 100];
+    const ev = (digest, extra = {}) => R.evaluateRobot({ top: topR(digest, 0, 0), history: hist, gen1Executions: 20000, activeUsers: 40, config: cfgR, ...extra });
+    const ok = ev(200);
+    assert.deepStrictEqual(ok, {
+      status: 'OK', reason: null, total: 200, norm: 100, normDays: 3, ratioPct: 200, shareBp: 100, perActiveUserX100: 500,
+      items: [{ name: 'getMyDigest', executions: 200 }, { name: 'robotReportUnknown', executions: 0 }, { name: 'dailyDigestRun', executions: 0 }],
+    });
+    assert.strictEqual(ev(201).status, 'HIGH');
+    assert.strictEqual(ev(500).status, 'HIGH', 'айнан 5× — ҳали HIGH');
+    assert.strictEqual(ev(501).status, 'ANOMALY');
+    assert.strictEqual(R.evaluateRobot({ top: topR(90, 7, 1), history: hist, gen1Executions: 20000, activeUsers: 40, config: cfgR }).total, 98, 'жами — уч функция йиғиндиси');
+    assert.strictEqual(ev(200, { gen1Executions: null }).shareBp, null, 'жами чақирув номаълум → улуш йўқ (0 эмас)');
+    assert.strictEqual(ev(200, { gen1Executions: 0 }).shareBp, null);
+    assert.strictEqual(ev(200, { activeUsers: null }).perActiveUserX100, null);
+    assert.strictEqual(ev(200, { activeUsers: 0 }).perActiveUserX100, null, '0 фаол — бўлиш йўқ');
+    assert.strictEqual(ev(1, { activeUsers: 3 }).perActiveUserX100, 33);
+  });
+
+  await check('R5 маълумот йўқ: меъёр йўқ → сон бор, ҳолат UNKNOWN/NO_NORM; Monitoring хато → сон ҳам null (0 ЭМАС)', () => {
+    const noNorm = R.evaluateRobot({ top: topR(120), history: [50], gen1Executions: 1000, activeUsers: 10, config: cfgR });
+    assert.strictEqual(noNorm.total, 121);
+    assert.strictEqual(noNorm.status, 'UNKNOWN');
+    assert.strictEqual(noNorm.reason, 'NO_NORM');
+    assert.strictEqual(noNorm.norm, null);
+    assert.strictEqual(noNorm.normDays, 1);
+    assert.strictEqual(noNorm.ratioPct, null);
+    const zeroNorm = R.evaluateRobot({ top: topR(5, 0, 0), history: [0, 0, 0], gen1Executions: 1000, activeUsers: 10, config: cfgR });
+    assert.strictEqual(zeroNorm.status, 'UNKNOWN');
+    assert.strictEqual(zeroNorm.reason, 'NO_NORM', 'ўртача 0 — нисбат ҳисобланмайди');
+    for (const top of [{ items: null, reason: 'PERMISSION_DENIED' }, { items: [], reason: null }, null]) {
+      const r = R.evaluateRobot({ top, history: [100, 100, 100], gen1Executions: 1000, activeUsers: 10, config: cfgR });
+      assert.strictEqual(r.total, null);
+      assert.strictEqual(r.status, 'UNKNOWN');
+      assert.strictEqual(r.reason, (top && top.reason) || 'NO_DATA');
+      assert.deepStrictEqual(r.items, []);
+      assert.strictEqual(r.norm, 100, 'меъёр барибир кўрсатилади');
+    }
+    const junk = R.evaluateRobot({ top: { watched: [{ name: 'getMyDigest', executions: 7 }, { name: '', executions: 3 }, { name: 'x', executions: -1 }, null] }, history: [], config: cfgR });
+    assert.deepStrictEqual(junk.items, [{ name: 'getMyDigest', executions: 7 }]);
+    assert.strictEqual(junk.total, 7);
+  });
+
+  await check('R6 ҳисоботда: банд бор; фаол фойдаланувчи — пульсдан, жами — gen1Executions дан; робот аномалияси умумий ҳолатни ЎЗГАРТИРМАЙДИ', () => {
+    const samples = Object.fromEntries(Object.entries(BASELINE).map(([k, v]) => [k, { value: v, reason: null }]));
+    const base = {
+      window: W, samples, budgetStates: [{ periodMonth: '2026-12', budgetId: 'b1', currencyCode: 'USD', currencyExponent: 2, costMinor: 900, budgetMinor: 3500, lastPublishTimeMs: 1 }],
+      config: cfgR, generatedAtMs: 1, pulse: { activeUsers: { value: 50 } },
+    };
+    const calm = R.buildDailyReport({ ...base, top: topR(99), robotHistory: [100, 100, 100, null] });
+    assert.strictEqual(calm.robot.total, 100);
+    assert.strictEqual(calm.robot.status, 'OK');
+    assert.strictEqual(calm.robot.perActiveUserX100, 200);
+    assert.strictEqual(calm.robot.shareBp, Math.round((100 * 10000) / BASELINE.gen1Executions));
+    const loud = R.buildDailyReport({ ...base, top: topR(5000), robotHistory: [100, 100, 100] });
+    assert.strictEqual(loud.robot.status, 'ANOMALY');
+    assert.strictEqual(loud.overallStatus, calm.overallStatus);
+    assert.strictEqual(loud.overallStatus, 'OK');
+    assert.deepStrictEqual(loud.anomalies, []);
+    assert.strictEqual(loud.ownerActionRequired, false);
+    const old = R.buildDailyReport({ ...base, top: { items: [{ name: 'f', executions: 1 }] } });
+    assert.strictEqual(old.robot.status, 'UNKNOWN', 'эски шаклдаги Monitoring жавоби (watched йўқ) — UNKNOWN');
+    assert.strictEqual(old.robot.total, null);
+    assert.strictEqual(old.monitoringStatus, 'OK');
   });
 
   const failed = results.filter((x) => !x).length;

@@ -21,7 +21,7 @@ import 'ava_usage.dart';
 //
 // Манбалар (ҳаммаси қурилмада / илова аллақачон билган ҳолат):
 //  * яшаш ҳудуди — бўлим модули шу ҳудудда очиқми ([AvaGuideHub.sectionFor] → `ServiceConfigHolder`);
-//  * фаолият — бўлим очилишлари ҳисоби ([AvaUsageStore]);
+//  * фаолият — бўлим очилишлари ҳисоби ([AvaUsageStore]; тоифали бозорлар — ҳар бири ўз ҳисоби билан);
 //  * қизиқиш — тур якунидаги танлов ([AvaTourPersona], қурилмада);
 //  * кўрувчи — бош саҳифа хотирасидаги ҳолат ([AvaDigestHub.viewer]: ҳайдовчилик турлари, ёш) — янги ўқиш йўқ;
 //  * қидирувлар — мавжуд «қидирувингизга мос нарх» хабари ([AvaBubbleMessageKind.searchMatch]) ўз ҳолида.
@@ -95,9 +95,13 @@ bool avaTipAudienceMatches(AvaTipAudience audience, AvaTipViewer viewer) {
 /// [action] — «Кўриш →» очадиган МАВЖУД йўл (навигатор нишони ёки бош саҳифа йўли — дарвоза ва телефон текшируви
 /// ўша ерда). [section] — «аллақачон фойдаланади» қоидаси учун бўлим ҳисоби ([AvaGuideSections], [AvaUsageStore]);
 /// `null` — иловада бундай ҳисоб йўқ (танишув, пул ўтказмалари, поезд, авиа) — ҳар доим «очилмаган».
-/// [module] — бўлим бир нечта модулга умумий бўлса (6 тоифали бозор — битта `markets` бўлими), дарвоза шу модул
-/// бўйича. [homeGated] — нишон очилиши бош саҳифа хотирасидаги ҳолатга боғлиқ (суғурта: сервер босқичи) — бош
-/// саҳифа уланмаган бўлса таклиф қилинмайди. [personas] — қайси қизиқишга яқин (фақат ТАРТИБга таъсир қилади).
+/// [module] — бўлим бир нечта модулга умумий бўлса (6 тоифали бозор — битта `markets` бўлими): дарвоза ҳам,
+/// фойдаланиш ҳисоби ҳам шу модул бўйича ([usageKey] — Электроника очилгани бошқа бозорлар хабарини яширмайди).
+/// [anyUsage] — хабар бўлимнинг БОШҚА роли ҳақида («Ҳайдовчи бўлинг», ҳайдовчи маслаҳатлари — йўловчи бўлимида
+/// туради): «аллақачон фойдаланади» қоидаси қўлланмайди (2026-12-26 тузатиш) — ҳар ҳафта қатнайдиган йўловчига ҳам
+/// «Ҳайдовчи бўлиш» айтилади; аудитория, дам олиш ва дарвоза — ўз ҳолида. [homeGated] — нишон очилиши бош саҳифа
+/// хотирасидаги ҳолатга боғлиқ (суғурта: сервер босқичи) — бош саҳифа уланмаган бўлса таклиф қилинмайди.
+/// [personas] — қайси қизиқишга яқин (фақат ТАРТИБга таъсир қилади).
 @immutable
 class AvaTipSpec {
   /// Эга рўйхатидаги хабар: [no] — рўйхат рақами (`01` … `55`); матн калити — `robot_tip_<no>`.
@@ -108,6 +112,7 @@ class AvaTipSpec {
     this.section,
     this.module,
     this.audience = AvaTipAudience.all,
+    this.anyUsage = false,
     this.homeGated = false,
     this.personas = const {},
   });
@@ -118,6 +123,7 @@ class AvaTipSpec {
         group = section,
         module = null,
         audience = AvaTipAudience.all,
+        anyUsage = false,
         homeGated = false;
 
   /// Рўйхат рақами; бўш — бўлим хабари ([AvaTipSpec.section]).
@@ -127,8 +133,16 @@ class AvaTipSpec {
   final String? section;
   final String? module;
   final AvaTipAudience audience;
+  final bool anyUsage;
   final bool homeGated;
   final Set<AvaTourPersona> personas;
+
+  /// Фойдаланиш ҳисоби калити ([AvaUsageStore], [avaUsageKey]): бўлим; модули бўлса — `<бўлим>:<модул>`;
+  /// `null` — иловада бундай ҳисоб йўқ.
+  String? get usageKey {
+    final s = section;
+    return s == null ? null : avaUsageKey(s, module);
+  }
 
   /// Барқарор калит (қурилмадаги «кўрсатилди» белгиси): рўйхат хабари — `tip:n<№>`; бўлим хабари — `tip:<бўлим>`
   /// (аввалги калит — ўзгармаган).
@@ -227,22 +241,22 @@ const kAvaTips = <AvaTipSpec>[
   AvaTipSpec.n('35', 'intercity', _intercity, section: AvaGuideSections.intercity, personas: {_car}),
   AvaTipSpec.n('36', 'intercity', _intercity, section: AvaGuideSections.intercity, personas: {_car}),
   AvaTipSpec.n('37', 'intercity', _becomeDriver,
-      section: AvaGuideSections.intercity, audience: AvaTipAudience.notDriver, personas: {_car}),
+      section: AvaGuideSections.intercity, audience: AvaTipAudience.notDriver, anyUsage: true, personas: {_car}),
   AvaTipSpec.n('38', 'intercity', _workIntercity,
-      section: AvaGuideSections.intercity, audience: AvaTipAudience.driverIntercity, personas: {_car}),
+      section: AvaGuideSections.intercity, audience: AvaTipAudience.driverIntercity, anyUsage: true, personas: {_car}),
   AvaTipSpec.n('39', 'intercity', _workIntercity,
-      section: AvaGuideSections.intercity, audience: AvaTipAudience.driverIntercity, personas: {_car}),
+      section: AvaGuideSections.intercity, audience: AvaTipAudience.driverIntercity, anyUsage: true, personas: {_car}),
   AvaTipSpec.n('40', 'local_taxi', _localTaxi, section: AvaGuideSections.localTaxi, personas: {_car}),
   AvaTipSpec.n('41', 'local_taxi', _localTaxi, section: AvaGuideSections.localTaxi, personas: {_car}),
   AvaTipSpec.n('42', 'local_taxi', _becomeDriver,
-      section: AvaGuideSections.localTaxi, audience: AvaTipAudience.notDriver, personas: {_car}),
+      section: AvaGuideSections.localTaxi, audience: AvaTipAudience.notDriver, anyUsage: true, personas: {_car}),
   AvaTipSpec.n('43', 'local_taxi', _workLocal,
-      section: AvaGuideSections.localTaxi, audience: AvaTipAudience.driverLocal, personas: {_car}),
+      section: AvaGuideSections.localTaxi, audience: AvaTipAudience.driverLocal, anyUsage: true, personas: {_car}),
   AvaTipSpec.n('44', 'marshrut', _marshrut, section: AvaGuideSections.marshrut, personas: {_car}),
   AvaTipSpec.n('45', 'marshrut', _becomeDriver,
-      section: AvaGuideSections.marshrut, audience: AvaTipAudience.notDriver, personas: {_car}),
+      section: AvaGuideSections.marshrut, audience: AvaTipAudience.notDriver, anyUsage: true, personas: {_car}),
   AvaTipSpec.n('46', 'marshrut', _workMarshrut,
-      section: AvaGuideSections.marshrut, audience: AvaTipAudience.driverMarshrut, personas: {_car}),
+      section: AvaGuideSections.marshrut, audience: AvaTipAudience.driverMarshrut, anyUsage: true, personas: {_car}),
   AvaTipSpec.n('47', 'yuk_local', _yukLocal, section: AvaGuideSections.yukLocal, personas: {_car}),
   AvaTipSpec.n('48', 'yuk_local', _yukLocal, section: AvaGuideSections.yukLocal, personas: {_car}),
   AvaTipSpec.n('49', 'yuk_intercity', _yukIntercity, section: AvaGuideSections.yukIntercity, personas: {_car}),
@@ -264,9 +278,9 @@ const kAvaTips = <AvaTipSpec>[
 
 /// Навбат (соф, аниқ): номзод — амали шу ҳудудда очиладиган ([available]), [viewer]га аталган, охирги
 /// [kAvaTipRestDays] кунда кўрсатилмаган ва бўлими ҲАЛИ ОЧИЛМАГАН ёки [kAvaTipForgottenDays] кундан бери очилмаган
-/// хабар (бўлим ҳисоби йўқ — ҳар доим «очилмаган»). Бир очилишда ҳар ГУРУҲдан кўпи билан БИТТА: ҳеч кўрсатилмагани →
-/// энг аввал кўрсатилгани → рўйхат тартиби. Гуруҳлар тартиби: қизиқишга ([persona]) яқини → ҳеч кўрсатилмагани →
-/// ҳеч очилмагани → рўйхат тартиби.
+/// хабар (ҳисоб — [AvaTipSpec.usageKey] бўйича; ҳисоби йўқ ёки [AvaTipSpec.anyUsage] — ҳар доим «очилмаган»).
+/// Бир очилишда ҳар ГУРУҲдан кўпи билан БИТТА: ҳеч кўрсатилмагани → энг аввал кўрсатилгани → рўйхат тартиби.
+/// Гуруҳлар тартиби: қизиқишга ([persona]) яқини → ҳеч кўрсатилмагани → ҳеч очилмагани → рўйхат тартиби.
 /// [usage] — бўлим очилишлари, [seen] — хабар id → охирги кўрсатилган кун, [today] — [avaTashkentDay].
 List<AvaTipSpec> avaTipQueue({
   required Map<String, AvaSectionUse> usage,
@@ -284,8 +298,9 @@ List<AvaTipSpec> avaTipQueue({
     final t = catalog[i];
     groupIndex.putIfAbsent(t.group, () => i);
     if (!avaTipAudienceMatches(t.audience, viewer)) continue;
-    final section = t.section;
-    final use = section == null ? null : usage[section];
+    // Бошқа роль хабари ([AvaTipSpec.anyUsage]) — бўлим очилган-очилмаганига қарамайди.
+    final key = t.anyUsage ? null : t.usageKey;
+    final use = key == null ? null : usage[key];
     final fresh = use == null || use.count <= 0;
     // Қурилма санаси орқага сурилган бўлса (фарқ манфий) — «унутилган» эмас.
     if (!fresh && today - use.lastDay < kAvaTipForgottenDays) continue;

@@ -1,7 +1,8 @@
 // Робот хабарлари рўйхати v2 (эга 2026-12-26 «мақуллайман», 55 хабар): матнлар (`robot_tip_01`…`robot_tip_55`, 3 тил),
 // каталог (гуруҳ, аудитория, амал, бўлим ҳисоби), навбат (бир очилишда ҳар гуруҳдан кўпи билан битта, очилишлар
-// бўйича алмашиш), аудитория (ҳайдовчи турлари, «ҳайдовчи эмас», номаълум роллар, танишув ёши), бош саҳифа йўллари ва
-// балон (тор экран + катта шрифтда матн тўлиқ кўринади). Сервер чақируви йўқ — ҳаммаси қурилмада.
+// бўйича алмашиш; ҳар тоифали бозор — ўз ҳисоби билан; бошқа роль хабарлари бўлим очилганига қарамайди), аудитория
+// (ҳайдовчи турлари, «ҳайдовчи эмас», номаълум роллар, танишув ёши), бош саҳифа йўллари ва балон (тор экран + катта
+// шрифтда матн тўлиқ кўринади). Сервер чақируви йўқ — ҳаммаси қурилмада.
 import 'dart:io';
 
 import 'package:ava_gurlan/core/service_config_holder.dart';
@@ -30,6 +31,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../markets/taxonomy_fixture.dart';
 import '../restaurants/restaurants_l10n_harness.dart';
 
 const _langs = ['uz_Cyrl', 'uz_Latn', 'ru'];
@@ -206,11 +208,16 @@ List<String> _q({
     ];
 
 /// Кетма-кет очилишлар (бир кунда): ҳар очилишда навбатдаги ҲАММА хабар «кўрсатилди» деб белгиланади.
-List<List<String>> _opens({AvaTipViewer viewer = _plain, int today = 1000, Map<String, int>? seen}) {
+List<List<String>> _opens({
+  AvaTipViewer viewer = _plain,
+  int today = 1000,
+  Map<String, int>? seen,
+  Map<String, AvaSectionUse> usage = const {},
+}) {
   final s = seen ?? <String, int>{};
   final out = <List<String>>[];
   for (var i = 0; i < 12; i++) {
-    final ids = _q(seen: s, today: today, viewer: viewer);
+    final ids = _q(usage: usage, seen: s, today: today, viewer: viewer);
     if (ids.isEmpty) break;
     out.add(ids);
     for (final id in ids) {
@@ -220,7 +227,11 @@ List<List<String>> _opens({AvaTipViewer viewer = _plain, int today = 1000, Map<S
   return out;
 }
 
-Set<String> _everShown(AvaTipViewer viewer) => {for (final o in _opens(viewer: viewer)) ...o};
+Set<String> _everShown(AvaTipViewer viewer, {Map<String, AvaSectionUse> usage = const {}}) =>
+    {for (final o in _opens(viewer: viewer, usage: usage)) ...o};
+
+/// Навбатдаги шу гуруҳ хабарлари.
+List<String> _inGroup(List<String> ids, String group) => [for (final id in ids) if (_spec(id).group == group) id];
 
 const _open1 = [
   'tip:n01', 'tip:n04', 'tip:n06', 'tip:n07', 'tip:n09', 'tip:n10', 'tip:n12', 'tip:n14', 'tip:n16', 'tip:n18', //
@@ -546,6 +557,56 @@ void main() {
       }
     });
 
+    test('фойдаланиш ҳисоби калити: бўлим; тоифали бозор — `markets:<модул>`; ҳисоби йўқ — null', () {
+      for (final t in kAvaTips) {
+        final section = t.section;
+        final expected = section == null ? null : (t.module == null ? section : '$section:${t.module}');
+        expect(t.usageKey, expected, reason: t.id);
+      }
+      expect(_spec('tip:n01').usageKey, 'supermarket');
+      expect(_spec('tip:n04').usageKey, 'markets:electronics_market');
+      expect(_spec('tip:n05').usageKey, 'markets:electronics_market');
+      expect(_spec('tip:n06').usageKey, 'markets:appliances_market');
+      expect(_spec('tip:n07').usageKey, 'markets:farm_market');
+      expect(_spec('tip:n09').usageKey, 'markets:meat_market');
+      expect(_spec('tip:n10').usageKey, 'markets:livestock_market');
+      expect(_spec('tip:n14').usageKey, 'markets:auto_market');
+      expect(_spec('tip:n31').usageKey, isNull);
+      expect(_spec('tip:n37').usageKey, 'intercity');
+      expect(_spec('tip:mixed').usageKey, 'mixed');
+      // Ёзувчи ([AvaGuideHub.enter]) билан БИР шакл.
+      expect(avaUsageKey('markets', 'farm_market'), 'markets:farm_market');
+      expect(avaUsageKey('realty'), 'realty');
+      expect(avaUsageKey('realty', ''), 'realty');
+      // Олти бозор калити ҳар хил (бири иккинчисини яширмайди) ва умумий `markets` ёзувидан фарқли.
+      final keys = {for (final t in kAvaTips) if (t.module != null) t.usageKey};
+      expect(keys.length, 6);
+      expect(keys.contains(AvaGuideSections.markets), isFalse);
+    });
+
+    test('бозор экрани йўриқномага ШУ модул id ларини узатади (таксономиядаги `moduleId`)', () {
+      final screen = File('lib/features/markets/screens/market_screen.dart').readAsStringSync();
+      expect(screen.contains('final m = t.market(widget.marketId);'), isTrue);
+      expect(RegExp(r'avaGuideEnter\(context, AvaGuideSections\.markets,\s+moduleId: m\.moduleId,').hasMatch(screen),
+          isTrue);
+      // Таксономия намунаси (`taxonomy/markets` шакли): бозор id → модул — каталогдаги билан бир хил.
+      final taxonomy = kTaxonomyV5;
+      for (final t in kAvaTips) {
+        if (t.action.id != 'market.home') continue;
+        expect(taxonomy.market(t.action.params['marketId']!)?.moduleId, t.module, reason: t.id);
+      }
+    });
+
+    test('бошқа роль хабарлари (`anyUsage`) — айнан 7 та: «ҳайдовчи эмас» ва ҳайдовчи турлари', () {
+      expect({for (final t in kAvaTips) if (t.anyUsage) t.id}, {for (final n in [37, 38, 39, 42, 43, 45, 46]) _id(n)});
+      for (final t in kAvaTips) {
+        final role = t.audience != AvaTipAudience.all && t.audience != AvaTipAudience.dating;
+        expect(t.anyUsage, role, reason: t.id);
+        // Гуруҳи ва бўлими (модул дарвозаси учун) ўзгармаган.
+        if (t.anyUsage) expect(t.section, _sections[t.group], reason: t.id);
+      }
+    });
+
     test('ҳар навигатор нишони навигаторга маълум; [kAvaTargetIds] да — фақат робот нишонларидан ташқари', () {
       final used = <String>{};
       for (final t in kAvaTips) {
@@ -717,10 +778,43 @@ void main() {
       expect(has(_q(usage: const {'supermarket': AvaSectionUse(1, 1500)}), 'supermarket'), isFalse);
     });
 
-    test('6 тоифали бозор — битта бўлим ҳисоби (`markets`): бирортаси очилган бўлса олтови ҳам таклиф қилинмайди', () {
-      final ids = _q(usage: const {AvaGuideSections.markets: AvaSectionUse(1, 1000)});
-      expect(ids.where((id) => _spec(id).group.startsWith('market:')), isEmpty);
-      expect(ids.contains('tip:n01'), isTrue);
+    test('тоифали бозор — ҳар бирининг ЎЗ ҳисоби: бугун очилган бозор хабарлари йўқ, қолган бештаси таклиф қилинади',
+        () {
+      // Бозор экрани иккала ёзувни ёзади: умумий `markets` ва шу бозор модулиники.
+      const usage = {
+        'markets': AvaSectionUse(1, 1000),
+        'markets:electronics_market': AvaSectionUse(1, 1000),
+      };
+      final ids = _q(usage: usage);
+      expect(_inGroup(ids, 'market:electronics'), isEmpty);
+      expect(ids, containsAll(['tip:n06', 'tip:n07', 'tip:n09', 'tip:n10', 'tip:n14']));
+      expect(ids, [for (final id in _open1) if (id != 'tip:n04') id], reason: 'қолгани — аввалги тартибда');
+      // Шу бозорнинг иккинчи хабари ҳам кейинги очилишларда чиқмайди; бошқа бозорларники — чиқади.
+      final ever = _everShown(_plain, usage: usage);
+      expect(ever.intersection({'tip:n04', 'tip:n05'}), isEmpty);
+      expect(ever, containsAll([for (final n in [6, 7, 8, 9, 10, 11, 14, 15]) _id(n)]));
+    });
+
+    test('аввалги умумий `markets` ёзувининг ЎЗИ бозор хабарларини яширмайди', () {
+      expect(_q(usage: const {'markets': AvaSectionUse(9, 1000)}), _open1);
+    });
+
+    test('бозор ҳисоби: икки бозор очилган — иккови йўқ; «унутилган» қоидаси ҳар бозорга алоҳида (29 / 30)', () {
+      final two = _q(usage: const {
+        'markets:farm_market': AvaSectionUse(3, 1000),
+        'markets:meat_market': AvaSectionUse(1, 990),
+      });
+      expect(_inGroup(two, 'market:farm'), isEmpty);
+      expect(_inGroup(two, 'market:meat'), isEmpty);
+      for (final g in ['market:electronics', 'market:appliances', 'market:livestock', 'market:auto']) {
+        expect(_inGroup(two, g), hasLength(1), reason: g);
+      }
+      final day29 = _q(usage: const {'markets:farm_market': AvaSectionUse(3, 971)});
+      expect(_inGroup(day29, 'market:farm'), isEmpty, reason: '29 кун — ҳали йўқ');
+      final day30 = _q(usage: const {'markets:farm_market': AvaSectionUse(3, 970)});
+      expect(day30.last, 'tip:n07', reason: '30 кун — унутилган; ҳеч очилмаганлардан кейин');
+      // Калит — МОДУЛ id си: бошқача ёзилган калит (бозор id си) ҳисобга кирмайди.
+      expect(_inGroup(_q(usage: const {'markets:farm': AvaSectionUse(3, 1000)}), 'market:farm'), ['tip:n07']);
     });
 
     test('бўлим ҳисоби йўқ хабарлар (танишув, пул ўтказмалари, поезд, авиа) — ҳар доим «очилмаган»', () {
@@ -760,6 +854,86 @@ void main() {
       expect(_q(usage: const {'mixed': AvaSectionUse(1, 1000)}).contains('tip:mixed'), isFalse);
       expect(_q(seen: const {'tip:wallet': 995}).contains('tip:wallet'), isFalse);
       expect(_q(seen: const {'tip:wallet': 993}).last, 'tip:wallet');
+    });
+  });
+
+  group('бошқа роль хабарлари (37, 42, 45 — ҳайдовчи эмас; 38, 39, 43, 46 — ҳайдовчи): бўлим очилганига қарамайди', () {
+    // Учала бўлим ҳам бугун очилган (ҳар куни фойдаланадиган одам).
+    const today = {
+      'intercity': AvaSectionUse(9, 1000),
+      'local_taxi': AvaSectionUse(9, 1000),
+      'marshrut': AvaSectionUse(9, 1000),
+    };
+
+    test('ҳайдовчи эмас: бўлим бугун очилган — йўловчи хабарлари йўқ, «Ҳайдовчи бўлиш» таклиф қилинади', () {
+      final ids = _q(usage: today);
+      expect(_inGroup(ids, 'intercity'), ['tip:n37']);
+      expect(_inGroup(ids, 'local_taxi'), ['tip:n42']);
+      expect(_inGroup(ids, 'marshrut'), ['tip:n45']);
+      // Шу гуруҳларнинг йўловчи хабарлари кейинги очилишларда ҳам чиқмайди (уларга қоида аввалгидек).
+      expect(_everShown(_plain, usage: today).intersection({'tip:n35', 'tip:n36', 'tip:n40', 'tip:n41', 'tip:n44'}),
+          isEmpty);
+      // Гуруҳ тартиби — «очилмаган» каби (охирига сурилмайди): пул ўтказмалари → шаҳарлараро → маҳаллий → маршрут → юк.
+      final at = ids.indexOf('tip:n37');
+      expect(ids.sublist(at - 1, at + 4), ['tip:n33', 'tip:n37', 'tip:n42', 'tip:n45', 'tip:n47']);
+    });
+
+    test('ҳайдовчи: бўлимни ҳар куни очса ҳам ҳайдовчи маслаҳатлари чиқади (гуруҳдан — очилишда битта)', () {
+      const driver = AvaTipViewer(driverKinds: {'intercity', 'local', 'marshrut'}, age: 30);
+      final opens = _opens(viewer: driver, usage: today);
+      expect([for (final o in opens) ..._inGroup(o, 'intercity')], ['tip:n38', 'tip:n39']);
+      expect([for (final o in opens) ..._inGroup(o, 'local_taxi')], ['tip:n43']);
+      expect([for (final o in opens) ..._inGroup(o, 'marshrut')], ['tip:n46']);
+      for (final o in opens) {
+        expect(_inGroup(o, 'intercity').length, lessThanOrEqualTo(1));
+      }
+    });
+
+    test('бўлим очилмаган бўлса — аввалгидек: гуруҳ навбати рўйхат тартибида (йўловчи хабарларидан кейин)', () {
+      expect([for (final o in _opens()) ..._inGroup(o, 'intercity')], ['tip:n35', 'tip:n36', 'tip:n37']);
+      expect([for (final o in _opens()) ..._inGroup(o, 'marshrut')], ['tip:n44', 'tip:n45']);
+    });
+
+    test('«унутилган» бўлим (30 кун): йўловчи хабарлари қайтади, гуруҳдан барибир битта — рўйхатдаги биринчиси', () {
+      expect(_inGroup(_q(usage: const {'intercity': AvaSectionUse(9, 970)}), 'intercity'), ['tip:n35']);
+      expect(_inGroup(_q(usage: const {'intercity': AvaSectionUse(9, 971)}), 'intercity'), ['tip:n37'],
+          reason: '29 кун — ҳали йўқ');
+    });
+
+    test('дам олиш қоидаси ўз ҳолида (6 / 7 кун)', () {
+      List<String> at(int day) => _inGroup(_q(usage: today, seen: {'tip:n37': day}), 'intercity');
+      expect(at(1000), isEmpty, reason: 'бугун кўрсатилган');
+      expect(at(994), isEmpty, reason: '6 кун — ҳали йўқ');
+      expect(at(993), ['tip:n37'], reason: '7 кун');
+    });
+
+    test('аудитория ўз ҳолида: роллар номаълум — чиқмайди; ҳайдовчига «Ҳайдовчи бўлиш» айтилмайди', () {
+      final unknown = _q(usage: today, viewer: const AvaTipViewer(age: 30));
+      for (final g in ['intercity', 'local_taxi', 'marshrut']) {
+        expect(_inGroup(unknown, g), isEmpty, reason: g);
+      }
+      final local = _q(usage: today, viewer: const AvaTipViewer(driverKinds: {'local'}));
+      expect(_inGroup(local, 'intercity'), isEmpty, reason: '37 — ҳайдовчи эмасга; 38/39 — шаҳарлараро ҳайдовчига');
+      expect(_inGroup(local, 'local_taxi'), ['tip:n43']);
+      expect(_inGroup(local, 'marshrut'), isEmpty);
+    });
+
+    test('дарвоза ўз ҳолида: амал шу ҳудудда очилмаса — роль хабари ҳам йўқ', () {
+      final ids = _q(usage: today, available: (t) => t.action.kind != 'create');
+      for (final g in ['intercity', 'local_taxi', 'marshrut']) {
+        expect(_inGroup(ids, g), isEmpty, reason: g);
+      }
+    });
+
+    test('фақат шу 7 хабар: қолган хабарлар бўлим очилганда аввалгидек яширилади', () {
+      final ids = _q(usage: const {
+        'supermarket': AvaSectionUse(1, 1000),
+        'insurance': AvaSectionUse(1, 1000),
+        'yuk_local': AvaSectionUse(1, 1000),
+      });
+      for (final g in ['supermarket', 'insurance', 'yuk_local']) {
+        expect(_inGroup(ids, g), isEmpty, reason: g);
+      }
     });
   });
 

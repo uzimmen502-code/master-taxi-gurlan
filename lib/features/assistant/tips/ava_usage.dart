@@ -25,6 +25,11 @@ class AvaSectionUse {
   String toString() => 'AvaSectionUse($count, $lastDay)';
 }
 
+/// Ҳисоб калити: бўлим; экран аниқ модулни билса (битта бўлимга бир нечта модул — 6 тоифали бозор битта `markets`
+/// бўлими) — `<бўлим>:<модул>`. Ёзувчи ([AvaGuideHub.enter]) ва ўқувчи (`ava_tips.dart` — `AvaTipSpec.usageKey`)
+/// шу БИР шаклни ишлатади.
+String avaUsageKey(String section, [String? module]) => module == null || module.isEmpty ? section : '$section:$module';
+
 /// Бўлим очилишлари ҳисоби (эга 2026-12-26 «розиман»): ФАҚАТ қурилмада — серверга юборилмайди, Firestore'га
 /// ёзилмайди, телефон алмашса нолдан бошланади. Робот шундан «ҳали очилмаган» ва «унутилган» бўлимларни билади
 /// (`ava_tips.dart`). Ягона ёзувчи — [AvaGuideHub.enter] (ҳар бўлим экрани кирганда уни чақиради).
@@ -34,7 +39,8 @@ class AvaUsageStore {
 
   static const kKey = 'ava_usage_v1';
 
-  /// Сақланадиган бўлимлар чегараси (нотўғри чақирув хотирани тўлдирмасин; ҳозир 30 га яқин бўлим бор).
+  /// Сақланадиган калитлар чегараси (нотўғри чақирув хотирани тўлдирмасин). Энг кўпи: 28 бўлим
+  /// (`kAvaGuideSections`) + ҳар тоифали бозорнинг ўз калити ([avaUsageKey]; таксономия намунаси v7 да 7 бозор) = 35.
   static const kMaxSections = 64;
 
   static Map<String, AvaSectionUse> decode(String? raw) {

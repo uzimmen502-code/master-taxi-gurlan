@@ -400,6 +400,45 @@ void main() {
       expect((await const AvaUsageStore().load())[AvaGuideSections.gold]?.count, 1);
       expect(hub.hasWaiting, isFalse);
     });
+
+    testWidgets('кириш модул билан (тоифали бозор) — бўлим ҳисоби ВА шу модулнинг ўз ҳисоби; модулсиз — фақат бўлим',
+        (tester) async {
+      final now = DateTime.utc(2026, 12, 26, 6);
+      final hub = AvaGuideHub(now: () => now, moduleOpen: (_) => true);
+      late BuildContext ctx;
+      await tester.pumpWidget(MaterialApp(home: Builder(builder: (c) {
+        ctx = c;
+        return const SizedBox();
+      })));
+      await tester.runAsync(() async {
+        await hub.enter(ctx, AvaGuideSections.markets, moduleId: 'farm_market');
+        await hub.enter(ctx, AvaGuideSections.markets, moduleId: 'farm_market');
+        await hub.enter(ctx, AvaGuideSections.markets, moduleId: 'meat_market');
+        await hub.enter(ctx, AvaGuideSections.realty);
+        await hub.enter(ctx, AvaGuideSections.gold, moduleId: '');
+        await hub.enter(ctx, 'unknown_section', moduleId: 'farm_market');
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
+      final day = avaTashkentDay(now);
+      expect(await const AvaUsageStore().load(), {
+        // Умумий бўлим ёзуви — аввалгидек (ҳар киришда).
+        'markets': AvaSectionUse(3, day),
+        // Ҳар бозорнинг ўз ёзуви — робот хабарлари шундан фойдаланади ([AvaTipSpec.usageKey]).
+        'markets:farm_market': AvaSectionUse(2, day),
+        'markets:meat_market': AvaSectionUse(1, day),
+        // Модулсиз ёки бўш модул — фақат бўлим ёзуви; номаълум бўлим — ҳеч нарса.
+        'realty': AvaSectionUse(1, day),
+        'gold': AvaSectionUse(1, day),
+      });
+      expect(avaUsageKey(AvaGuideSections.markets, 'farm_market'), 'markets:farm_market');
+    });
+
+    test('ҳисоб калитлари чегарага сиғади: 28 бўлим + ҳар тоифали бозор калити — 64 дан анча кам', () {
+      // Умумий бўлим калитлари + робот хабарлари ишлатадиган бозор калитлари (ёзувчи — [AvaGuideHub.enter]).
+      final keys = {...kAvaGuideSections.keys, for (final t in kAvaTips) if (t.usageKey != null) t.usageKey!};
+      // Ҳозир 34 (28 бўлим + 6 бозор); таксономияга янги бозор қўшилса ҳам жой қолади.
+      expect(keys.length, lessThanOrEqualTo(AvaUsageStore.kMaxSections - 16), reason: '${keys.length} калит');
+    });
   });
 
   group('манба: навбат → робот хабарлари', () {

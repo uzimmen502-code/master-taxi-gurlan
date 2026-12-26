@@ -1175,7 +1175,13 @@ class AvaGuideHub {
     String? moduleId,
   }) async {
     // Бўлим очилди — қурилмадаги ҳисобга (таништирув таклиф қилинадими-йўқми — фарқи йўқ; номаълум бўлим — йўқ).
-    if (_sections.containsKey(sectionId)) unawaited(_usage.opened(sectionId, _now()));
+    // Экран аниқ модулни билса (6 тоифали бозор — битта `markets` бўлими) — шу модулнинг ЎЗ ҳисоби ҳам ([avaUsageKey];
+    // 2026-12-26 тузатиш: Электроника бозорини очган одамга Деҳқон, Гўшт… бозорлари ҳақидаги хабарлар айтилаверади).
+    if (_sections.containsKey(sectionId)) {
+      final now = _now();
+      unawaited(_usage.opened(sectionId, now));
+      if (moduleId != null && moduleId.isNotEmpty) unawaited(_usage.opened(avaUsageKey(sectionId, moduleId), now));
+    }
     final s = sectionFor(sectionId, moduleId: moduleId);
     if (s == null || s.steps.isEmpty) return;
     final route = ModalRoute.of(context);

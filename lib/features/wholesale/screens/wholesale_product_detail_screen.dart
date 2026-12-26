@@ -17,6 +17,7 @@ import '../../../shared/widgets/seller_other_products_row.dart';
 import '../../ads/widgets/ad_image_slider.dart';
 import '../../deal_chat/open_deal_chat.dart';
 import '../../tv_market/screens/product_clip_player_screen.dart' show openProductClip;
+import '../china_operator_chat.dart';
 import '../widgets/wholesale_detail_actions.dart';
 import '../models/wholesale_product.dart';
 import '../repositories/wholesale_orders_repository.dart';
@@ -233,8 +234,15 @@ class _WholesaleProductDetailViewState
 
   /// «Буюртма ёзиш» → эълон эгаси билан чат (эга қарори 2026-11-01).
   /// [draft] — Улгуржида танланган миқдор матни чат майдонига (эга, 2026-11-02).
+  ///
+  /// Хитой бозори (эга 2026-12-26): ёзишма сотувчига эмас, AVA ходимига боради
+  /// ([openChinaOperatorChat]) — фойдаланувчи хитой/инглиз тилини билмаслиги мумкин.
   Future<void> _writeOrder({String? draft}) async {
     if (_writeBusy) return;
+    if (widget.product.isChina) {
+      await openChinaOperatorChat(context, product: widget.product, myUid: _myUid);
+      return;
+    }
     // Меҳмон огоҳлантириши, чат очиш ва хато матни — умумий ([openDealChatFlow]).
     if (_myUid.length >= 11) setState(() => _writeBusy = true);
     try {

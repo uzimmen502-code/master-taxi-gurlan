@@ -127,6 +127,7 @@ class _ReportBody extends StatelessWidget {
         else ...[
           _LatestDayCard(report: latest),
           _PulseCard(report: latest),
+          if (latest.robot != null) _RobotCard(robot: latest.robot!),
           _HistoryCard(reports: bundle.reports),
         ],
       ],
@@ -423,6 +424,78 @@ class _PulseCard extends StatelessWidget {
               ),
             ]),
           ),
+      ]),
+    );
+  }
+}
+
+// ── Робот: сервер чақирувлари (эга 2026-12-26 — харажат назорати) ──
+
+class _RobotCard extends StatelessWidget {
+  const _RobotCard({required this.robot});
+  final OpsRobotBlock robot;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ava;
+    final unknown = context.tr('opsr_value_unknown');
+    final reason = _reasonText(context, robot.reason);
+    final sub = <String>[
+      if (robot.norm != null)
+        context
+            .tr('opsr_robot_avg')
+            .replaceAll('{n}', '${robot.normDays}')
+            .replaceAll('{norm}', opsFormatCount(robot.norm!))
+      else
+        context.tr('opsr_robot_avg_pending').replaceAll('{n}', '${robot.normDays}'),
+      if (robot.ratioPct != null) context.tr('opsr_ratio').replaceAll('{pct}', '${robot.ratioPct}'),
+      if (robot.total == null && reason.isNotEmpty) reason,
+    ].join(' · ');
+    Widget line(String key, String label, String value) => Padding(
+          key: ValueKey('opsr-robot-$key'),
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(children: [
+            Expanded(child: Text(label)),
+            const SizedBox(width: 8),
+            Text(value, style: const TextStyle(fontWeight: FontWeight.w700)),
+          ]),
+        );
+    return _Card(
+      title: context.tr('opsr_robot_title'),
+      trailing: OpsStatusChip(robot.status),
+      child: Column(key: const ValueKey('opsr-robot'), crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(
+          key: const ValueKey('opsr-robot-total'),
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(context.tr('opsr_robot_total'), style: const TextStyle(fontWeight: FontWeight.w600)),
+                if (sub.isNotEmpty) Text(sub, style: TextStyle(fontSize: 12, color: c.ink2)),
+              ]),
+            ),
+            const SizedBox(width: 8),
+            Text(robot.total == null ? unknown : opsFormatCount(robot.total!),
+                style: const TextStyle(fontWeight: FontWeight.w700)),
+          ]),
+        ),
+        line('share', context.tr('opsr_robot_share'),
+            robot.shareBp == null ? unknown : '${opsFormatHundredths(robot.shareBp!)}%'),
+        line('per-user', context.tr('opsr_robot_per_user'),
+            robot.perActiveUserX100 == null ? unknown : opsFormatHundredths(robot.perActiveUserX100!)),
+        if (robot.items.isNotEmpty) const Divider(height: 16),
+        for (final f in robot.items)
+          Padding(
+            key: ValueKey('opsr-robot-fn-${f.name}'),
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(children: [
+              Expanded(child: Text(f.name, overflow: TextOverflow.ellipsis)),
+              Text(context.tr('opsr_executions').replaceAll('{n}', opsFormatCount(f.executions)),
+                  style: TextStyle(color: c.ink2)),
+            ]),
+          ),
+        const SizedBox(height: 8),
+        Text(context.tr('opsr_robot_note'), style: TextStyle(fontSize: 11, color: c.ink2)),
       ]),
     );
   }

@@ -160,6 +160,58 @@ class OpsPulseItem {
   final String? reason;
 }
 
+/// «Робот» банди (эга 2026-12-26: «харажатни ошиб кетишини назорат қилиш учун кунлик ҳисоботга қўшимча банд»):
+/// роботнинг сервер функциялари чақирувлари — сервер `report.robot` (functions/ops_cost_report.js evaluateRobot).
+/// `total == null` — маълумот йўқ (0 ЭМАС); меъёр — олдинги [normDays] кун ўртачаси (етарли кун йиғилмагунча null).
+class OpsRobotBlock {
+  const OpsRobotBlock({
+    required this.status,
+    required this.reason,
+    required this.total,
+    required this.norm,
+    required this.normDays,
+    required this.ratioPct,
+    required this.shareBp,
+    required this.perActiveUserX100,
+    required this.items,
+  });
+
+  /// Эски ҳисоботда банд йўқ → `null` (карта кўрсатилмайди).
+  static OpsRobotBlock? fromMap(Object? raw) {
+    if (raw is! Map) return null;
+    final m = _map(raw);
+    return OpsRobotBlock(
+      status: OpsStatus.parse(m['status']),
+      reason: m['reason'] == null ? null : _str(m['reason']),
+      total: _int(m['total']),
+      norm: _int(m['norm']),
+      normDays: _int(m['normDays']) ?? 0,
+      ratioPct: _int(m['ratioPct']),
+      shareBp: _int(m['shareBp']),
+      perActiveUserX100: _int(m['perActiveUserX100']),
+      items: [
+        for (final f in _list(m['items']))
+          if (_int(_map(f)['executions']) != null)
+            OpsTopFunction(_str(_map(f)['name']), _int(_map(f)['executions'])!),
+      ],
+    );
+  }
+
+  final OpsStatus status;
+  final String? reason;
+  final int? total;
+  final int? norm;
+  final int normDays;
+  final int? ratioPct;
+
+  /// Барча сервер (gen1) чақирувларидаги улуш, basis point (10000 = 100 %).
+  final int? shareBp;
+
+  /// Бир фаол фойдаланувчига чақирув × 100 (бутун сон).
+  final int? perActiveUserX100;
+  final List<OpsTopFunction> items;
+}
+
 class OpsDailyReport {
   const OpsDailyReport({
     required this.date,
@@ -174,6 +226,7 @@ class OpsDailyReport {
     required this.ownerActionRequired,
     required this.monthlyNorm,
     required this.pulse,
+    this.robot,
   });
 
   factory OpsDailyReport.fromMap(Object? raw) {
@@ -199,6 +252,7 @@ class OpsDailyReport {
       ownerActionRequired: m['ownerActionRequired'] == true,
       monthlyNorm: OpsMonthlyNorm.fromMap(thresholds['monthlyCostNorm']),
       pulse: [for (final k in kOpsPulseKeys) OpsPulseItem.fromMap(k, _map(m['pulse'])[k])],
+      robot: OpsRobotBlock.fromMap(m['robot']),
     );
   }
 
@@ -217,6 +271,9 @@ class OpsDailyReport {
 
   /// «Илова пульси» — `kOpsPulseKeys` тартибида (ҳар доим 4 та).
   final List<OpsPulseItem> pulse;
+
+  /// «Робот» банди; эски ҳисоботда — `null`.
+  final OpsRobotBlock? robot;
 
   OpsMetric? metric(String key) {
     for (final m in metrics) {
@@ -288,6 +345,12 @@ String opsFormatMoney(int minor, String currencyCode, int exponent) {
   final frac = exponent > 0 ? '.${(abs % unit).toString().padLeft(exponent, '0')}' : '';
   final body = currencyCode == 'USD' ? '\$$major$frac' : '$major$frac $currencyCode';
   return neg ? '-$body' : body;
+}
+
+/// Юздан бирлик → икки хонали ўнли: `205` → `2.05`, `5` → `0.05` (бутун арифметика; манфий — 0 дан бошланади).
+String opsFormatHundredths(int v) {
+  final n = v < 0 ? 0 : v;
+  return '${_group(n ~/ 100)}.${(n % 100).toString().padLeft(2, '0')}';
 }
 
 /// Basis point → `77.1 %` кўриниши учун `77.1` (бутун арифметика).

@@ -158,7 +158,7 @@ async function main() {
     await db.doc('users/912000001').update({ bonusBalance: 6659 });
     const e = await expectCode(respond(o1, 'milk_1l_1', 'substitute', { offerId: 'kefir_1l_1' }), 'INSUFFICIENT_FUNDS');
     assert.deepStrictEqual([e.details.required, e.details.balance], [6660, 6659]);
-    assert.ok(e.details.messages.uz_Latn.includes('hamyon') && e.details.messages.ru);
+    assert.ok(e.details.messages.uz_Latn.includes('hisobda') && e.details.messages.ru);
     const o = await get(`orders/${o1}`);
     assert.deepStrictEqual([o.items[1].productId, o.items[1].shortage.state, o.balanceApplied, await stock('kefir_1l_1'), await bal()], ['milk_1l_1', 'pending', 171840, 5, 6659]);
   });

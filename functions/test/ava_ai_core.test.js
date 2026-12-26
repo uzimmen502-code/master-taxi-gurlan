@@ -521,7 +521,7 @@ async function main() {
     await assert.rejects(toolById['ava.open'].handler(ctx, { target: 'local_taxi.home' }), (e) => e.code === 'MODULE_CLOSED');
     await assert.rejects(toolById['ava.open'].handler(ctx, { target: 'SearchingScreen' }), (e) => e.code === 'TARGET_UNKNOWN');
     const w = await toolById['ava.open'].handler(ctx, { target: 'wallet.home' });
-    assert.strictEqual(w.cards[0].title, 'Кошелёк');
+    assert.strictEqual(w.cards[0].title, 'Расчёты');
   });
   await check('T1b Тилла бозори (2026-12-18): модул ёпиқ — рўйхатда йўқ; очиқ — «Тилла бозори» + market.home {marketId: gold}; карточка сарлавҳаси', async () => {
     const closed = await toolById['ava.modules_open'].handler({ lang: 'uz_Cyrl', isModuleOpen: () => false, seenIds: new Set() }, {});

@@ -182,7 +182,7 @@ void main() {
       expect(cyr['guide_btn_later'], 'Кейинроқ');
       expect(cyr['guide_sm_step3_btn'], 'Ҳафталик сават тузиш');
       expect(cyr['guide_sm_tip_remind'],
-          'Мен харид қилиш кунини эслатаман. Сизнинг рухсатингизсиз буюртма бермайман ва пул ечмайман.');
+          'Мен харид қилиш кунини эслатаман. Сизнинг рухсатингизсиз буюртма бермайман ва ҳисобдан маблағ ечмайман.');
       final keys = <String>{
         _section.titleKey,
         _section.bodyKey,

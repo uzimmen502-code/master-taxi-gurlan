@@ -125,6 +125,8 @@ void main() {
       expect(conditions, contains(tr('invb_conditions')));
       expect(conditions, contains('Энг кўпи 20 та таклиф учун.'));
       expect(conditions, contains(tr('invb_conditions_self')));
+      // Эга 2026-12-26: таклиф бонуси фақат Супермаркетда сарфланади — шартлар ичида айтилади.
+      expect(conditions, contains('Бонус Супермаркетда сарфланади.'));
       expect(_text(t, 'invb_sheet_count'), 'Сиз таклиф қилганлар: 3');
       expect(find.descendant(of: find.byKey(const ValueKey('invb_sheet_tg')), matching: find.text("Telegram'да улашиш")),
           findsOneWidget);

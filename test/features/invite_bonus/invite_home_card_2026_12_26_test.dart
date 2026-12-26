@@ -221,6 +221,7 @@ void main() {
       'invb_conditions',
       'invb_conditions_max',
       'invb_conditions_self',
+      'invb_conditions_spend',
       'invb_invited_count',
       'invb_copy_link',
       'invb_link_copied',

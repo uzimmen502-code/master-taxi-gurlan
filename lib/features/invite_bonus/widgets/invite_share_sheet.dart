@@ -253,6 +253,8 @@ class _InviteShareSheetBodyState extends State<InviteShareSheetBody> {
             context.tr('invb_conditions'),
             if (max != null) context.tr('invb_conditions_max').replaceAll('{max}', '$max'),
             context.tr('invb_conditions_self'),
+            // Эга 2026-12-26: таклиф бонуси фақат Супермаркетда сарфланади (оилавий рўйхат бонуси каби).
+            context.tr('invb_conditions_spend'),
           ].join(' '),
           key: const ValueKey('invb_sheet_conditions'),
           style: TextStyle(fontSize: 13, height: 1.3, color: c.ink2),

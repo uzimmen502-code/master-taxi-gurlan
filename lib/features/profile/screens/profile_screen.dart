@@ -149,12 +149,15 @@ class _ProfileViewState extends State<_ProfileView> {
   /// ташланган, эга қарори 2026-10-18: ҳамёнга кириш — Кабинетнинг биринчи қатори).
   late final Stream<int> _walletBalance = walletBalanceStream();
 
-  /// «Компьютерда кириш» (QR, эга 2026-11-28): фақат телефонда, сервер босқичи рухсат берса
-  /// ёки фаол web кириш бўлса (OFF'да ҳам чиқиш мумкин бўлсин). Жараёнда бир марта сўралади.
-  bool _webSessionsVisible = false;
+  /// «Компьютерда кириш» (QR, эга 2026-11-28): фақат телефонда. Қатор бошқа қаторлар билан БИРГА
+  /// чиқади (эга 2026-12-26) — сервер жавоби кутилмайди; жавоб «ёпиқ» бўлиб, фаол web кириш ҳам
+  /// бўлмаса — яширилади ([webSessionsRowVisible]). Сервердан жараёнда бир марта сўралади.
+  QrWebSessionsList? _webList = FirebaseQrLoginApi.cachedList;
+
+  bool get _webSessionsVisible => !kIsWeb && webSessionsRowVisible(_webList);
 
   /// Эга 2026-12-02: «Уланган компьютерлар рўйхати кўрсатилсин» — қатор остида уланганлар номи.
-  List<QrWebSessionItem> _webItems = const [];
+  List<QrWebSessionItem> get _webItems => _webList?.items ?? const [];
 
   @override
   void initState() {
@@ -178,15 +181,13 @@ class _ProfileViewState extends State<_ProfileView> {
   }
 
   Future<void> _probeWebSessions() async {
+    if (_webList != null) return; // шу жараёнда аллақачон сўралган (§37)
     try {
-      final l = FirebaseQrLoginApi.cachedList ?? await FirebaseQrLoginApi().listSessions();
-      if (mounted && (l.enabled || l.items.isNotEmpty)) {
-        setState(() {
-          _webSessionsVisible = true;
-          _webItems = l.items;
-        });
-      }
-    } catch (_) {}
+      final l = await FirebaseQrLoginApi().listSessions();
+      if (mounted) setState(() => _webList = l);
+    } catch (_) {
+      // Тармоқ хатоси — қатор жойида қолади; «Компьютерда кириш» экрани хатони ўзи кўрсатади.
+    }
   }
 
   @override
@@ -329,7 +330,7 @@ class _ProfileViewState extends State<_ProfileView> {
                       );
                       // Экранда уланган/чиқарилган бўлса — рўйхат янгиланган (cachedList).
                       final l = FirebaseQrLoginApi.cachedList;
-                      if (mounted && l != null) setState(() => _webItems = l.items);
+                      if (mounted && l != null) setState(() => _webList = l);
                     },
                   ),
               ],

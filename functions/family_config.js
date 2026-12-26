@@ -232,6 +232,16 @@ function normalizeUserSettings(raw) {
   };
 }
 
+/**
+ * `setFamilySettings` callable маълумотидан патч объектини олади. Илова `{patch}` (жорий ва эски
+ * ўрнатилган версиялар) ёки `{settings}` юборади — иккаласи қабул қилинади (`settings` устун).
+ * Иккаласи ҳам бўлмаса — undefined (validateUserPatch → NOT_OBJECT).
+ */
+function userPatchInput(data) {
+  if (!data || typeof data !== 'object') return undefined;
+  return data.settings ?? data.patch;
+}
+
 /** `setFamilySettings` кириши: фақат берилган калитлар, қатъий текширув. → {ok, patch, errors}. */
 function validateUserPatch(p) {
   const errors = [];
@@ -438,7 +448,7 @@ function attachFamilyConfig(exportsObj, deps) {
   /** Ўз созламасини ўзгартириш (фақат берилган калитлар). Бир хил қиймат қайта — натижа бир хил. */
   exportsObj.setFamilySettings = functions.https.onCall(async (data, context) => {
     const uid = deps.callerUid(context);
-    const v = validateUserPatch(data && data.settings);
+    const v = validateUserPatch(userPatchInput(data));
     if (!v.ok) throw fail('FAMILY_SETTINGS_INVALID', { errors: v.errors.slice(0, 10) });
     const ref = db.collection(USER_SETTINGS).doc(uid);
     const settings = await db.runTransaction(async (t) => {
@@ -457,7 +467,7 @@ function attachFamilyConfig(exportsObj, deps) {
 module.exports = {
   attachFamilyConfig, familyError, messagesOf,
   // соф (тестлар)
-  levelOf, stageAllows, validateSettings, normalizeSettings, normalizeUserSettings, validateUserPatch, birthdayDecision,
+  levelOf, stageAllows, validateSettings, normalizeSettings, normalizeUserSettings, validateUserPatch, userPatchInput, birthdayDecision,
   ceremonyDecision, remindOf, editPushClass, notifyKindFor, pushAllowed, summaryDayFor, inRobotPushWindow, inSummaryWindow,
   minuteOfDay, dayKeyOf,
   SETTINGS_DOC, USER_SETTINGS, STAGE_KEYS, MESSAGE_TYPES, REMIND_TYPES, CALM_TYPES, TECH, DEFAULTS, LIMIT_BOUNDS, USER_DEFAULTS, ERRORS, DAY_MS,

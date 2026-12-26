@@ -120,29 +120,31 @@ class HomeCardsCrowdOverlay extends StatefulWidget {
 }
 
 /// Эга 2026-12-17: бош экранда одамчалар ҳар совуқ ишга тушишда (жараён бошланиши; фондан қайтиш ҳисобланмайди)
-/// биринчи марта шунча юради ([HomeCardsCrowdOverlay.runLimit]).
-const kHomeCrowdColdStartRun = Duration(seconds: 30);
+/// биринчи марта шунча юради ([HomeCardsCrowdOverlay.runLimit]). Эга 2026-12-26 «янги тартиб»: 30 с → 5 с («одамчалар
+/// 5 секунддан кейин эриб кетсин»).
+const kHomeCrowdColdStartRun = Duration(seconds: 5);
 
 /// Эга 2026-12-17: юриш (ва ҳар кўриниш) тугагач қатлам шунча вақтда силлиқ эриб йўқолади; эга 2026-12-18: дамдан
 /// кейин шунча вақтда эриб киради.
 const kHomeCrowdFade = Duration(seconds: 1);
 
 /// Эга 2026-12-18: биринчи юришдан (ва ҳар кўринишдан) кейин дам — эриш бошланганидан кейинги кўриниш бошлангунча
-/// (эриш шу вақт ичида); қатлам йўқ.
-const kHomeCrowdRest = Duration(seconds: 30);
+/// (эриш шу вақт ичида); қатлам йўқ. Эга 2026-12-26: 30 с → 10 с («10 сония танаффус»).
+const kHomeCrowdRest = Duration(seconds: 10);
 
-/// Эга 2026-12-18: дамдан кейин одамчалар шунча кўринади (эриб кириш бошланганидан эриш бошлангунча).
-const kHomeCrowdShow = Duration(seconds: 10);
+/// Эга 2026-12-18: дамдан кейин одамчалар шунча кўринади (эриб кириш бошланганидан эриш бошлангунча). Эга 2026-12-26:
+/// 10 с → 5 с («яна 5 секундлик кўриниш»).
+const kHomeCrowdShow = Duration(seconds: 5);
 
 double _sec(Duration d) => d.inMicroseconds / 1e6;
 
 /// Эга 2026-12-18: давра соатининг [clock] (с) пайтидаги ҳолати ([run] — биринчи юриш, с):
 /// * [clock] < [run] — тўлиқ кўринади;
-/// * кейин ҳар [kHomeCrowdRest] + [kHomeCrowdShow] (40 с) да: эриш ([kHomeCrowdFade]) → дам ([resting], қатлам йўқ)
+/// * кейин ҳар [kHomeCrowdRest] + [kHomeCrowdShow] (15 с) да: эриш ([kHomeCrowdFade]) → дам ([resting], қатлам йўқ)
 ///   → эриб кириш ([kHomeCrowdFade]) ва кўриниш → эриш …;
 /// * [restLeft] — дамда: кўриниш бошлангунча қолган вақт (с); бошқа пайт 0.
-/// Масалан (run 30): 0–30 кўринади, 30–31 эрийди, 31–60 йўқ, 60–61 эриб киради, 61–70 кўринади, 70–71 эрийди,
-/// 71–100 йўқ, 100–101 эриб киради, 101–110 кўринади …
+/// Масалан (run 5, эга 2026-12-26): 0–5 кўринади, 5–6 эрийди, 6–15 йўқ, 15–16 эриб киради, 16–20 кўринади, 20–21 эрийди,
+/// 21–30 йўқ, 30–31 эриб киради, 31–35 кўринади …
 ({double opacity, bool resting, double restLeft}) homeCrowdCycleAt(double clock, {required double run}) {
   if (clock < run) return (opacity: 1.0, resting: false, restLeft: 0.0);
   final fade = _sec(kHomeCrowdFade);

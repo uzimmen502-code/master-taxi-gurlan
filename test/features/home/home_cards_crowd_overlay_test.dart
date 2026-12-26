@@ -1340,11 +1340,12 @@ void main() {
     });
   });
 
-  // Эга 2026-12-17: ҳар совуқ ишга тушишда одамчалар 30 с юради ва ~1 с да эрийди. Эга 2026-12-18 (12-17 даги «кейинги
-  // совуқ ишга тушишгача чиқмайди» ўрнига): кейин доим 30 с дам → эриб кириб 10 с кўринади → эрийди → 30 с дам → …;
+  // Эга 2026-12-17: ҳар совуқ ишга тушишда одамчалар юради ва ~1 с да эрийди. Эга 2026-12-18 (12-17 даги «кейинги
+  // совуқ ишга тушишгача чиқмайди» ўрнига): кейин доим дам → эриб кириб кўринади → эрийди → дам → …;
+  // эга 2026-12-26 «янги тартиб»: биринчи юриш 5 с (аввал 30), дам 10 с (аввал 30), кўриниш 5 с (аввал 10);
   // соат фақат кўриниб турганда юради (бошқа таб, фон, тур, экрандан чиққан — тўхтайди); саҳна тўхтаган жойидан
   // давом этади. Таб алмашиш, бош экран қайта қурилиши, фондан қайтиш даврни бошидан бошламайди.
-  group('совуқ ишга тушишда 30 с, кейин 30 с дам / 10 с кўриниш (эга 2026-12-17/18)', () {
+  group('совуқ ишга тушишда 5 с, кейин 10 с дам / 5 с кўриниш (эга 2026-12-26; давра — 2026-12-17/18)', () {
     setUp(debugResetHomeCrowdColdStart);
     tearDown(debugResetHomeCrowdColdStart);
     final fade = find.byKey(const ValueKey('home_crowd_overlay_fade'));
@@ -1379,89 +1380,89 @@ void main() {
 
     void lifecycle(WidgetTester t, AppLifecycleState s) => t.binding.handleAppLifecycleStateChanged(s);
 
-    test('давра жадвали: 0–30 кўринади, 31–60 йўқ, 61–70 кўринади, 71–100 йўқ, 101–110 кўринади', () {
-      ({double opacity, bool resting, double restLeft}) at(double c) => homeCrowdCycleAt(c, run: 30);
-      for (final c in [0.0, 10.0, 29.99]) {
+    test('давра жадвали: 0–5 кўринади, 6–15 йўқ, 16–20 кўринади, 21–30 йўқ, 31–35 кўринади', () {
+      ({double opacity, bool resting, double restLeft}) at(double c) => homeCrowdCycleAt(c, run: 5);
+      for (final c in [0.0, 2.0, 4.99]) {
         expect(at(c).opacity, 1, reason: '$c');
         expect(at(c).resting, isFalse, reason: '$c');
       }
-      expect(at(30.5).opacity, closeTo(0.5, 1e-9), reason: 'эрияпти');
-      expect(at(30.5).resting, isFalse);
-      for (final c in [31.0, 45.0, 59.99, 71.0, 85.0, 99.99, 111.0, 139.99]) {
+      expect(at(5.5).opacity, closeTo(0.5, 1e-9), reason: 'эрияпти');
+      expect(at(5.5).resting, isFalse);
+      for (final c in [6.0, 10.0, 14.99, 21.0, 25.0, 29.99, 36.0, 44.99]) {
         expect(at(c).opacity, 0, reason: '$c');
         expect(at(c).resting, isTrue, reason: '$c — дам');
       }
-      expect(at(31).restLeft, closeTo(29, 1e-9));
-      expect(at(45).restLeft, closeTo(15, 1e-9));
-      expect(at(60.5).opacity, closeTo(0.5, 1e-9), reason: 'эриб киряпти');
-      expect(at(60.5).resting, isFalse);
-      for (final c in [61.0, 65.0, 69.99, 101.0, 109.99, 141.0, 149.99]) {
+      expect(at(6).restLeft, closeTo(9, 1e-9));
+      expect(at(10).restLeft, closeTo(5, 1e-9));
+      expect(at(15.5).opacity, closeTo(0.5, 1e-9), reason: 'эриб киряпти');
+      expect(at(15.5).resting, isFalse);
+      for (final c in [16.0, 18.0, 19.99, 31.0, 34.99, 46.0, 49.99]) {
         expect(at(c).opacity, 1, reason: '$c — кўринади');
         expect(at(c).resting, isFalse, reason: '$c');
       }
-      expect(at(70.5).opacity, closeTo(0.5, 1e-9), reason: '10 с дан кейин эрийди');
-      expect(at(100.5).opacity, closeTo(0.5, 1e-9));
-      expect(at(110.5).opacity, closeTo(0.5, 1e-9));
+      expect(at(20.5).opacity, closeTo(0.5, 1e-9), reason: '5 с дан кейин эрийди');
+      expect(at(30.5).opacity, closeTo(0.5, 1e-9), reason: 'яна эриб киряпти');
+      expect(at(35.5).opacity, closeTo(0.5, 1e-9));
     });
 
-    testWidgets('30 с юради → эрийди → 30 с дам (тикер ва кадр йўқ) → 10 с кўринади → … доим', (t) async {
+    testWidgets('5 с юради → эрийди → 10 с дам (тикер ва кадр йўқ) → 5 с кўринади → … доим', (t) async {
       await t.pumpWidget(MaterialApp(home: home()));
       await t.pump();
       expect(paint, findsOneWidget, reason: 'ишга тушганда одамчалар бор');
       expect(opacity(t), 1);
-      await walk(t, 29.5);
+      await walk(t, 4.5);
       expect(paint, findsOneWidget);
-      expect(opacity(t), 1, reason: '29,5 с — ҳали тўлиқ');
+      expect(opacity(t), 1, reason: '4,5 с — ҳали тўлиқ');
       expect(t.binding.hasScheduledFrame, isTrue, reason: 'юраяпти');
-      await walk(t, 1.0); // 30,5 с
-      expect(opacity(t), closeTo(0.5, 0.01), reason: 'эрияпти (30 → 31 с)');
-      await walk(t, 0.75); // 31,25 с
-      expect(paint, findsNothing, reason: '31 с дан кейин — дам, қатлам йўқ');
+      await walk(t, 1.0); // 5,5 с
+      expect(opacity(t), closeTo(0.5, 0.01), reason: 'эрияпти (5 → 6 с)');
+      await walk(t, 0.75); // 6,25 с
+      expect(paint, findsNothing, reason: '6 с дан кейин — дам, қатлам йўқ');
       expect(fade, findsNothing);
       expect(find.text('sm'), findsOneWidget, reason: 'карточкалар жойида');
       expect(t.binding.hasScheduledFrame, isFalse, reason: 'дамда тикер тўхтаган — кадр чизилмайди');
       final frozen = debugHomeCrowdColdStartShown;
-      expect(frozen, closeTo(31.25, 0.01), reason: 'дам вақти ҳам соатга киради');
-      await walk(t, 28.5); // 59,75 с
-      expect(paint, findsNothing, reason: '31–60 с — йўқ');
+      expect(frozen, closeTo(6.25, 0.01), reason: 'дам вақти ҳам соатга киради');
+      await walk(t, 8.5); // 14,75 с
+      expect(paint, findsNothing, reason: '6–15 с — йўқ');
       expect(t.binding.hasScheduledFrame, isFalse);
-      await walk(t, 0.75); // 60,5 с
-      expect(paint, findsOneWidget, reason: '60 с — эриб киради');
+      await walk(t, 0.75); // 15,5 с
+      expect(paint, findsOneWidget, reason: '15 с — эриб киради');
       expect(opacity(t), closeTo(0.5, 0.01));
-      await walk(t, 0.75); // 61,25 с
-      expect(opacity(t), 1, reason: '61–70 с — кўринади');
+      await walk(t, 0.75); // 16,25 с
+      expect(opacity(t), 1, reason: '16–20 с — кўринади');
       expect(t.binding.hasScheduledFrame, isTrue, reason: 'юраяпти');
-      await walk(t, 8.5); // 69,75 с
+      await walk(t, 3.5); // 19,75 с
       expect(opacity(t), 1);
-      await walk(t, 0.75); // 70,5 с
-      expect(opacity(t), closeTo(0.5, 0.01), reason: '10 с дан кейин эрийди');
-      await walk(t, 0.75); // 71,25 с
-      expect(paint, findsNothing, reason: '71–100 с — дам');
+      await walk(t, 0.75); // 20,5 с
+      expect(opacity(t), closeTo(0.5, 0.01), reason: '5 с дан кейин эрийди');
+      await walk(t, 0.75); // 21,25 с
+      expect(paint, findsNothing, reason: '21–30 с — дам');
       expect(t.binding.hasScheduledFrame, isFalse);
-      await walk(t, 28.5); // 99,75 с
+      await walk(t, 8.5); // 29,75 с
       expect(paint, findsNothing);
-      await walk(t, 1.5); // 101,25 с
-      expect(paint, findsOneWidget, reason: '101–110 с — кўринади');
+      await walk(t, 1.5); // 31,25 с
+      expect(paint, findsOneWidget, reason: '31–35 с — кўринади');
       expect(opacity(t), 1);
-      await walk(t, 8.5); // 109,75 с
+      await walk(t, 3.5); // 34,75 с
       expect(opacity(t), 1);
-      await walk(t, 1.5); // 111,25 с
+      await walk(t, 1.5); // 36,25 с
       expect(paint, findsNothing, reason: 'яна дам');
-      expect(debugHomeCrowdColdStartShown, closeTo(111.25, 0.01));
+      expect(debugHomeCrowdColdStartShown, closeTo(36.25, 0.01));
       await t.pumpWidget(const SizedBox());
     });
 
     testWidgets('қайта кўринганда саҳна тўхтаган жойидан давом этади (бошидан эмас)', (t) async {
       await t.pumpWidget(MaterialApp(home: home()));
       await t.pump();
-      await walk(t, 30.75);
+      await walk(t, 5.75);
       final melted = scene(t);
-      expect(melted, closeTo(30.75, 0.01), reason: 'эриш пайтида ҳам юради');
-      await walk(t, 29.75); // 60,5 с — эриб киряпти
+      expect(melted, closeTo(5.75, 0.01), reason: 'эриш пайтида ҳам юради');
+      await walk(t, 9.75); // 15,5 с — эриб киряпти
       expect(paint, findsOneWidget);
-      expect(scene(t), closeTo(31.5, 0.01), reason: 'дамда саҳна турди: 31 с + 0,5 с');
-      await walk(t, 5); // 65,5 с
-      expect(scene(t), closeTo(36.5, 0.01));
+      expect(scene(t), closeTo(6.5, 0.01), reason: 'дамда саҳна турди: 6 с + 0,5 с');
+      await walk(t, 3); // 18,5 с
+      expect(scene(t), closeTo(9.5, 0.01));
       await t.pumpWidget(const SizedBox());
     });
 
@@ -1471,8 +1472,8 @@ void main() {
       ));
       await t.pump();
       expect(paint, findsNothing);
-      for (final step in [35.0, 30.0]) {
-        await walk(t, step); // 35 с (дам), 65 с (кўриниш пайти)
+      for (final step in [8.0, 10.0]) {
+        await walk(t, step); // 8 с (дам), 18 с (кўриниш пайти)
         expect(paint, findsNothing, reason: '$step');
         expect(t.binding.hasScheduledFrame, isFalse);
       }
@@ -1497,45 +1498,45 @@ void main() {
       ));
       await t.pump();
       // Таб алмашиш юриш пайтида — вақт ҳисобланмайди, қайтганда давом этади (яна бошидан эмас).
-      await walk(t, 10);
+      await walk(t, 2);
       enabled.value = false;
       await t.pump();
       await walk(t, 60);
-      expect(debugHomeCrowdColdStartShown, closeTo(10, 0.01), reason: 'бошқа табда вақт ҳисобланмайди');
+      expect(debugHomeCrowdColdStartShown, closeTo(2, 0.01), reason: 'бошқа табда вақт ҳисобланмайди');
       enabled.value = true;
       await t.pump();
       expect(paint, findsOneWidget);
-      // Бош экран қайта қурилди (янги қатлам) — ҳисоб давом этади, яна 30 с эмас.
+      // Бош экран қайта қурилди (янги қатлам) — ҳисоб давом этади, яна 5 с эмас.
       rebuild(() => gen++);
       await t.pump();
       expect(paint, findsOneWidget);
-      await walk(t, 21.25); // соат 31,25 с
-      expect(paint, findsNothing, reason: 'соат 31 с — дам');
-      await walk(t, 9); // соат 40,25 с
+      await walk(t, 4.25); // соат 6,25 с
+      expect(paint, findsNothing, reason: 'соат 6 с — дам');
+      await walk(t, 3); // соат 9,25 с
       enabled.value = false; // дам пайтида бошқа таб
       await t.pump();
       await walk(t, 60);
-      expect(debugHomeCrowdColdStartShown, closeTo(40.25, 0.01), reason: 'бошқа табда дам вақти ҳам ҳисобланмайди');
+      expect(debugHomeCrowdColdStartShown, closeTo(9.25, 0.01), reason: 'бошқа табда дам вақти ҳам ҳисобланмайди');
       expect(t.binding.hasScheduledFrame, isFalse, reason: 'бошқа табда тикер ҳам, соат ҳам йўқ');
       enabled.value = true; // бош экранга қайтди
       await t.pump();
       expect(paint, findsNothing, reason: 'дам давом этмоқда (бошидан бошланмайди)');
       rebuild(() => gen++); // бош экран қайта қурилди — янги қатлам ҳам дамда
       await t.pump();
-      await walk(t, 19.5); // соат 59,75 с
+      await walk(t, 5.5); // соат 14,75 с
       expect(paint, findsNothing);
-      await walk(t, 1.5); // соат 61,25 с
+      await walk(t, 1.5); // соат 16,25 с
       expect(paint, findsOneWidget, reason: 'дам тугади — кўринади');
       expect(opacity(t), 1);
-      await walk(t, 5); // соат 66,25 с
+      await walk(t, 2); // соат 18,25 с
       enabled.value = false; // кўриниш пайтида бошқа таб
       await t.pump();
       await walk(t, 30);
       enabled.value = true;
       await t.pump();
       expect(paint, findsOneWidget, reason: 'кўриниш ҳали тугамаган');
-      expect(debugHomeCrowdColdStartShown, closeTo(66.25, 0.01));
-      await walk(t, 5); // соат 71,25 с
+      expect(debugHomeCrowdColdStartShown, closeTo(18.25, 0.01));
+      await walk(t, 3); // соат 21,25 с
       expect(paint, findsNothing);
       await t.pumpWidget(const SizedBox());
     });
@@ -1550,17 +1551,17 @@ void main() {
         ),
       ));
       await t.pump();
-      await walk(t, 40); // соат 40 с — дам
+      await walk(t, 10); // соат 10 с — дам
       expect(paint, findsNothing);
       scroll.jumpTo(2000);
       await t.pump();
       await walk(t, 60);
-      expect(debugHomeCrowdColdStartShown, closeTo(40, 0.01), reason: 'экрандан чиққанда ҳисобланмайди');
+      expect(debugHomeCrowdColdStartShown, closeTo(10, 0.01), reason: 'экрандан чиққанда ҳисобланмайди');
       scroll.jumpTo(0);
       await t.pump();
-      await walk(t, 19.75); // соат 59,75 с
+      await walk(t, 4.75); // соат 14,75 с
       expect(paint, findsNothing);
-      await walk(t, 1.5); // соат 61,25 с
+      await walk(t, 1.5); // соат 16,25 с
       expect(paint, findsOneWidget);
       await t.pumpWidget(const SizedBox());
     });
@@ -1581,19 +1582,19 @@ void main() {
 
       await t.pumpWidget(MaterialApp(home: home()));
       await t.pump();
-      await walk(t, 10);
+      await walk(t, 2);
       await background();
-      expect(debugHomeCrowdColdStartShown, closeTo(10, 0.01), reason: 'фондаги 5 дақиқа ҳисобланмади');
-      expect(paint, findsOneWidget, reason: 'ҳали 20 с қолган — давом этади');
-      await walk(t, 21.25);
+      expect(debugHomeCrowdColdStartShown, closeTo(2, 0.01), reason: 'фондаги 5 дақиқа ҳисобланмади');
+      expect(paint, findsOneWidget, reason: 'ҳали 3 с қолган — давом этади');
+      await walk(t, 4.25);
       expect(paint, findsNothing, reason: 'дам');
       // Дамда фонга кетиб қайтди — қайта бошланмайди (бу совуқ ишга тушиш эмас), фондаги вақт дамга кирмайди.
       await background();
-      expect(debugHomeCrowdColdStartShown, closeTo(31.25, 0.01));
+      expect(debugHomeCrowdColdStartShown, closeTo(6.25, 0.01));
       await walk(t, 2);
       expect(paint, findsNothing, reason: 'фондан қайтиш қатламни қайтармайди');
       expect(t.binding.hasScheduledFrame, isFalse);
-      await walk(t, 27.5); // соат 60,75 с
+      await walk(t, 7.5); // соат 15,75 с
       expect(paint, findsOneWidget, reason: 'дам тугади');
       await t.pumpWidget(const SizedBox());
     });
@@ -1603,23 +1604,23 @@ void main() {
       addTearDown(hidden.dispose);
       await t.pumpWidget(MaterialApp(home: home(hidden: hidden)));
       await t.pump();
-      await walk(t, 5);
+      await walk(t, 2);
       hidden.value = true; // тур очилди
       await t.pump();
       expect(paint, findsNothing, reason: 'тур пайтида одамчалар йўқ');
       await walk(t, 60);
       hidden.value = false; // тур ёпилди
       await t.pump();
-      expect(paint, findsOneWidget, reason: 'тур ёпилгач қайтади (5 с юрган)');
-      expect(debugHomeCrowdColdStartShown, closeTo(5, 0.01));
-      await walk(t, 26.25);
-      expect(paint, findsNothing, reason: 'жами 31 с юрди — дам');
+      expect(paint, findsOneWidget, reason: 'тур ёпилгач қайтади (2 с юрган)');
+      expect(debugHomeCrowdColdStartShown, closeTo(2, 0.01));
+      await walk(t, 4.25);
+      expect(paint, findsNothing, reason: 'жами 6,25 с — дам');
       hidden.value = true; // дам пайтида тур
       await t.pump();
       await walk(t, 60);
       hidden.value = false;
       await t.pump();
-      expect(debugHomeCrowdColdStartShown, closeTo(31.25, 0.01), reason: 'тур пайти дамга кирмайди');
+      expect(debugHomeCrowdColdStartShown, closeTo(6.25, 0.01), reason: 'тур пайти дамга кирмайди');
       await t.pumpWidget(const SizedBox());
     });
 
@@ -1633,11 +1634,11 @@ void main() {
       await t.pumpWidget(const SizedBox());
     });
 
-    test('бош экран: биринчи юриш 30 с, эриш 1 с, дам 30 с, кўриниш 10 с (эга 2026-12-17/18)', () {
-      expect(kHomeCrowdColdStartRun, const Duration(seconds: 30));
+    test('бош экран: биринчи юриш 5 с, эриш 1 с, дам 10 с, кўриниш 5 с (эга 2026-12-26; аввал 30 / 30 / 10)', () {
+      expect(kHomeCrowdColdStartRun, const Duration(seconds: 5));
       expect(kHomeCrowdFade, const Duration(seconds: 1));
-      expect(kHomeCrowdRest, const Duration(seconds: 30));
-      expect(kHomeCrowdShow, const Duration(seconds: 10));
+      expect(kHomeCrowdRest, const Duration(seconds: 10));
+      expect(kHomeCrowdShow, const Duration(seconds: 5));
       final block = File('lib/features/home/widgets/home_markets_block.dart').readAsStringSync();
       expect(block.contains('runLimit: kHomeCrowdColdStartRun'), isTrue);
     });

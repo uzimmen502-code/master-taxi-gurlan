@@ -178,6 +178,18 @@ check('US1 фойдаланувчи созламаси: номаълум кал�
   assert.strictEqual(F.validateUserPatch({ pinnedNodeIds: Array.from({ length: 51 }, (_, i) => `n${i}`) }).ok, false);
   assert.deepStrictEqual(F.normalizeUserSettings(null), { bdMode: 'auto', bdDayOf: true, ceremonyMode: 'auto', msgPush: true, pinnedNodeIds: [] });
 });
+check('US2 setFamilySettings калити: илова `patch`, сервер `settings` — иккаласи қабул (эски ва янги иловалар)', () => {
+  // Симптом: илова {patch} юборади, сервер data.settings ўқирди → ҳар доим FAMILY_SETTINGS_INVALID.
+  assert.deepStrictEqual(F.userPatchInput({ patch: { msgPush: false } }), { msgPush: false });
+  assert.deepStrictEqual(F.userPatchInput({ settings: { msgPush: false } }), { msgPush: false });
+  assert.deepStrictEqual(F.userPatchInput({ settings: null, patch: { msgPush: false } }), { msgPush: false });
+  assert.strictEqual(F.validateUserPatch(F.userPatchInput({ patch: { msgPush: false } })).ok, true);
+  assert.strictEqual(F.validateUserPatch(F.userPatchInput({ patch: { msgPush: false } })).patch.msgPush, false);
+  assert.strictEqual(F.validateUserPatch(F.userPatchInput({})).ok, false);
+  assert.strictEqual(F.validateUserPatch(F.userPatchInput(null)).ok, false);
+  assert.strictEqual(F.validateUserPatch(F.userPatchInput({ settings: 'x' })).ok, false);
+  assert.strictEqual(F.validateUserPatch(F.userPatchInput({ patch: 'x' })).ok, false);
+});
 check('ER1 ҳамма хато кодида 3 тил бўш эмас', () => {
   for (const [k, v] of Object.entries(F.ERRORS)) {
     assert.ok(v[1] && v[2] && v[3], k);

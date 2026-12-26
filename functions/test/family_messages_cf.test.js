@@ -231,6 +231,16 @@ async function main() {
     await runJobs(mid);
   });
 
+  await check('US2 setFamilySettings: илова `patch` калити ҳам сақланади (эски/жорий иловалар); `settings` ҳам ишлайди; бўш/нотўғри — рад', async () => {
+    const r1 = await call('setFamilySettings', { patch: { msgPush: false } }, W);
+    assert.strictEqual(r1.ok, true);
+    assert.strictEqual(r1.settings.msgPush, false);
+    const r2 = await call('setFamilySettings', { settings: { msgPush: true } }, W);
+    assert.strictEqual(r2.settings.msgPush, true);
+    await expectCode(call('setFamilySettings', {}, W), 'FAMILY_SETTINGS_INVALID');
+    await expectCode(call('setFamilySettings', { patch: 'x' }, W), 'FAMILY_SETTINGS_INVALID');
+  });
+
   await check('M8 mute: W msgPush:false — сана ўзгариши push йўқ (Хабарлар\'да бор); бекор — барибир push', async () => {
     await call('setFamilySettings', { settings: { msgPush: false } }, W);
     // M6'даги ўзгариш push'идан бир соат ўтган деб (M5 соатлик чегараси — M15 алоҳида текширади).

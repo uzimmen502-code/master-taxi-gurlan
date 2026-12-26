@@ -447,7 +447,7 @@ function makeReportWholesaleDeliveryFailed(deps) {
           // Hamyon (ega, 2026-11-01): pul sababga bog'liq — eski APK (sababsiz) va «бошқа» qabul qilinmaydi.
           if (legacy) throw fail('invalid-argument', 'Sababni tanlang', 'reason_required', { allowed: WALLET_REASONS });
           if (!WALLET_REASONS.includes(reasonCode)) {
-            throw fail('invalid-argument', 'Hamyon buyurtmasida aniq sabab tanlanadi', 'reason_not_allowed_wallet', { allowed: WALLET_REASONS });
+            throw fail('invalid-argument', 'Hisobdan to\'langan buyurtmada aniq sabab tanlanadi', 'reason_not_allowed_wallet', { allowed: WALLET_REASONS });
           }
         }
         if (!parcelWith(ship, lastLeg, callerId)) throw fail('failed-precondition', 'Posilka sizda emas', 'parcel_not_in_hand');

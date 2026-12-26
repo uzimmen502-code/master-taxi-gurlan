@@ -157,11 +157,11 @@ const bal = async (uid) => (await db.collection('users').doc(uid).get()).data().
       const e = await rejects(wdReq(), 'failed-precondition');
       assert.strictEqual((e.details || {}).code, 'KYC_BIRTH_DATE_REQUIRED');
       const m = (e.details || {}).messages || {};
-      assert.strictEqual(m.uz_Cyrl, 'Пул ечиш учун туғилган кунингизни киритинг');
-      assert.strictEqual(m.uz_Latn, 'Pul yeçiş uçun tuğilgan kuningizni kiriting');
-      assert.strictEqual(m.ru, 'Для вывода денег укажите дату рождения');
-      // Eski APK: lotincha «Pul…» — «kutilayotgan ariza» (kirill) yoki «Avval…» deb noto'g'ri talqin qilinmaydi.
-      assert.ok(e.message.startsWith('Pul'), e.message);
+      assert.strictEqual(m.uz_Cyrl, 'Қолдиқни қайтариш учун туғилган кунингизни киритинг');
+      assert.strictEqual(m.uz_Latn, 'Qoldiqni qaytariş uçun tuğilgan kuningizni kiriting');
+      assert.strictEqual(m.ru, 'Для возврата остатка укажите дату рождения');
+      // Eski APK: lotincha matn — «kutilayotgan ariza» (kirill) yoki «Avval…»/«Yetarli…» deb noto'g'ri talqin qilinmaydi.
+      assert.ok(e.message.startsWith('Qoldiqni qaytariş') && !/^(Avval|Yetarli)/.test(e.message), e.message);
       assert.ok(!/[Ѐ-ӿ]/.test(e.message), 'xabar kirillsiz bo\'lsin');
       assert.strictEqual((await db.collection('wallet_withdraw_requests').get()).size, 0);
       assert.strictEqual(await bal(USER), 100000);

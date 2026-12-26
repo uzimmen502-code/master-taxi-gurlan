@@ -168,13 +168,13 @@ function attachTelegramWalletBot(exports, deps) {
 
     if (tgChat) {
       await tgSend(tgChat,
-          `✅ Ҳамёнга <b>+${amount}</b> сўм тушди.\nСўров: <code>${requestId}</code>` +
+          `✅ Ҳисобга <b>+${amount}</b> сўм тушди.\nСўров: <code>${requestId}</code>` +
           (auto ? '\n(авто тасдиқ)' : ''));
     }
     try {
       await notifyUserInApp({
         userId: uid,
-        title: 'Ҳамён тўлдирилди',
+        title: 'Ҳисоб тўлдирилди',
         body: `+${amount} сўм (Telegram)`,
         category: 'wallet',
         source: 'wallet_telegram_topup',
@@ -370,7 +370,7 @@ function attachTelegramWalletBot(exports, deps) {
         if (pc && pc.next < 0) {
           throw new functions.https.HttpsError(
               'failed-precondition',
-              'Hamyon yetarli emas (manfiy taqiqlangan)');
+              'Hisobda yetarli emas (manfiy taqiqlangan)');
         }
       },
       precheck: approval
@@ -460,14 +460,14 @@ function attachTelegramWalletBot(exports, deps) {
 
     if (tgChat) {
       await tgSend(tgChat, markPaid
-          ? `💸 Ечиш тасдиқланди ва тўланди: <b>${amount}</b> сўм.`
-          : (`✅ Ечиш тасдиқланди: <b>${amount}</b> сўм. Тўлов йўналтирилади.`
+          ? `💸 Қолдиқни қайтариш тасдиқланди ва тўланди: <b>${amount}</b> сўм.`
+          : (`✅ Қолдиқни қайтариш тасдиқланди: <b>${amount}</b> сўм. Тўлов йўналтирилади.`
               + (auto ? '\n(авто тасдиқ)' : '')));
     }
     try {
       await notifyUserInApp({
         userId: uid,
-        title: 'Ечиш тасдиқланди',
+        title: 'Қайтариш тасдиқланди',
         body: `${amount} сўм` + (auto ? ' (авто)' : ''),
         category: 'wallet',
         source: auto ? 'wallet_withdraw_auto' : 'wallet_withdraw',
@@ -680,7 +680,7 @@ function attachTelegramWalletBot(exports, deps) {
     if (!pending.empty) {
       throw new functions.https.HttpsError(
           'failed-precondition',
-          'Аллақачон кутилаётган ечиш аризаси бор');
+          'Аллақачон кутилаётган қайтариш аризаси бор');
     }
 
     const ref = db.collection(WITHDRAW_COL).doc();
@@ -710,7 +710,7 @@ function attachTelegramWalletBot(exports, deps) {
     try {
       await notifyUserInApp({
         userId: uid,
-        title: 'Ечиш аризаси',
+        title: 'Қайтариш аризаси',
         body: `${amount} сўм — админ текширувида`,
         category: 'wallet',
         source: 'wallet_app_withdraw',
@@ -1049,7 +1049,7 @@ function attachTelegramWalletBot(exports, deps) {
       });
       if (!out.idempotent && out.tgChat) {
         try {
-          await tgSend(out.tgChat, `💸 Ечиш тўланди: <b>${Math.trunc(Number(out.amount || 0))}</b> сўм.`);
+          await tgSend(out.tgChat, `💸 Қолдиқ қайтарилди: <b>${Math.trunc(Number(out.amount || 0))}</b> сўм.`);
         } catch (_) { /* ignore */ }
       }
       return { idempotent: out.idempotent };
@@ -1182,7 +1182,7 @@ function attachTelegramWalletBot(exports, deps) {
         });
         if (!marked) return { ok: true, status: 'paid', idempotent: true };
         if (tgChat) {
-          await tgSend(tgChat, `💸 Ечиш тўланди: <b>${amount}</b> сўм.`);
+          await tgSend(tgChat, `💸 Қолдиқ қайтарилди: <b>${amount}</b> сўм.`);
         }
         return { ok: true, status: 'paid' };
       }
@@ -1212,12 +1212,12 @@ function attachTelegramWalletBot(exports, deps) {
     if (claim.rejected) {
       if (tgChat) {
         await tgSend(tgChat,
-            `❌ Ечиш рад этилди (${amount} сўм).\n${rejectReason || ''}`.trim());
+            `❌ Қайтариш аризаси рад этилди (${amount} сўм).\n${rejectReason || ''}`.trim());
       }
       try {
         await notifyUserInApp({
           userId: uid,
-          title: 'Ечиш рад этилди',
+          title: 'Қайтариш рад этилди',
           body: `${amount} сўм. ${rejectReason || ''}`.trim(),
           category: 'wallet',
           source: 'wallet_withdraw',
@@ -1335,7 +1335,7 @@ function attachTelegramWalletBot(exports, deps) {
   async function cmdStart(chatId, tgUser, startPayload) {
     const settings = await loadBotSettings();
     if (!settings.enabled) {
-      await tgSend(chatId, '⏸ Ҳамён боти вақтинча ўчиқ.');
+      await tgSend(chatId, '⏸ Ҳисоб-китоб боти вақтинча ўчиқ.');
       return;
     }
     if (startPayload && String(startPayload).startsWith('link_')) {
@@ -1359,7 +1359,7 @@ function attachTelegramWalletBot(exports, deps) {
       const depUid = await resolveUidByTelegram(tgUser.id);
       if (!depUid) {
         await tgSend(chatId,
-            'Аввал ҳамённи боғланг: иловада Ҳамён → «Ҳамённи тўлдириш» тугмасини босинг.');
+            'Аввал ҳисобни боғланг: иловада Ҳисоб-китоб → «Ҳисобни тўлдириш» тугмасини босинг.');
         return;
       }
       await startDeposit(chatId, tgUser, depUid, depositAmount, settings);
@@ -1368,16 +1368,16 @@ function attachTelegramWalletBot(exports, deps) {
     const uid = await resolveUidByTelegram(tgUser.id);
     if (!uid) {
       await tgSend(chatId,
-          '👋 <b>AVA ҳамён боти</b>\n\n' +
-          'Иловадаги Кошелёк → «Ҳамённи тўлдириш» тугмасини босинг.\n' +
+          '👋 <b>AVA ҳисоб-китоб боти</b>\n\n' +
+          'Иловадаги Ҳисоб-китоб → «Ҳисобни тўлдириш» тугмасини босинг.\n' +
           'Бот ўзи боғланади. Қўлда: <code>/link 123456</code>');
       return;
     }
     await tgSend(chatId,
         '✅ Аккаунт боғланган.\n\n' +
         'Командалар:\n' +
-        '/deposit — ҳамён тўлдириш\n' +
-        '/withdraw — ечиш аризаси\n' +
+        '/deposit — ҳисобни тўлдириш\n' +
+        '/withdraw — қолдиқни қайтариш аризаси\n' +
         '/balance — баланс\n' +
         '/history — тариx\n' +
         '/status — охирги сўров\n' +
@@ -1471,7 +1471,7 @@ function attachTelegramWalletBot(exports, deps) {
     }
     if (res.otherWallet) {
       await tgSend(chatId,
-          '❌ Бу Telegram бошқа ҳамёнга боғланган. Админга мурожаат қилинг.');
+          '❌ Бу Telegram бошқа ҳисобга боғланган. Админга мурожаат қилинг.');
       return;
     }
     const uid = res.uid;
@@ -1762,7 +1762,7 @@ function attachTelegramWalletBot(exports, deps) {
     }
 
     await tgSend(chatId,
-        '📎 Чек қабул қилинди. Админ текширгач ҳамёнга тушади.\n' +
+        '📎 Чек қабул қилинди. Админ текширгач ҳисобга тушади.\n' +
         `/status — ҳолатни кўриш`);
     await notifyFinanceQueue({ kind: 'topup', requestId, amount: req.amount });
   }
@@ -1778,7 +1778,7 @@ function attachTelegramWalletBot(exports, deps) {
     if (!amount) {
       await setSession(tgUser.id, { expect: 'withdraw_amount' });
       await tgSend(chatId,
-          `💸 Ечиш суммасини юборинг (макс ${settings.maxWithdraw.toLocaleString('uz-UZ')}):`);
+          `💸 Қайтариладиган суммани юборинг (макс ${settings.maxWithdraw.toLocaleString('uz-UZ')}):`);
       return;
     }
     await createWithdrawRequest(chatId, tgUser, uid, amount, settings);
@@ -1808,7 +1808,7 @@ function attachTelegramWalletBot(exports, deps) {
       await assertNotDeviceTrustLimited(uid);
     } catch (e) {
       await tgSend(chatId,
-          '⏳ Янги қурилма тасдиқланганига 24 соат бўлмади — пул ечиш вақтинча ёпиқ.');
+          '⏳ Янги қурилма тасдиқланганига 24 соат бўлмади — қолдиқни қайтариш вақтинча ёпиқ.');
       return;
     }
     // Ilova bilan bir xil darvoza (ega 2026-12-06): tasdiqlanmagan raqam — avval «Рақамни юбориш».
@@ -1844,7 +1844,7 @@ function attachTelegramWalletBot(exports, deps) {
         ? `\n(Авто лимит: ${settings.withdrawAutoLimit.toLocaleString('uz-UZ')} сўм — ортиқча сумма админ текширувида)`
         : '';
     await tgSend(chatId,
-        `📤 Ечиш аризаси қабул қилинди.\n` +
+        `📤 Қайтариш аризаси қабул қилинди.\n` +
         `Сумма: <b>${amount}</b> сўм\n` +
         `ID: <code>${ref.id}</code>\n` +
         `Админ тасдиғидан кейин тўланади.` + autoHint);
@@ -1874,7 +1874,7 @@ function attachTelegramWalletBot(exports, deps) {
     }
     if (!wd.empty) {
       const x = wd.docs[0].data();
-      lines.push(`Ечиш: ${x.status} · ${x.amount} сўм · ${wd.docs[0].id}`);
+      lines.push(`Қайтариш: ${x.status} · ${x.amount} сўм · ${wd.docs[0].id}`);
     }
     await tgSend(chatId, lines.length ? lines.join('\n') : 'Сўров йўқ.');
   }

@@ -38,12 +38,13 @@ const MESSAGES = Object.freeze({
     uz_Latn: 'Bu amal uçun raqamingizni Telegram orqali tasdiqlang: «Raqamni Telegram orqali tasdiqlaş» tugmasini bosing.',
     ru: 'Для этого действия подтвердите номер через Telegram: нажмите «Подтвердить номер через Telegram».',
   },
-  // Pul yechish: matn LOTINCHA va «Pul…» bilan boshlanadi — eski APK `message`ni shunday ko'rsatadi
-  // (wallet_topup_support WITHDRAW_BIRTH_DATE kabi; kirill matnni eski APK «kutilayotgan ariza» deb talqin qiladi).
+  // Qoldiqni qaytarish (2026-12-26: «pul yechish» -> «qoldiqni qaytarish», ega lug'ati): `message` LOTINCHA,
+  // kirillsiz va «Avval…»/«Yetarli…» bilan boshlanmaydi — eski APK kirill matnni «kutilayotgan ariza» deb talqin
+  // qiladi (wallet_topup_support WITHDRAW_BIRTH_DATE kabi).
   PHONE_NOT_VERIFIED_WITHDRAW: {
-    uz_Cyrl: 'Пул ечиш учун рақамингизни Telegram орқали тасдиқланг: «Рақамни Telegram орқали тасдиқлаш».',
-    uz_Latn: 'Pul yeçiş uçun raqamingizni Telegram orqali tasdiqlang: «Raqamni Telegram orqali tasdiqlaş».',
-    ru: 'Для вывода денег подтвердите номер через Telegram: «Подтвердить номер через Telegram».',
+    uz_Cyrl: 'Қолдиқни қайтариш учун рақамингизни Telegram орқали тасдиқланг: «Рақамни Telegram орқали тасдиқлаш».',
+    uz_Latn: 'Qoldiqni qaytariş uçun raqamingizni Telegram orqali tasdiqlang: «Raqamni Telegram orqali tasdiqlaş».',
+    ru: 'Для возврата остатка подтвердите номер через Telegram: «Подтвердить номер через Telegram».',
   },
 });
 

@@ -55,7 +55,7 @@ const T = Object.freeze({
   orders_none: ['Ҳозир фаол буюртма йўқ', "Hozir faol buyurtma yöq", 'Сейчас нет активных заказов'],
   sm_title: ['Супермаркетда: «{q}»', 'Supermarketda: «{q}»', 'В супермаркете: «{q}»'],
   sm_partial: ['Аниқ мос топилмади — яқинлари', 'Aniq mos topilmadi — yaqinlari', 'Точных совпадений нет — похожие'],
-  sm_weighed: ['Тортиладиган маҳсулот: якуний нарх тортилгандан кейин (ортиқчаси ҳамёнга қайтади)', 'Tortiladigan mahsulot: yakuniy narx tortilgandan keyin (ortiqçasi hamyonga qaytadi)', 'Весовой товар: итог после взвешивания (излишек вернётся в кошелёк)'],
+  sm_weighed: ['Тортиладиган маҳсулот: якуний нарх тортилгандан кейин (ортиқчаси ҳисобга қайтади)', 'Tortiladigan mahsulot: yakuniy narx tortilgandan keyin (ortiqçasi hisobga qaytadi)', 'Весовой товар: итог после взвешивания (излишек вернётся на баланс)'],
   sm_stock_low: ['Шунча миқдор ҳозир йўқ', 'Şunça miqdor hozir yöq', 'Такого количества сейчас нет'],
   line_goods: ['Маҳсулот', 'Mahsulot', 'Товар'],
   line_delivery: ['Етказиш', 'Yetkaziş', 'Доставка'],

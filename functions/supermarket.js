@@ -90,14 +90,14 @@ const SHORTAGE_NONE_TEXT = Object.freeze({
 // Эга қарори 2026-12-03: охирги (етишмаган) маҳсулот олиб ташланса — буюртма бекор, тўлиқ қайтим; 30 дақиқада жавоб
 // келмаса — тизим маҳсулотни олиб ташлайди, пул қайтади («Автомат олиб ташлаш»).
 const SHORTAGE_TIMEOUT_TEXT = Object.freeze({
-  uz_Cyrl: { title: 'Маҳсулот буюртмадан олинди', body: '30 дақиқада жавоб келмади: «{name}» буюртмадан олинди. {refund} сўм ҳамёнингизга қайтарилди. Қолган маҳсулотлар етказилади.' },
-  uz_Latn: { title: 'Mahsulot buyurtmadan olindi', body: '30 daqiqada javob kelmadi: «{name}» buyurtmadan olindi. {refund} söm hamyoningizga qaytarildi. Qolgan mahsulotlar yetkaziladi.' },
-  ru: { title: 'Товар удалён из заказа', body: 'Ответа не было 30 минут: «{name}» удалён из заказа. {refund} сум возвращено в кошелёк. Остальные товары доставим.' },
+  uz_Cyrl: { title: 'Маҳсулот буюртмадан олинди', body: '30 дақиқада жавоб келмади: «{name}» буюртмадан олинди. {refund} сўм ҳисобингизга қайтарилди. Қолган маҳсулотлар етказилади.' },
+  uz_Latn: { title: 'Mahsulot buyurtmadan olindi', body: '30 daqiqada javob kelmadi: «{name}» buyurtmadan olindi. {refund} söm hisobingizga qaytarildi. Qolgan mahsulotlar yetkaziladi.' },
+  ru: { title: 'Товар удалён из заказа', body: 'Ответа не было 30 минут: «{name}» удалён из заказа. {refund} сум возвращено на баланс. Остальные товары доставим.' },
 });
 const SHORTAGE_CANCEL_TEXT = Object.freeze({
-  uz_Cyrl: { title: 'Буюртма бекор қилинди', body: 'Маҳсулот етишмагани сабабли буюртма бекор қилинди. {refund} сўм ҳамёнингизга қайтарилди.' },
-  uz_Latn: { title: 'Buyurtma bekor qilindi', body: 'Mahsulot yetişmagani sababli buyurtma bekor qilindi. {refund} söm hamyoningizga qaytarildi.' },
-  ru: { title: 'Заказ отменён', body: 'Заказ отменён из-за нехватки товара. {refund} сум возвращено в кошелёк.' },
+  uz_Cyrl: { title: 'Буюртма бекор қилинди', body: 'Маҳсулот етишмагани сабабли буюртма бекор қилинди. {refund} сўм ҳисобингизга қайтарилди.' },
+  uz_Latn: { title: 'Buyurtma bekor qilindi', body: 'Mahsulot yetişmagani sababli buyurtma bekor qilindi. {refund} söm hisobingizga qaytarildi.' },
+  ru: { title: 'Заказ отменён', body: 'Заказ отменён из-за нехватки товара. {refund} сум возвращено на баланс.' },
 });
 const SHORTAGE_TEXT = Object.freeze({
   uz_Cyrl: { title: 'Буюртмада битта маҳсулот етишмаяпти', body: '«{name}» етарли эмас. 30 дақиқа ичида алмаштириш, миқдорни камайтириш ёки олиб ташлашни танланг. Жавоб бўлмаса, маҳсулот олиб ташланади ва пули қайтади.' },
@@ -191,7 +191,7 @@ const MSG = Object.freeze({
   QTY_STEP_INVALID: ['Миқдор нотўғри.', "Miqdor notöğri.", 'Неверное количество.'],
   PRICE_MISSING: ['Маҳсулот нархи белгиланмаган.', 'Mahsulot narxi belgilanmagan.', 'У товара нет цены.'],
   DUPLICATE_ITEM: ['Маҳсулот саватда икки марта.', 'Mahsulot savatda ikki marta.', 'Товар в корзине дважды.'],
-  INSUFFICIENT_BALANCE: ['Ҳамёнда маблағ етарли эмас. Ҳамённи тўлдиринг.', "Hamyonda mablağ yetarli emas. Hamyonni töldiring.", 'Недостаточно средств в кошельке. Пополните кошелёк.'],
+  INSUFFICIENT_BALANCE: ['Ҳисобда маблағ етарли эмас. Ҳисобни тўлдиринг.', "Hisobda mablağ yetarli emas. Hisobni töldiring.", 'Недостаточно средств на балансе. Пополните баланс.'],
   USER_NOT_FOUND: ['Ҳисоб топилмади.', 'Hisob topilmadi.', 'Аккаунт не найден.'],
   ORDER_NOT_FOUND: ['Буюртма топилмади.', 'Buyurtma topilmadi.', 'Заказ не найден.'],
   ORDER_NOT_SUPERMARKET: ['Бу супермаркет буюртмаси эмас.', 'Bu supermarket buyurtmasi emas.', 'Это не заказ супермаркета.'],
@@ -215,7 +215,7 @@ const MSG = Object.freeze({
   TARIFF_NOT_CONFIGURED: ['Етказиш нархи ҳали созланмаган. Кейинроқ уриниб кўринг.', 'Yetkaziş narxi hali sozlanmagan. Keyinroq urinib köring.', 'Стоимость доставки ещё не настроена. Попробуйте позже.'],
   INTERNAL: ['Амални бажариб бўлмади. Қайта уриниб кўринг.', "Amalni bajarib bölmadi. Qayta urinib köring.", 'Не удалось выполнить. Попробуйте ещё раз.'],
   // 2-босқич: етишмовчилик (эга 2026-11-21)
-  INSUFFICIENT_FUNDS: ['Алмаштириш учун ҳамёнда маблағ етарли эмас. Ҳамённи тўлдиринг ёки бошқа вариантни танланг.', "Almaştiriş uçun hamyonda mablağ yetarli emas. Hamyonni töldiring yoki boşqa variantni tanlang.", 'Для замены недостаточно средств в кошельке. Пополните кошелёк или выберите другой вариант.'],
+  INSUFFICIENT_FUNDS: ['Алмаштириш учун ҳисобда маблағ етарли эмас. Ҳисобни тўлдиринг ёки бошқа вариантни танланг.', "Almaştiriş uçun hisobda mablağ yetarli emas. Hisobni töldiring yoki boşqa variantni tanlang.", 'Для замены недостаточно средств на балансе. Пополните баланс или выберите другой вариант.'],
   LINE_SHORTAGE_PENDING: ['Бу маҳсулот бўйича мижоз жавоби кутилмоқда.', "Bu mahsulot böyiça mijoz javobi kutilmoqda.", 'По этому товару ожидается ответ клиента.'],
   LINE_NO_SHORTAGE: ['Бу маҳсулот бўйича савол йўқ.', "Bu mahsulot böyiça savol yöq.", 'По этому товару нет вопроса.'],
   LINE_SHORTAGE_RESOLVED: ['Бу маҳсулот бўйича жавоб аллақачон берилган.', "Bu mahsulot böyiça javob allaqaçon berilgan.", 'Ответ по этому товару уже дан.'],
@@ -2853,9 +2853,9 @@ function attachSupermarket(exportsObj, deps) {
   // якуний сумма ушланганидан ошса — фарқни AVA қоплайди (smCapDiscount) → «қўшимча пул олинмади».
   const WEIGH_DONE_TEXT = Object.freeze({
     refund: {
-      uz_Cyrl: { title: 'Маҳсулотлар тортилди', body: 'Якуний сумма: {total} сўм. {refund} сўм ҳамёнингизга қайтарилди.' },
-      uz_Latn: { title: 'Mahsulotlar tortildi', body: 'Yakuniy summa: {total} söm. {refund} söm hamyoningizga qaytarildi.' },
-      ru: { title: 'Товары взвешены', body: 'Итоговая сумма: {total} сум. {refund} сум возвращено в кошелёк.' },
+      uz_Cyrl: { title: 'Маҳсулотлар тортилди', body: 'Якуний сумма: {total} сўм. {refund} сўм ҳисобингизга қайтарилди.' },
+      uz_Latn: { title: 'Mahsulotlar tortildi', body: 'Yakuniy summa: {total} söm. {refund} söm hisobingizga qaytarildi.' },
+      ru: { title: 'Товары взвешены', body: 'Итоговая сумма: {total} сум. {refund} сум возвращено на баланс.' },
     },
     covered: {
       uz_Cyrl: { title: 'Маҳсулотлар тортилди', body: 'Якуний сумма: {total} сўм. Вазн бироз кўп чиқди — қўшимча пул олинмади.' },
@@ -2959,9 +2959,9 @@ function attachSupermarket(exportsObj, deps) {
       try {
         const lang = normalizeLang(await langOfPhone(db, out.userId));
         const texts = {
-          uz_Cyrl: { title: 'Буюртмадан маҳсулот олинди', body: `Битта маҳсулот ҳозир йўқ. ${out.refund} сўм ҳамёнингизга қайтарилди.` },
-          uz_Latn: { title: 'Buyurtmadan mahsulot olindi', body: `Bitta mahsulot hozir yöq. ${out.refund} söm hamyoningizga qaytarildi.` },
-          ru: { title: 'Товар удалён из заказа', body: `Одного товара сейчас нет. ${out.refund} сум возвращено в кошелёк.` },
+          uz_Cyrl: { title: 'Буюртмадан маҳсулот олинди', body: `Битта маҳсулот ҳозир йўқ. ${out.refund} сўм ҳисобингизга қайтарилди.` },
+          uz_Latn: { title: 'Buyurtmadan mahsulot olindi', body: `Bitta mahsulot hozir yöq. ${out.refund} söm hisobingizga qaytarildi.` },
+          ru: { title: 'Товар удалён из заказа', body: `Одного товара сейчас нет. ${out.refund} сум возвращено на баланс.` },
         };
         const msg = texts[lang] || texts.uz_Cyrl;
         await notifyUserInApp({

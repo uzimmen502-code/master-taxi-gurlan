@@ -696,7 +696,7 @@ function attachWholesaleOrders(exportsObj, deps) {
           if (sellerLedger && sellerLedger.pcPrev < sellerFeeHold) throw no('seller_balance_insufficient');
         }
         if (!noMoney && !legacyCard && ledger.pcPrev < buyerHold) {
-          throw fail('failed-precondition', 'Hamyonda mablag\' yetarli emas', 'insufficient_balance', {
+          throw fail('failed-precondition', 'Hisobda mablag\' yetarli emas', 'insufficient_balance', {
             required: buyerHold, balance: ledger.pcPrev,
           });
         }
@@ -3770,7 +3770,7 @@ function attachWholesaleOrders(exportsObj, deps) {
   // ── XARIDOR QARZINI HAMYONDAN TO'LASH (ega CONFIRMED 2026-11-15, A varianti; `buyerDebtPayKey` izohi) ──
   const DEBT_ADMIN_ROLES = Object.freeze(['admin', 'superadmin']);
   const DEBT_ADMIN_LIMIT = 20;
-  const insufficient = (amount, balance) => fail('failed-precondition', 'Hamyonda mablag\' yetarli emas', 'insufficient_balance', {
+  const insufficient = (amount, balance) => fail('failed-precondition', 'Hisobda mablag\' yetarli emas', 'insufficient_balance', {
     amount, balance: isInt(balance) ? balance : 0,
   });
   const debtAnomaly = (orderId, code, extra) => {

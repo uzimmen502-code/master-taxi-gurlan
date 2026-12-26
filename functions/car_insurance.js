@@ -155,7 +155,7 @@ const TEXT = Object.freeze({
   REQUEST_NOT_FOUND: ['Ариза топилмади.', 'Ariza topilmadi.', 'Заявка не найдена.'],
   REQUEST_CLOSED: ['Ариза ёпилган.', 'Ariza yopilgan.', 'Заявка закрыта.'],
   INVALID_TRANSITION: ['Бу амални ҳозир бажариб бўлмайди.', "Bu amalni hozir bajarib bölmaydi.", 'Это действие сейчас недоступно.'],
-  INSUFFICIENT_BALANCE: ['Ҳамёнда маблағ етарли эмас. Ҳамённи тўлдиринг.', "Hamyonda mablağ yetarli emas. Hamyonni töldiring.", 'Недостаточно средств в кошельке. Пополните кошелёк.'],
+  INSUFFICIENT_BALANCE: ['Ҳисобда маблағ етарли эмас. Ҳисобни тўлдиринг.', "Hisobda mablağ yetarli emas. Hisobni töldiring.", 'Недостаточно средств на балансе. Пополните баланс.'],
   CAMPAIGN_OFF: ['Бу таклиф ҳозирча мавжуд эмас.', 'Bu taklif hozirça mavjud emas.', 'Это предложение пока недоступно.'],
   OPTION_OFF: ['Бу танлов ҳозирча мавжуд эмас.', 'Bu tanlov hozirça mavjud emas.', 'Этот вариант пока недоступен.'],
   PLATE_ALREADY_ENROLLED: ['Бу машина аллақачон рўйхатдан ўтган.', "Bu maşina allaqaçon röyxatdan ötgan.", 'Этот автомобиль уже зарегистрирован.'],

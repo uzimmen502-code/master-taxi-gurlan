@@ -246,7 +246,7 @@ function attachRelayEscrow(exports, deps) {
       return { shipmentId, paymentStatus: 'escrow_funded', amount, idempotent: res.idempotent === true };
     } catch (e) {
       if (e && e.reason === 'insufficient') {
-        throw err('failed-precondition', 'Hamyonda mablag\' yetarli emas', { reason: 'insufficient', shortfall: e.shortfall, amount });
+        throw err('failed-precondition', 'Hisobda mablag\' yetarli emas', { reason: 'insufficient', shortfall: e.shortfall, amount });
       }
       if (e && e.reason) throw err('failed-precondition', 'To\'lab bo\'lmaydi', { reason: e.reason, status: e.status, paymentStatus: e.paymentStatus });
       throw e;

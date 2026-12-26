@@ -42,14 +42,14 @@ const MESSAGES = {
     ru: { title: 'Продавец принял заказ', body: '{product} × {qty}. Доставка готовится — следите за статусом на странице заказа.' },
   },
   ws_seller_rejected_buyer: {
-    uz_Cyrl: { title: 'Сотувчи буюртмани рад этди', body: '{product} × {qty}. Буюртма бекор қилинди. Ҳамёндан тўлаган бўлсангиз, пул ҳамёнингизга қайтарилади.' },
-    uz_Latn: { title: 'Sotuvçi buyurtmani rad etdi', body: '{product} × {qty}. Buyurtma bekor qilindi. Hamyondan tölagan bölsangiz, pul hamyoningizga qaytariladi.' },
-    ru: { title: 'Продавец отклонил заказ', body: '{product} × {qty}. Заказ отменён. Если вы оплатили из кошелька, деньги вернутся в кошелёк.' },
+    uz_Cyrl: { title: 'Сотувчи буюртмани рад этди', body: '{product} × {qty}. Буюртма бекор қилинди. Ҳисобдан тўлаган бўлсангиз, пул ҳисобингизга қайтарилади.' },
+    uz_Latn: { title: 'Sotuvçi buyurtmani rad etdi', body: '{product} × {qty}. Buyurtma bekor qilindi. Hisobdan tölagan bölsangiz, pul hisobingizga qaytariladi.' },
+    ru: { title: 'Продавец отклонил заказ', body: '{product} × {qty}. Заказ отменён. Если вы оплатили с баланса, деньги вернутся на баланс.' },
   },
   ws_seller_timeout_buyer: {
-    uz_Cyrl: { title: 'Буюртма бекор бўлди', body: '{product} × {qty}. Сотувчи белгиланган муддатда жавоб бермади. Ҳамёндан тўлаган бўлсангиз, пул ҳамёнингизга қайтарилади.' },
-    uz_Latn: { title: 'Buyurtma bekor böldi', body: '{product} × {qty}. Sotuvçi belgilangan muddatda javob bermadi. Hamyondan tölagan bölsangiz, pul hamyoningizga qaytariladi.' },
-    ru: { title: 'Заказ отменён', body: '{product} × {qty}. Продавец не ответил в установленный срок. Если вы оплатили из кошелька, деньги вернутся в кошелёк.' },
+    uz_Cyrl: { title: 'Буюртма бекор бўлди', body: '{product} × {qty}. Сотувчи белгиланган муддатда жавоб бермади. Ҳисобдан тўлаган бўлсангиз, пул ҳисобингизга қайтарилади.' },
+    uz_Latn: { title: 'Buyurtma bekor böldi', body: '{product} × {qty}. Sotuvçi belgilangan muddatda javob bermadi. Hisobdan tölagan bölsangiz, pul hisobingizga qaytariladi.' },
+    ru: { title: 'Заказ отменён', body: '{product} × {qty}. Продавец не ответил в установленный срок. Если вы оплатили с баланса, деньги вернутся на баланс.' },
   },
   ws_seller_timeout_seller: {
     uz_Cyrl: { title: 'Буюртма муддати ўтди — бекор қилинди', body: '{product} × {qty}. Буюртма {deadline} гача қабул қилинмагани учун бекор бўлди.' },
@@ -60,9 +60,9 @@ const MESSAGES = {
   // «қайтариш» ҳақида гап ЙЎҚ (ega, 2026-11-14). {goods} — товар суммаси, {bankDeadline} — қабул + 5 иш куни
   // (Тошкент вақти), {refund}/{left} — фақат етказиш ҳақи (йўқолганда, масъул курьердан).
   ws_bank_await_buyer: {
-    uz_Cyrl: { title: 'Сотувчи қабул қилди — тўловни ўтказинг', body: '{product} × {qty}. Товар суммаси {goods} сўмни сотувчи берадиган ҳисоб-фактура бўйича банк орқали {bankDeadline} гача ўтказинг. Сотувчи пул тушганини тасдиқлагач, етказиш бошланади. Муддатда тасдиқланмаса, буюртма бекор бўлади ва етказиш ҳақи ҳамёнингизга қайтади.' },
-    uz_Latn: { title: 'Sotuvçi qabul qildi — tölovni ötkazing', body: '{product} × {qty}. Tovar summasi {goods} sömni sotuvçi beradigan hisob-faktura böyiça bank orqali {bankDeadline} gaça ötkazing. Sotuvçi pul tuşganini tasdiqlagaç, yetkaziş boşlanadi. Muddatda tasdiqlanmasa, buyurtma bekor böladi va yetkaziş haqi hamyoningizga qaytadi.' },
-    ru: { title: 'Продавец принял заказ — оплатите', body: '{product} × {qty}. Переведите {goods} сум за товар банковским переводом по счёту продавца до {bankDeadline}. Доставка начнётся после того, как продавец подтвердит поступление. Если подтверждения не будет в срок, заказ отменится, а стоимость доставки вернётся в кошелёк.' },
+    uz_Cyrl: { title: 'Сотувчи қабул қилди — тўловни ўтказинг', body: '{product} × {qty}. Товар суммаси {goods} сўмни сотувчи берадиган ҳисоб-фактура бўйича банк орқали {bankDeadline} гача ўтказинг. Сотувчи пул тушганини тасдиқлагач, етказиш бошланади. Муддатда тасдиқланмаса, буюртма бекор бўлади ва етказиш ҳақи ҳисобингизга қайтади.' },
+    uz_Latn: { title: 'Sotuvçi qabul qildi — tölovni ötkazing', body: '{product} × {qty}. Tovar summasi {goods} sömni sotuvçi beradigan hisob-faktura böyiça bank orqali {bankDeadline} gaça ötkazing. Sotuvçi pul tuşganini tasdiqlagaç, yetkaziş boşlanadi. Muddatda tasdiqlanmasa, buyurtma bekor böladi va yetkaziş haqi hisobingizga qaytadi.' },
+    ru: { title: 'Продавец принял заказ — оплатите', body: '{product} × {qty}. Переведите {goods} сум за товар банковским переводом по счёту продавца до {bankDeadline}. Доставка начнётся после того, как продавец подтвердит поступление. Если подтверждения не будет в срок, заказ отменится, а стоимость доставки вернётся на баланс.' },
   },
   ws_bank_await_seller: {
     uz_Cyrl: { title: 'Банк ўтказмасини кутинг', body: '{product} × {qty}. Харидорга {goods} сўмга ҳисоб-фактура беринг. Пул ҳисобингизга тушгач, {bankDeadline} гача «Пул тушди» ни босинг — шундан кейин етказиш бошланади. Муддатда тасдиқланмаса, буюртма бекор бўлади.' },
@@ -75,9 +75,9 @@ const MESSAGES = {
     ru: { title: 'Продавец подтвердил оплату', body: '{product} × {qty}. Доставка готовится — следите за статусом на странице заказа.' },
   },
   ws_bank_timeout_buyer: {
-    uz_Cyrl: { title: 'Буюртма бекор бўлди', body: '{product} × {qty}. Сотувчи {bankDeadline} гача тўлов тушганини тасдиқламади. Етказиш ҳақи ҳамёнингизга қайтарилади.' },
-    uz_Latn: { title: 'Buyurtma bekor böldi', body: '{product} × {qty}. Sotuvçi {bankDeadline} gaça tölov tuşganini tasdiqlamadi. Yetkaziş haqi hamyoningizga qaytariladi.' },
-    ru: { title: 'Заказ отменён', body: '{product} × {qty}. Продавец не подтвердил поступление оплаты до {bankDeadline}. Стоимость доставки вернётся в ваш кошелёк.' },
+    uz_Cyrl: { title: 'Буюртма бекор бўлди', body: '{product} × {qty}. Сотувчи {bankDeadline} гача тўлов тушганини тасдиқламади. Етказиш ҳақи ҳисобингизга қайтарилади.' },
+    uz_Latn: { title: 'Buyurtma bekor böldi', body: '{product} × {qty}. Sotuvçi {bankDeadline} gaça tölov tuşganini tasdiqlamadi. Yetkaziş haqi hisobingizga qaytariladi.' },
+    ru: { title: 'Заказ отменён', body: '{product} × {qty}. Продавец не подтвердил поступление оплаты до {bankDeadline}. Стоимость доставки вернётся на ваш баланс.' },
   },
   ws_bank_timeout_seller: {
     uz_Cyrl: { title: 'Буюртма бекор қилинди', body: '{product} × {qty}. Тўлов тушгани {bankDeadline} гача тасдиқланмагани учун буюртма бекор бўлди.' },
@@ -90,14 +90,14 @@ const MESSAGES = {
     ru: { title: 'Покупатель отменил заказ', body: '{product} × {qty}. Заказ, ожидавший банковского перевода, закрыт.' },
   },
   ws_bank_lost_buyer: {
-    uz_Cyrl: { title: 'Товар етказишда йўқолди', body: '{product} × {qty}. Етказиш ҳақи {refund} сўм ҳамёнингизга қайтарилди.' },
-    uz_Latn: { title: 'Tovar yetkazişda yöqoldi', body: '{product} × {qty}. Yetkaziş haqi {refund} söm hamyoningizga qaytarildi.' },
-    ru: { title: 'Товар утерян при доставке', body: '{product} × {qty}. Стоимость доставки {refund} сум возвращена в ваш кошелёк.' },
+    uz_Cyrl: { title: 'Товар етказишда йўқолди', body: '{product} × {qty}. Етказиш ҳақи {refund} сўм ҳисобингизга қайтарилди.' },
+    uz_Latn: { title: 'Tovar yetkazişda yöqoldi', body: '{product} × {qty}. Yetkaziş haqi {refund} söm hisobingizga qaytarildi.' },
+    ru: { title: 'Товар утерян при доставке', body: '{product} × {qty}. Стоимость доставки {refund} сум возвращена на ваш баланс.' },
   },
   ws_bank_lost_buyer_partial: {
-    uz_Cyrl: { title: 'Товар етказишда йўқолди', body: '{product} × {qty}. Етказиш ҳақидан {refund} сўм ҳамёнингизга қайтарилди, қолган {left} сўм масъул курьер тўлагач қайтарилади.' },
-    uz_Latn: { title: 'Tovar yetkazişda yöqoldi', body: '{product} × {qty}. Yetkaziş haqidan {refund} söm hamyoningizga qaytarildi, qolgan {left} söm mas\'ul kuryer tölagaç qaytariladi.' },
-    ru: { title: 'Товар утерян при доставке', body: '{product} × {qty}. Из стоимости доставки в кошелёк возвращено {refund} сум, оставшиеся {left} сум вернутся после оплаты ответственным курьером.' },
+    uz_Cyrl: { title: 'Товар етказишда йўқолди', body: '{product} × {qty}. Етказиш ҳақидан {refund} сўм ҳисобингизга қайтарилди, қолган {left} сўм масъул курьер тўлагач қайтарилади.' },
+    uz_Latn: { title: 'Tovar yetkazişda yöqoldi', body: '{product} × {qty}. Yetkaziş haqidan {refund} söm hisobingizga qaytarildi, qolgan {left} söm mas\'ul kuryer tölagaç qaytariladi.' },
+    ru: { title: 'Товар утерян при доставке', body: '{product} × {qty}. Из стоимости доставки на баланс возвращено {refund} сум, оставшиеся {left} сум вернутся после оплаты ответственным курьером.' },
   },
   // ── Сотувчининг ўз етказиши (S4, ega 2026-11-13/14). Ички атамалар (LEG, зона) кўрсатилмайди (45-банд).
   // {goods} — товар суммаси, {amount} — картага тўланадиган сумма (фақат товар).
@@ -132,9 +132,9 @@ const MESSAGES = {
     ru: { title: 'Заказ передан', body: '{product} × {qty}. Доставка подтверждена.' },
   },
   ws_self_refused_buyer_wallet: {
-    uz_Cyrl: { title: 'Буюртма ёпилди', body: '{product}: сотувчи товар топширилмади деб белгилади. Товар суммаси ҳамёнингизга қайтарилади.' },
-    uz_Latn: { title: 'Buyurtma yopildi', body: '{product}: sotuvçi tovar topşirilmadi deb belgiladi. Tovar summasi hamyoningizga qaytariladi.' },
-    ru: { title: 'Заказ закрыт', body: '{product}: продавец отметил, что товар не передан. Сумма за товар вернётся в ваш кошелёк.' },
+    uz_Cyrl: { title: 'Буюртма ёпилди', body: '{product}: сотувчи товар топширилмади деб белгилади. Товар суммаси ҳисобингизга қайтарилади.' },
+    uz_Latn: { title: 'Buyurtma yopildi', body: '{product}: sotuvçi tovar topşirilmadi deb belgiladi. Tovar summasi hisobingizga qaytariladi.' },
+    ru: { title: 'Заказ закрыт', body: '{product}: продавец отметил, что товар не передан. Сумма за товар вернётся на ваш баланс.' },
   },
   ws_self_refused_buyer: {
     uz_Cyrl: { title: 'Буюртма ёпилди', body: '{product}: сотувчи товар топширилмади деб белгилади. Буюртма ёпилди.' },
@@ -143,19 +143,19 @@ const MESSAGES = {
   },
   // ── Карта, етказиш ҳақини харидор тўлайди (S6, ega 2026-11-13).
   ws_refused_seller_newcard: {
-    uz_Cyrl: { title: 'Товар етказилмади — сизга қайтарилади', body: '{product} × {qty}. Қайтариш етказиш ҳақини сиз тўламайсиз, AVA улуши ҳамёнингизга қайтарилади.' },
-    uz_Latn: { title: 'Tovar yetkazilmadi — sizga qaytariladi', body: '{product} × {qty}. Qaytariş yetkaziş haqini siz tölamaysiz, AVA uluşi hamyoningizga qaytariladi.' },
-    ru: { title: 'Товар не доставлен — возвращается к вам', body: '{product} × {qty}. Обратную доставку вы не оплачиваете, комиссия AVA возвращается в ваш кошелёк.' },
+    uz_Cyrl: { title: 'Товар етказилмади — сизга қайтарилади', body: '{product} × {qty}. Қайтариш етказиш ҳақини сиз тўламайсиз, AVA улуши ҳисобингизга қайтарилади.' },
+    uz_Latn: { title: 'Tovar yetkazilmadi — sizga qaytariladi', body: '{product} × {qty}. Qaytariş yetkaziş haqini siz tölamaysiz, AVA uluşi hisobingizga qaytariladi.' },
+    ru: { title: 'Товар не доставлен — возвращается к вам', body: '{product} × {qty}. Обратную доставку вы не оплачиваете, комиссия AVA возвращается на ваш баланс.' },
   },
   ws_refused_buyer_card_fee: {
-    uz_Cyrl: { title: 'Қайтариш ҳақи ушланди', body: '{product}: товар етказилмади. Қайтариш етказиш ҳақи {returnFee} сўм ҳамёнингиздан ушланди. Етказиш ҳақи қайтарилмайди.' },
-    uz_Latn: { title: 'Qaytariş haqi uşlandi', body: '{product}: tovar yetkazilmadi. Qaytariş yetkaziş haqi {returnFee} söm hamyoningizdan uşlandi. Yetkaziş haqi qaytarilmaydi.' },
-    ru: { title: 'Списана стоимость обратной доставки', body: '{product}: товар не доставлен. С вашего кошелька списано {returnFee} сум за обратную доставку. Стоимость доставки не возвращается.' },
+    uz_Cyrl: { title: 'Қайтариш ҳақи ушланди', body: '{product}: товар етказилмади. Қайтариш етказиш ҳақи {returnFee} сўм ҳисобингиздан ушланди. Етказиш ҳақи қайтарилмайди.' },
+    uz_Latn: { title: 'Qaytariş haqi uşlandi', body: '{product}: tovar yetkazilmadi. Qaytariş yetkaziş haqi {returnFee} söm hisobingizdan uşlandi. Yetkaziş haqi qaytarilmaydi.' },
+    ru: { title: 'Списана стоимость обратной доставки', body: '{product}: товар не доставлен. С вашего баланса списано {returnFee} сум за обратную доставку. Стоимость доставки не возвращается.' },
   },
   ws_lost_buyer_card_fee: {
-    uz_Cyrl: { title: 'Товар етказишда йўқолди', body: '{product} × {qty}. Буюртма ёпилди — товар учун тўламайсиз. Етказиш ҳақи {feeRefund} сўм ҳамёнингизга қайтарилди.' },
-    uz_Latn: { title: 'Tovar yetkazişda yöqoldi', body: '{product} × {qty}. Buyurtma yopildi — tovar uçun tölamaysiz. Yetkaziş haqi {feeRefund} söm hamyoningizga qaytarildi.' },
-    ru: { title: 'Товар утерян при доставке', body: '{product} × {qty}. Заказ закрыт — за товар платить не нужно. Стоимость доставки {feeRefund} сум возвращена в ваш кошелёк.' },
+    uz_Cyrl: { title: 'Товар етказишда йўқолди', body: '{product} × {qty}. Буюртма ёпилди — товар учун тўламайсиз. Етказиш ҳақи {feeRefund} сўм ҳисобингизга қайтарилди.' },
+    uz_Latn: { title: 'Tovar yetkazişda yöqoldi', body: '{product} × {qty}. Buyurtma yopildi — tovar uçun tölamaysiz. Yetkaziş haqi {feeRefund} söm hisobingizga qaytarildi.' },
+    ru: { title: 'Товар утерян при доставке', body: '{product} × {qty}. Заказ закрыт — за товар платить не нужно. Стоимость доставки {feeRefund} сум возвращена на ваш баланс.' },
   },
   ws_lost_buyer_card_fee_partial: {
     uz_Cyrl: { title: 'Товар етказишда йўқолди', body: '{product} × {qty}. Буюртма ёпилди — товар учун тўламайсиз. Етказиш ҳақидан {feeRefund} сўм қайтарилди, қолган {left} сўм масъул курьер тўлагач қайтарилади.' },
@@ -207,61 +207,61 @@ const MESSAGES = {
   // Ҳамён буюртмаси — пул ҳисоблангач (default `settleWalletRefusalInTx`, `refundStatus: done`):
   // {refund} — қайтган товар суммаси, {returnFee} — ушланган қайтариш ҳақи.
   ws_refused_buyer_wallet: {
-    uz_Cyrl: { title: 'Буюртма ёпилди — пул ҳамёнингизда', body: '{product}: товар етказилмади. Товар суммаси {refund} сўм ҳамёнингизга қайтарилди, қайтариш етказиш ҳақи {returnFee} сўм ушланди. Етказиш ҳақи қайтарилмайди.' },
-    uz_Latn: { title: 'Buyurtma yopildi — pul hamyoningizda', body: '{product}: tovar yetkazilmadi. Tovar summasi {refund} söm hamyoningizga qaytarildi, qaytariş yetkaziş haqi {returnFee} söm uşlandi. Yetkaziş haqi qaytarilmaydi.' },
-    ru: { title: 'Заказ закрыт — деньги в кошельке', body: '{product}: товар не доставлен. На ваш кошелёк возвращено {refund} сум за товар, удержано {returnFee} сум за обратную доставку. Стоимость доставки не возвращается.' },
+    uz_Cyrl: { title: 'Буюртма ёпилди — пул ҳисобингизда', body: '{product}: товар етказилмади. Товар суммаси {refund} сўм ҳисобингизга қайтарилди, қайтариш етказиш ҳақи {returnFee} сўм ушланди. Етказиш ҳақи қайтарилмайди.' },
+    uz_Latn: { title: 'Buyurtma yopildi — pul hisobingizda', body: '{product}: tovar yetkazilmadi. Tovar summasi {refund} söm hisobingizga qaytarildi, qaytariş yetkaziş haqi {returnFee} söm uşlandi. Yetkaziş haqi qaytarilmaydi.' },
+    ru: { title: 'Заказ закрыт — деньги на балансе', body: '{product}: товар не доставлен. На ваш баланс возвращено {refund} сум за товар, удержано {returnFee} сум за обратную доставку. Стоимость доставки не возвращается.' },
   },
   ws_refused_buyer_wallet_courier: {
-    uz_Cyrl: { title: 'Буюртма ёпилди — пул ҳамёнингизда', body: '{product}: курьер сабабли товар етказилмади. Товар суммаси {refund} сўм ҳамёнингизга қайтарилди. Қайтариш ҳақини курьер тўлайди, етказиш ҳақи қайтарилмайди.' },
-    uz_Latn: { title: 'Buyurtma yopildi — pul hamyoningizda', body: '{product}: kuryer sababli tovar yetkazilmadi. Tovar summasi {refund} söm hamyoningizga qaytarildi. Qaytariş haqini kuryer tölaydi, yetkaziş haqi qaytarilmaydi.' },
-    ru: { title: 'Заказ закрыт — деньги в кошельке', body: '{product}: товар не доставлен по причине со стороны курьера. На ваш кошелёк возвращено {refund} сум за товар. Обратную доставку оплачивает курьер, стоимость доставки не возвращается.' },
+    uz_Cyrl: { title: 'Буюртма ёпилди — пул ҳисобингизда', body: '{product}: курьер сабабли товар етказилмади. Товар суммаси {refund} сўм ҳисобингизга қайтарилди. Қайтариш ҳақини курьер тўлайди, етказиш ҳақи қайтарилмайди.' },
+    uz_Latn: { title: 'Buyurtma yopildi — pul hisobingizda', body: '{product}: kuryer sababli tovar yetkazilmadi. Tovar summasi {refund} söm hisobingizga qaytarildi. Qaytariş haqini kuryer tölaydi, yetkaziş haqi qaytarilmaydi.' },
+    ru: { title: 'Заказ закрыт — деньги на балансе', body: '{product}: товар не доставлен по причине со стороны курьера. На ваш баланс возвращено {refund} сум за товар. Обратную доставку оплачивает курьер, стоимость доставки не возвращается.' },
   },
   ws_refused_seller_wallet: {
-    uz_Cyrl: { title: 'Товар етказилмади — сизга қайтарилади', body: '{product} × {qty}. Харидор ҳамёндан тўлаган буюртма: товар пули харидорга қайтарилади, қайтариш ҳақини сиз тўламайсиз.' },
-    uz_Latn: { title: 'Tovar yetkazilmadi — sizga qaytariladi', body: '{product} × {qty}. Xaridor hamyondan tölagan buyurtma: tovar puli xaridorga qaytariladi, qaytariş haqini siz tölamaysiz.' },
-    ru: { title: 'Товар не доставлен — возвращается к вам', body: '{product} × {qty}. Заказ оплачен из кошелька покупателя: деньги за товар возвращаются покупателю, обратную доставку вы не оплачиваете.' },
+    uz_Cyrl: { title: 'Товар етказилмади — сизга қайтарилади', body: '{product} × {qty}. Харидор ҳисобдан тўлаган буюртма: товар пули харидорга қайтарилади, қайтариш ҳақини сиз тўламайсиз.' },
+    uz_Latn: { title: 'Tovar yetkazilmadi — sizga qaytariladi', body: '{product} × {qty}. Xaridor hisobdan tölagan buyurtma: tovar puli xaridorga qaytariladi, qaytariş haqini siz tölamaysiz.' },
+    ru: { title: 'Товар не доставлен — возвращается к вам', body: '{product} × {qty}. Заказ оплачен с баланса покупателя: деньги за товар возвращаются покупателю, обратную доставку вы не оплачиваете.' },
   },
   ws_return_fee_courier: {
-    uz_Cyrl: { title: 'Қайтариш ҳақи ушланди', body: '{product}: «етказилмади» сабаби — курьер. Қайтариш етказиш ҳақи {returnFee} сўм ҳамёнингиздан ушланди.' },
-    uz_Latn: { title: 'Qaytariş haqi uşlandi', body: '{product}: «yetkazilmadi» sababi — kuryer. Qaytariş yetkaziş haqi {returnFee} söm hamyoningizdan uşlandi.' },
-    ru: { title: 'Списана стоимость обратной доставки', body: '{product}: причина «не доставлено» — курьер. С вашего кошелька списано {returnFee} сум за обратную доставку.' },
+    uz_Cyrl: { title: 'Қайтариш ҳақи ушланди', body: '{product}: «етказилмади» сабаби — курьер. Қайтариш етказиш ҳақи {returnFee} сўм ҳисобингиздан ушланди.' },
+    uz_Latn: { title: 'Qaytariş haqi uşlandi', body: '{product}: «yetkazilmadi» sababi — kuryer. Qaytariş yetkaziş haqi {returnFee} söm hisobingizdan uşlandi.' },
+    ru: { title: 'Списана стоимость обратной доставки', body: '{product}: причина «не доставлено» — курьер. С вашего баланса списано {returnFee} сум за обратную доставку.' },
   },
   // Ҳамён рад, курьер айби, ҳамён етмади (ega, 2026-11-01): қолгани курьер қарзига, AVA вақтинча тўлади,
   // товар дарҳол қайтарилади. {returnFeeTotal} — қайтариш нархи, {returnFee} — ҳамёндан, {courierDebt} — қарз.
   ws_return_courier_debt: {
-    uz_Cyrl: { title: 'Қайтариш ҳақи қарзингизга ёзилди', body: '{product}: «етказилмади» сабаби — курьер. Қайтариш етказиш ҳақи {returnFeeTotal} сўм: ҳамёнингиздан {returnFee} сўм ушланди, қолган {courierDebt} сўм қарзингизга ёзилди (AVA вақтинча тўлади).' },
-    uz_Latn: { title: 'Qaytariş haqi qarzingizga yozildi', body: '{product}: «yetkazilmadi» sababi — kuryer. Qaytariş yetkaziş haqi {returnFeeTotal} söm: hamyoningizdan {returnFee} söm uşlandi, qolgan {courierDebt} söm qarzingizga yozildi (AVA vaqtinça töladi).' },
-    ru: { title: 'Стоимость возврата записана в ваш долг', body: '{product}: причина «не доставлено» — курьер. Обратная доставка — {returnFeeTotal} сум: с кошелька списано {returnFee} сум, остаток {courierDebt} сум записан в ваш долг (временно оплачивается AVA).' },
+    uz_Cyrl: { title: 'Қайтариш ҳақи қарзингизга ёзилди', body: '{product}: «етказилмади» сабаби — курьер. Қайтариш етказиш ҳақи {returnFeeTotal} сўм: ҳисобингиздан {returnFee} сўм ушланди, қолган {courierDebt} сўм қарзингизга ёзилди (AVA вақтинча тўлади).' },
+    uz_Latn: { title: 'Qaytariş haqi qarzingizga yozildi', body: '{product}: «yetkazilmadi» sababi — kuryer. Qaytariş yetkaziş haqi {returnFeeTotal} söm: hisobingizdan {returnFee} söm uşlandi, qolgan {courierDebt} söm qarzingizga yozildi (AVA vaqtinça töladi).' },
+    ru: { title: 'Стоимость возврата записана в ваш долг', body: '{product}: причина «не доставлено» — курьер. Обратная доставка — {returnFeeTotal} сум: с баланса списано {returnFee} сум, остаток {courierDebt} сум записан в ваш долг (временно оплачивается AVA).' },
   },
   ws_return_courier_debt_admin: {
-    uz_Cyrl: { title: 'Улгуржи: курьер қарзи (қайтариш ҳақи)', body: 'Буюртма {orderId} (ҳамён): курьерда {courierDebt} сўм етмади — қарзига ёзилди, AVA вақтинча тўлади, товар қайтарилмоқда.' },
-    uz_Latn: { title: 'Ulgurji: kuryer qarzi (qaytariş haqi)', body: 'Buyurtma {orderId} (hamyon): kuryerda {courierDebt} söm yetmadi — qarziga yozildi, AVA vaqtinça töladi, tovar qaytarilmoqda.' },
-    ru: { title: 'Оптовый рынок: долг курьера (возврат)', body: 'Заказ {orderId} (кошелёк): у курьера не хватило {courierDebt} сум — записано в долг, временно оплачивается AVA, товар возвращается.' },
+    uz_Cyrl: { title: 'Улгуржи: курьер қарзи (қайтариш ҳақи)', body: 'Буюртма {orderId} (ҳисобдан тўлов): курьерда {courierDebt} сўм етмади — қарзига ёзилди, AVA вақтинча тўлади, товар қайтарилмоқда.' },
+    uz_Latn: { title: 'Ulgurji: kuryer qarzi (qaytariş haqi)', body: 'Buyurtma {orderId} (hisobdan tölov): kuryerda {courierDebt} söm yetmadi — qarziga yozildi, AVA vaqtinça töladi, tovar qaytarilmoqda.' },
+    ru: { title: 'Оптовый рынок: долг курьера (возврат)', body: 'Заказ {orderId} (оплата с баланса): у курьера не хватило {courierDebt} сум — записано в долг, временно оплачивается AVA, товар возвращается.' },
   },
   ws_return_debt_buyer: {
-    uz_Cyrl: { title: 'Қайтариш ҳақи учун маблағ етмади', body: '{product}: яна {amount} сўм керак. Ҳамённи тўлдиринг — товар сотувчига шундан кейин қайтарилади.' },
-    uz_Latn: { title: 'Qaytariş haqi uçun mablağ yetmadi', body: '{product}: yana {amount} söm kerak. Hamyonni töldiring — tovar sotuvçiga şundan keyin qaytariladi.' },
-    ru: { title: 'Не хватает средств на обратную доставку', body: '{product}: нужно ещё {amount} сум. Пополните кошелёк — после этого товар вернётся продавцу.' },
+    uz_Cyrl: { title: 'Қайтариш ҳақи учун маблағ етмади', body: '{product}: яна {amount} сўм керак. Ҳисобни тўлдиринг — товар сотувчига шундан кейин қайтарилади.' },
+    uz_Latn: { title: 'Qaytariş haqi uçun mablağ yetmadi', body: '{product}: yana {amount} söm kerak. Hisobni töldiring — tovar sotuvçiga şundan keyin qaytariladi.' },
+    ru: { title: 'Не хватает средств на обратную доставку', body: '{product}: нужно ещё {amount} сум. Пополните баланс — после этого товар вернётся продавцу.' },
   },
   ws_return_debt_courier: {
-    uz_Cyrl: { title: 'Қайтариш ҳақи учун ҳамёнда маблағ етмади', body: '{product}: «етказилмади» сабаби — курьер. Яна {amount} сўм керак — ҳамённи тўлдиринг, товар сотувчига шундан кейин қайтарилади.' },
-    uz_Latn: { title: 'Qaytariş haqi uçun hamyonda mablağ yetmadi', body: '{product}: «yetkazilmadi» sababi — kuryer. Yana {amount} söm kerak — hamyonni töldiring, tovar sotuvçiga şundan keyin qaytariladi.' },
-    ru: { title: 'Не хватает средств на обратную доставку', body: '{product}: причина «не доставлено» — курьер. Нужно ещё {amount} сум — пополните кошелёк, после этого товар вернётся продавцу.' },
+    uz_Cyrl: { title: 'Қайтариш ҳақи учун ҳисобда маблағ етмади', body: '{product}: «етказилмади» сабаби — курьер. Яна {amount} сўм керак — ҳисобни тўлдиринг, товар сотувчига шундан кейин қайтарилади.' },
+    uz_Latn: { title: 'Qaytariş haqi uçun hisobda mablağ yetmadi', body: '{product}: «yetkazilmadi» sababi — kuryer. Yana {amount} söm kerak — hisobni töldiring, tovar sotuvçiga şundan keyin qaytariladi.' },
+    ru: { title: 'Не хватает средств на обратную доставку', body: '{product}: причина «не доставлено» — курьер. Нужно ещё {amount} сум — пополните баланс, после этого товар вернётся продавцу.' },
   },
   ws_return_debt_admin_buyer: {
-    uz_Cyrl: { title: 'Улгуржи: харидорда қайтариш қарзи', body: 'Буюртма {orderId} (ҳамён): қайтариш учун харидорда {amount} сўм етишмаяпти.' },
-    uz_Latn: { title: 'Ulgurji: xaridorda qaytariş qarzi', body: 'Buyurtma {orderId} (hamyon): qaytariş uçun xaridorda {amount} söm yetişmayapti.' },
-    ru: { title: 'Оптовый рынок: долг покупателя за возврат', body: 'Заказ {orderId} (кошелёк): у покупателя не хватает {amount} сум на возврат.' },
+    uz_Cyrl: { title: 'Улгуржи: харидорда қайтариш қарзи', body: 'Буюртма {orderId} (ҳисобдан тўлов): қайтариш учун харидорда {amount} сўм етишмаяпти.' },
+    uz_Latn: { title: 'Ulgurji: xaridorda qaytariş qarzi', body: 'Buyurtma {orderId} (hisobdan tölov): qaytariş uçun xaridorda {amount} söm yetişmayapti.' },
+    ru: { title: 'Оптовый рынок: долг покупателя за возврат', body: 'Заказ {orderId} (оплата с баланса): у покупателя не хватает {amount} сум на возврат.' },
   },
   ws_return_debt_admin_courier: {
-    uz_Cyrl: { title: 'Улгуржи: курьерда қайтариш қарзи', body: 'Буюртма {orderId} (ҳамён): қайтариш учун курьерда {amount} сўм етишмаяпти.' },
-    uz_Latn: { title: 'Ulgurji: kuryerda qaytariş qarzi', body: 'Buyurtma {orderId} (hamyon): qaytariş uçun kuryerda {amount} söm yetişmayapti.' },
-    ru: { title: 'Оптовый рынок: долг курьера за возврат', body: 'Заказ {orderId} (кошелёк): у курьера не хватает {amount} сум на возврат.' },
+    uz_Cyrl: { title: 'Улгуржи: курьерда қайтариш қарзи', body: 'Буюртма {orderId} (ҳисобдан тўлов): қайтариш учун курьерда {amount} сўм етишмаяпти.' },
+    uz_Latn: { title: 'Ulgurji: kuryerda qaytariş qarzi', body: 'Buyurtma {orderId} (hisobdan tölov): qaytariş uçun kuryerda {amount} söm yetişmayapti.' },
+    ru: { title: 'Оптовый рынок: долг курьера за возврат', body: 'Заказ {orderId} (оплата с баланса): у курьера не хватает {amount} сум на возврат.' },
   },
   ws_refused_seller: {
-    uz_Cyrl: { title: 'Харидор тўламади — товар қайтарилади', body: '{product} × {qty}. Қайтариш етказиш ҳақи ҳамёнингиздан ушланади, AVA улуши қайтарилади.' },
-    uz_Latn: { title: 'Xaridor tölamadi — tovar qaytariladi', body: '{product} × {qty}. Qaytariş yetkaziş haqi hamyoningizdan uşlanadi, AVA uluşi qaytariladi.' },
-    ru: { title: 'Покупатель не оплатил — товар возвращается', body: '{product} × {qty}. Стоимость обратной доставки списывается с вашего кошелька, комиссия AVA возвращается.' },
+    uz_Cyrl: { title: 'Харидор тўламади — товар қайтарилади', body: '{product} × {qty}. Қайтариш етказиш ҳақи ҳисобингиздан ушланади, AVA улуши қайтарилади.' },
+    uz_Latn: { title: 'Xaridor tölamadi — tovar qaytariladi', body: '{product} × {qty}. Qaytariş yetkaziş haqi hisobingizdan uşlanadi, AVA uluşi qaytariladi.' },
+    ru: { title: 'Покупатель не оплатил — товар возвращается', body: '{product} × {qty}. Стоимость обратной доставки списывается с вашего баланса, комиссия AVA возвращается.' },
   },
   // ── «Етказилмади» — харидор тасдиғи (ega, 2026-11-01; api/wholesale_failed.js). `{timeout}` —
   // server_config/customer_confirm.failedTimeoutMin (`{minutes}` — чек низоси, бошқа муддат).
@@ -293,9 +293,9 @@ const MESSAGES = {
     ru: { title: 'Заказ отклонён', body: '{product} × {qty}. Доставка и возврат ({cashTotal} сум) оплачены курьеру наличными. Товар вернётся продавцу.' },
   },
   ws_cash_refused_goods_refund_buyer: {
-    uz_Cyrl: { title: 'Товар суммаси ҳамёнга қайтди', body: '{product} × {qty}. Рад этилган буюртманинг товар суммаси {goodsRefund} сўм ҳамёнингизга қайтарилди.' },
-    uz_Latn: { title: 'Tovar summasi hamyonga qaytdi', body: '{product} × {qty}. Rad etilgan buyurtmaning tovar summasi {goodsRefund} söm hamyoningizga qaytarildi.' },
-    ru: { title: 'Сумма за товар возвращена', body: '{product} × {qty}. Сумма за товар отклонённого заказа {goodsRefund} сум возвращена в ваш кошелёк.' },
+    uz_Cyrl: { title: 'Товар суммаси ҳисобга қайтди', body: '{product} × {qty}. Рад этилган буюртманинг товар суммаси {goodsRefund} сўм ҳисобингизга қайтарилди.' },
+    uz_Latn: { title: 'Tovar summasi hisobga qaytdi', body: '{product} × {qty}. Rad etilgan buyurtmaning tovar summasi {goodsRefund} söm hisobingizga qaytarildi.' },
+    ru: { title: 'Сумма за товар возвращена', body: '{product} × {qty}. Сумма за товар отклонённого заказа {goodsRefund} сум возвращена на ваш баланс.' },
   },
   ws_cash_debt_buyer: {
     uz_Cyrl: { title: 'Етказиш ҳақи бўйича қарзингиз бор', body: '{product}: рад этилган буюртманинг етказиш ва қайтариш ҳақи {cashDebt} сўм тўланмади. Қарз тўлангунча етказиш ҳақини нақд тўлаш усули ёпиқ.' },
@@ -308,9 +308,9 @@ const MESSAGES = {
     ru: { title: 'Оптовый рынок: долг покупателя за доставку', body: 'Заказ {orderId}: покупатель отказался и не оплатил {cashDebt} сум (доставка + возврат). AVA покрыла предыдущих курьеров и возврат.' },
   },
   ws_chain_expired_buyer: {
-    uz_Cyrl: { title: 'Буюртма бекор бўлди — курьер топилмади', body: '{product} × {qty}. Белгиланган муддатда етказиш занжири учун курьерлар топилмади. Ҳамёндан тўлаган бўлсангиз, пул ҳамёнингизга қайтарилади.' },
-    uz_Latn: { title: 'Buyurtma bekor böldi — kuryer topilmadi', body: '{product} × {qty}. Belgilangan muddatda yetkaziş zanjiri uçun kuryerlar topilmadi. Hamyondan tölagan bölsangiz, pul hamyoningizga qaytariladi.' },
-    ru: { title: 'Заказ отменён — курьеры не найдены', body: '{product} × {qty}. За отведённое время не удалось собрать курьеров для доставки. Если вы платили из кошелька, деньги вернутся в кошелёк.' },
+    uz_Cyrl: { title: 'Буюртма бекор бўлди — курьер топилмади', body: '{product} × {qty}. Белгиланган муддатда етказиш занжири учун курьерлар топилмади. Ҳисобдан тўлаган бўлсангиз, пул ҳисобингизга қайтарилади.' },
+    uz_Latn: { title: 'Buyurtma bekor böldi — kuryer topilmadi', body: '{product} × {qty}. Belgilangan muddatda yetkaziş zanjiri uçun kuryerlar topilmadi. Hisobdan tölagan bölsangiz, pul hisobingizga qaytariladi.' },
+    ru: { title: 'Заказ отменён — курьеры не найдены', body: '{product} × {qty}. За отведённое время не удалось собрать курьеров для доставки. Если вы платили с баланса, деньги вернутся на баланс.' },
   },
   ws_chain_expired_seller: {
     uz_Cyrl: { title: 'Буюртма бекор бўлди — курьер топилмади', body: '{product} × {qty}. Етказиш учун курьерлар муддатда топилмади, буюртма бекор қилинди. Товар қолдиғи тикланади.' },
@@ -348,9 +348,9 @@ const MESSAGES = {
     ru: { title: 'Оптовый рынок: спор по оплате', body: 'Заказ {orderId}: покупатель отправил чек, продавец не подтвердил за {minutes} минут. Решите в админ-панели.' },
   },
   ws_return_debt_seller: {
-    uz_Cyrl: { title: 'Қайтариш учун ҳамёнда маблағ етарли эмас', body: '{amount} сўм керак. Ҳамённи тўлдиринг — шунгача картага тўлов усули ёпиқ.' },
-    uz_Latn: { title: 'Qaytariş uçun hamyonda mablağ yetarli emas', body: '{amount} söm kerak. Hamyonni töldiring — şungaça kartaga tölov usuli yopiq.' },
-    ru: { title: 'Недостаточно средств для возврата товара', body: 'Нужно {amount} сум. Пополните кошелёк — до этого оплата картой при доставке недоступна.' },
+    uz_Cyrl: { title: 'Қайтариш учун ҳисобда маблағ етарли эмас', body: '{amount} сўм керак. Ҳисобни тўлдиринг — шунгача картага тўлов усули ёпиқ.' },
+    uz_Latn: { title: 'Qaytariş uçun hisobda mablağ yetarli emas', body: '{amount} söm kerak. Hisobni töldiring — şungaça kartaga tölov usuli yopiq.' },
+    ru: { title: 'Недостаточно средств для возврата товара', body: 'Нужно {amount} сум. Пополните баланс — до этого оплата картой при доставке недоступна.' },
   },
   ws_return_debt_admin: {
     uz_Cyrl: { title: 'Улгуржи: сотувчида қайтариш қарзи', body: 'Буюртма {orderId}: қайтариш учун {amount} сўм етишмаяпти.' },
@@ -374,29 +374,29 @@ const MESSAGES = {
   },
   // ── Yo'qolgan posilka (ega, 2026-10-31) ──
   ws_lost_buyer_wallet: {
-    uz_Cyrl: { title: 'Товар етказишда йўқолди', body: '{product} × {qty}. Товар пули {refund} сўм ҳамёнингизга қайтарилди.' },
-    uz_Latn: { title: 'Tovar yetkazişda yöqoldi', body: '{product} × {qty}. Tovar puli {refund} söm hamyoningizga qaytarildi.' },
-    ru: { title: 'Товар утерян при доставке', body: '{product} × {qty}. Стоимость товара {refund} сум возвращена в ваш кошелёк.' },
+    uz_Cyrl: { title: 'Товар етказишда йўқолди', body: '{product} × {qty}. Товар пули {refund} сўм ҳисобингизга қайтарилди.' },
+    uz_Latn: { title: 'Tovar yetkazişda yöqoldi', body: '{product} × {qty}. Tovar puli {refund} söm hisobingizga qaytarildi.' },
+    ru: { title: 'Товар утерян при доставке', body: '{product} × {qty}. Стоимость товара {refund} сум возвращена на ваш баланс.' },
   },
   // Yetkazish haqi ham qaytdi (ega, 2026-10-31) — `{refund}` = tovar puli + qaytgan yetkazish haqi.
   ws_lost_buyer_wallet_full: {
-    uz_Cyrl: { title: 'Товар етказишда йўқолди', body: '{product} × {qty}. Тўлаганингиз тўлиқ — товар пули ва етказиш ҳақи, жами {refund} сўм — ҳамёнингизга қайтарилди.' },
-    uz_Latn: { title: 'Tovar yetkazişda yöqoldi', body: '{product} × {qty}. Tölaganingiz töliq — tovar puli va yetkaziş haqi, jami {refund} söm — hamyoningizga qaytarildi.' },
-    ru: { title: 'Товар утерян при доставке', body: '{product} × {qty}. Вся оплата — стоимость товара и доставки, всего {refund} сум — возвращена в ваш кошелёк.' },
+    uz_Cyrl: { title: 'Товар етказишда йўқолди', body: '{product} × {qty}. Тўлаганингиз тўлиқ — товар пули ва етказиш ҳақи, жами {refund} сўм — ҳисобингизга қайтарилди.' },
+    uz_Latn: { title: 'Tovar yetkazişda yöqoldi', body: '{product} × {qty}. Tölaganingiz töliq — tovar puli va yetkaziş haqi, jami {refund} söm — hisobingizga qaytarildi.' },
+    ru: { title: 'Товар утерян при доставке', body: '{product} × {qty}. Вся оплата — стоимость товара и доставки, всего {refund} сум — возвращена на ваш баланс.' },
   },
   ws_lost_buyer_wallet_partial: {
-    uz_Cyrl: { title: 'Товар етказишда йўқолди', body: '{product} × {qty}. Ҳамёнингизга {refund} сўм қайтарилди. Етказиш ҳақининг қолган {left} сўми масъул курьер тўлагач қайтарилади.' },
-    uz_Latn: { title: 'Tovar yetkazişda yöqoldi', body: '{product} × {qty}. Hamyoningizga {refund} söm qaytarildi. Yetkaziş haqining qolgan {left} sömi mas\'ul kuryer tölagaç qaytariladi.' },
-    ru: { title: 'Товар утерян при доставке', body: '{product} × {qty}. В ваш кошелёк возвращено {refund} сум. Оставшиеся {left} сум за доставку вернутся, когда ответственный курьер их оплатит.' },
+    uz_Cyrl: { title: 'Товар етказишда йўқолди', body: '{product} × {qty}. Ҳисобингизга {refund} сўм қайтарилди. Етказиш ҳақининг қолган {left} сўми масъул курьер тўлагач қайтарилади.' },
+    uz_Latn: { title: 'Tovar yetkazişda yöqoldi', body: '{product} × {qty}. Hisobingizga {refund} söm qaytarildi. Yetkaziş haqining qolgan {left} sömi mas\'ul kuryer tölagaç qaytariladi.' },
+    ru: { title: 'Товар утерян при доставке', body: '{product} × {qty}. На ваш баланс возвращено {refund} сум. Оставшиеся {left} сум за доставку вернутся, когда ответственный курьер их оплатит.' },
   },
   ws_lost_fee_done_buyer: {
-    uz_Cyrl: { title: 'Етказиш ҳақи тўлиқ қайтарилди', body: '{product} × {qty}. Йўқолган товар бўйича етказиш ҳақи ({fee} сўм) тўлиқ ҳамёнингизга қайтарилди.' },
-    uz_Latn: { title: 'Yetkaziş haqi töliq qaytarildi', body: '{product} × {qty}. Yöqolgan tovar böyiça yetkaziş haqi ({fee} söm) töliq hamyoningizga qaytarildi.' },
-    ru: { title: 'Стоимость доставки возвращена полностью', body: '{product} × {qty}. Стоимость доставки утерянного товара ({fee} сум) полностью возвращена в ваш кошелёк.' },
+    uz_Cyrl: { title: 'Етказиш ҳақи тўлиқ қайтарилди', body: '{product} × {qty}. Йўқолган товар бўйича етказиш ҳақи ({fee} сўм) тўлиқ ҳисобингизга қайтарилди.' },
+    uz_Latn: { title: 'Yetkaziş haqi töliq qaytarildi', body: '{product} × {qty}. Yöqolgan tovar böyiça yetkaziş haqi ({fee} söm) töliq hisobingizga qaytarildi.' },
+    ru: { title: 'Стоимость доставки возвращена полностью', body: '{product} × {qty}. Стоимость доставки утерянного товара ({fee} сум) полностью возвращена на ваш баланс.' },
   },
   ws_lost_fee_admin: {
-    uz_Cyrl: { title: 'Улгуржи: йўқолган товар — етказиш ҳақи қолдиғи', body: 'Буюртма {orderId}: харидорга етказиш ҳақидан {left} сўм қайтарилмади (курьер ҳамёни етмади ёки текширув керак). Курьер тўлагач, тўловни ёзинг.' },
-    uz_Latn: { title: 'Ulgurji: yöqolgan tovar — yetkaziş haqi qoldiği', body: 'Buyurtma {orderId}: xaridorga yetkaziş haqidan {left} söm qaytarilmadi (kuryer hamyoni yetmadi yoki tekşiruv kerak). Kuryer tölagaç, tölovni yozing.' },
+    uz_Cyrl: { title: 'Улгуржи: йўқолган товар — етказиш ҳақи қолдиғи', body: 'Буюртма {orderId}: харидорга етказиш ҳақидан {left} сўм қайтарилмади (курьер ҳисобида етмади ёки текширув керак). Курьер тўлагач, тўловни ёзинг.' },
+    uz_Latn: { title: 'Ulgurji: yöqolgan tovar — yetkaziş haqi qoldiği', body: 'Buyurtma {orderId}: xaridorga yetkaziş haqidan {left} söm qaytarilmadi (kuryer hisobida yetmadi yoki tekşiruv kerak). Kuryer tölagaç, tölovni yozing.' },
     ru: { title: 'Оптовый рынок: утерянный товар — остаток за доставку', body: 'Заказ {orderId}: покупателю не возвращено {left} сум за доставку (не хватило средств курьера или нужна проверка). Когда курьер оплатит, внесите платёж.' },
   },
   ws_lost_buyer_card: {

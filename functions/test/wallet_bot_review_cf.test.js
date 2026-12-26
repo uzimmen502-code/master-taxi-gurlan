@@ -543,7 +543,7 @@ const linkMsg = (tgId, code) => ({ message: { chat: { id: tgId }, from: { id: tg
     sent.length = 0;
     await hook({ secretEnv: SECRET, header: SECRET, body: wdMsg(930, 20000) });
     assert.strictEqual(await wdCount(), 0);
-    assert.ok(said().includes('Пул ечиш учун туғилган кунингизни киритинг'), `xabar: ${said()}`);
+    assert.ok(said().includes('Қолдиқни қайтариш учун туғилган кунингизни киритинг'), `xabar: ${said()}`);
   });
   await check('B2 Telegram /withdraw: sana bor — ariza pending (o\'zgarmagan yo\'l)', async () => {
     await reset();

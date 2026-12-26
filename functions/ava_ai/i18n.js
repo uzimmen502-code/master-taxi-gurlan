@@ -58,8 +58,8 @@ const MODULE_NAMES = Object.freeze({
 /** Сервер ёзадиган бошқа матнлар. */
 const STRINGS = Object.freeze({
   uz_Cyrl: Object.freeze({
-    wallet_title: 'Ҳамён', // wlt_title
-    wallet_main: 'Ҳамён баланси',
+    wallet_title: 'Ҳисоб-китоб', // wlt_title
+    wallet_main: 'Ҳисоб баланси',
     wallet_bonus: 'AVA бонуси', // incentive_bonus_label
     currency: 'сўм', // currency_sum
     orders_title: 'Буюртмаларим',
@@ -67,8 +67,8 @@ const STRINGS = Object.freeze({
     reply_cards_fallback: 'Керакли бўлимни қуйида тайёрладим.',
   }),
   uz_Latn: Object.freeze({
-    wallet_title: 'Hamyon',
-    wallet_main: 'Hamyon balansi',
+    wallet_title: 'Hisob-kitob',
+    wallet_main: 'Hisob balansi',
     wallet_bonus: 'AVA bonusi',
     currency: 'söm',
     orders_title: 'Buyurtmalarim',
@@ -76,8 +76,8 @@ const STRINGS = Object.freeze({
     reply_cards_fallback: 'Kerakli bölimni quyida tayyorladim.',
   }),
   ru: Object.freeze({
-    wallet_title: 'Кошелёк',
-    wallet_main: 'Баланс кошелька',
+    wallet_title: 'Расчёты',
+    wallet_main: 'Баланс',
     wallet_bonus: 'Бонус AVA',
     currency: 'сум',
     orders_title: 'Мои заказы',

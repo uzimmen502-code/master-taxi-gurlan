@@ -280,9 +280,9 @@ function withdrawBirthDateOk(userData) {
 /** `KYC_BIRTH_DATE_REQUIRED` — фойдаланувчи матни 3 тилда (клиент калити `wlt_wd_birth_required` билан бир хил). */
 const WITHDRAW_BIRTH_DATE_CODE = 'KYC_BIRTH_DATE_REQUIRED';
 const WITHDRAW_BIRTH_DATE_MESSAGES = Object.freeze({
-  uz_Cyrl: 'Пул ечиш учун туғилган кунингизни киритинг',
-  uz_Latn: 'Pul yeçiş uçun tuğilgan kuningizni kiriting',
-  ru: 'Для вывода денег укажите дату рождения',
+  uz_Cyrl: 'Қолдиқни қайтариш учун туғилган кунингизни киритинг',
+  uz_Latn: 'Qoldiqni qaytariş uçun tuğilgan kuningizni kiriting',
+  ru: 'Для возврата остатка укажите дату рождения',
 });
 
 module.exports = {

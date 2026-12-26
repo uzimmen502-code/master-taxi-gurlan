@@ -1544,9 +1544,9 @@ function makeLegChainSweeper(deps) {
  */
 const CHAIN_EXPIRED_NEWS = {
   sender: {
-    uz_Latn: { title: 'Jönatma bekor qilindi', body: 'Belgilangan muddatda barça kuryerlar topilmadi. Tölov hamyoningizga qaytariladi.' },
-    uz_Cyrl: { title: 'Жўнатма бекор қилинди', body: 'Белгиланган муддатда барча курьерлар топилмади. Тўлов ҳамёнингизга қайтарилади.' },
-    ru: { title: 'Отправка отменена', body: 'За отведённое время не удалось найти всех курьеров. Оплата будет возвращена на ваш кошелёк.' },
+    uz_Latn: { title: 'Jönatma bekor qilindi', body: 'Belgilangan muddatda barça kuryerlar topilmadi. Tölov hisobingizga qaytariladi.' },
+    uz_Cyrl: { title: 'Жўнатма бекор қилинди', body: 'Белгиланган муддатда барча курьерлар топилмади. Тўлов ҳисобингизга қайтарилади.' },
+    ru: { title: 'Отправка отменена', body: 'За отведённое время не удалось найти всех курьеров. Оплата будет возвращена на ваш баланс.' },
   },
   courier: {
     uz_Latn: { title: 'Jönatma bekor qilindi', body: 'Marşrutning hamma qismiga kuryer topilmadi — siz olgan qism ham bekor böldi.' },

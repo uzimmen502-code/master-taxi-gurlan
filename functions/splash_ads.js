@@ -182,7 +182,7 @@ const MSG = Object.freeze({
   NOT_AVAILABLE: ['Реклама сотиб олиш ҳозирча мавжуд эмас.', 'Reklama sotib oliş hozirça mavjud emas.', 'Покупка рекламы пока недоступна.'],
   AREA_INVALID: ['Ҳудуд нотўғри танланган.', 'Hudud notöğri tanlangan.', 'Неверно выбран регион.'],
   PRICE_CHANGED: ['Нарх ўзгарди. Янги нархни кўриб чиқинг.', "Narx özgardi. Yangi narxni körib çiqing.", 'Цена изменилась. Проверьте новую цену.'],
-  INSUFFICIENT_BALANCE: ['Ҳамёнда маблағ етарли эмас. Ҳамённи тўлдиринг.', 'Hamyonda mablağ yetarli emas. Hamyonni töldiring.', 'Недостаточно средств в кошельке. Пополните кошелёк.'],
+  INSUFFICIENT_BALANCE: ['Ҳисобда маблағ етарли эмас. Ҳисобни тўлдиринг.', 'Hisobda mablağ yetarli emas. Hisobni töldiring.', 'Недостаточно средств на балансе. Пополните баланс.'],
   ORDER_NOT_FOUND: ['Буюртма топилмади.', 'Buyurtma topilmadi.', 'Заказ не найден.'],
   INVALID_TRANSITION: ['Бу ҳолатда амал бажариб бўлмайди.', "Bu holatda amal bajarib bölmaydi.", 'В этом статусе действие невозможно.'],
   ORDER_EXPIRED: ['Реклама муддати ўтиб кетган — рад этинг (пул қайтади).', "Reklama muddati ötib ketgan — rad eting (pul qaytadi).", 'Срок рекламы прошёл — отклоните (деньги вернутся).'],
@@ -216,15 +216,15 @@ const NOTICE = Object.freeze({
     ru: { title: 'Ваша реклама одобрена', body: 'Реклама будет показываться при запуске приложения {days} дн. с {start}.' },
   },
   rejected: {
-    uz_Cyrl: { title: 'Реклама рад этилди', body: 'Сабаб: {reason}. {amount} сўм ҳамёнингизга қайтарилди.' },
-    uz_Latn: { title: 'Reklama rad etildi', body: "Sabab: {reason}. {amount} söm hamyoningizga qaytarildi." },
-    ru: { title: 'Реклама отклонена', body: 'Причина: {reason}. {amount} сум возвращены в кошелёк.' },
+    uz_Cyrl: { title: 'Реклама рад этилди', body: 'Сабаб: {reason}. {amount} сўм ҳисобингизга қайтарилди.' },
+    uz_Latn: { title: 'Reklama rad etildi', body: "Sabab: {reason}. {amount} söm hisobingizga qaytarildi." },
+    ru: { title: 'Реклама отклонена', body: 'Причина: {reason}. {amount} сум возвращены на баланс.' },
   },
   // Эга 2026-11-29 (5c): муддатида кўриб чиқилмаган буюртма — автоматик рад, пул тўлиқ қайтди.
   auto_rejected: {
-    uz_Cyrl: { title: 'Реклама буюртмаси бекор қилинди', body: 'Буюртмангиз муддатида кўриб чиқилмади. {amount} сўм ҳамёнингизга тўлиқ қайтарилди.' },
-    uz_Latn: { title: 'Reklama buyurtmasi bekor qilindi', body: "Buyurtmangiz muddatida körib çiqilmadi. {amount} söm hamyoningizga töliq qaytarildi." },
-    ru: { title: 'Заказ рекламы отменён', body: 'Ваш заказ не был рассмотрен вовремя. {amount} сум полностью возвращены в кошелёк.' },
+    uz_Cyrl: { title: 'Реклама буюртмаси бекор қилинди', body: 'Буюртмангиз муддатида кўриб чиқилмади. {amount} сўм ҳисобингизга тўлиқ қайтарилди.' },
+    uz_Latn: { title: 'Reklama buyurtmasi bekor qilindi', body: "Buyurtmangiz muddatida körib çiqilmadi. {amount} söm hisobingizga töliq qaytarildi." },
+    ru: { title: 'Заказ рекламы отменён', body: 'Ваш заказ не был рассмотрен вовремя. {amount} сум полностью возвращены на баланс.' },
   },
   approved_home_banner: {
     uz_Cyrl: { title: 'Рекламангиз тасдиқланди', body: 'Банерингиз {start} дан {days} кун бош экран каруселларида кўрсатилади.' },

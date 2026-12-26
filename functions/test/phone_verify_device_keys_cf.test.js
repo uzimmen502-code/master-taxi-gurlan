@@ -352,13 +352,14 @@ async function main() {
   });
 
   await db.doc('settings/phone_verification').set({ gateStage: 'public' });
-  await check('C17 darvoza PUBLIC: tasdiqlanmagan — PHONE_NOT_VERIFIED (3 til, action), pul yechish matni «Pul…»', async () => {
+  await check('C17 darvoza PUBLIC: tasdiqlanmagan — PHONE_NOT_VERIFIED (3 til, action), qoldiqni qaytarish matni lotincha', async () => {
     await assert.rejects(fns.claimCarProfileBonus.run({}, ctxOf(NV)), retired);
     await assert.rejects(withdraw(NV), (e) => {
       expectCode('failed-precondition', 'PHONE_NOT_VERIFIED')(e);
       assert.ok(e.details.messages.uz_Cyrl && e.details.messages.uz_Latn && e.details.messages.ru);
       assert.strictEqual(e.details.action, 'telegram_phone_verify');
-      assert.ok(e.message.startsWith('Pul'), e.message);
+      assert.ok(e.message.startsWith('Qoldiqni qaytariş'), e.message);
+      assert.ok(!/[\u0400-\u04FF]/.test(e.message) && !/^(Avval|Yetarli)/.test(e.message), e.message);
       return true;
     });
     const st = await fns.getMyPhoneVerification.run({}, ctxOf(NV));

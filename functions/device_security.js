@@ -98,9 +98,9 @@ const MESSAGES = Object.freeze({
     ru: 'Этот способ отключён. Обновите приложение.',
   },
   DEVICE_TRUST_LIMITED: {
-    uz_Cyrl: 'Янги қурилма тасдиқланганига 24 соат бўлмади: пул ечиш ва ўтказмалар вақтинча ёпиқ.',
-    uz_Latn: 'Yangi qurilma tasdiqlanganiga 24 soat bölmadi: pul yeçiş va ötkazmalar vaqtinça yopiq.',
-    ru: 'С подтверждения нового устройства не прошло 24 часа: вывод и переводы денег временно закрыты.',
+    uz_Cyrl: 'Янги қурилма тасдиқланганига 24 соат бўлмади: қолдиқни қайтариш ва ўтказмалар вақтинча ёпиқ.',
+    uz_Latn: 'Yangi qurilma tasdiqlanganiga 24 soat bölmadi: qoldiqni qaytariş va ötkazmalar vaqtinça yopiq.',
+    ru: 'С подтверждения нового устройства не прошло 24 часа: возврат остатка и переводы временно закрыты.',
   },
   ADMIN_TARGET_NEEDS_SUPERADMIN: {
     uz_Cyrl: 'Бу рақам администраторники — фақат superadmin тасдиқлайди.',
@@ -370,9 +370,9 @@ function texts(kind, { label = '', city = '', at = '' } = {}) {
     // Эга 2026-12-15: «тасдиқланган замон пул ечиш ва ўтказмаларга рухсат». Чеклов 12-02 дан бери ўчиқ
     // (TRUST_LIMIT_ENABLED=false), лекин матнда «24 соат ёпиқ» қолиб кетганди — жумла фақат чеклов ёқилса қўшилади.
     approved: {
-      uz_Cyrl: ['✅ Янги қурилма тасдиқланди', `Янги қурилма${meta ? ` (${meta})` : ''} ҳисобингизга уланди.${DEVICE_SEC.TRUST_LIMIT_ENABLED ? ' 24 соат пул ечиш ва ўтказмалар ёпиқ.' : ''}`],
-      uz_Latn: ['✅ Yangi qurilma tasdiqlandi', `Yangi qurilma${meta ? ` (${meta})` : ''} hisobingizga ulandi.${DEVICE_SEC.TRUST_LIMIT_ENABLED ? ' 24 soat pul yeçiş va ötkazmalar yopiq.' : ''}`],
-      ru: ['✅ Новое устройство подтверждено', `Новое устройство${meta ? ` (${meta})` : ''} подключено к аккаунту.${DEVICE_SEC.TRUST_LIMIT_ENABLED ? ' 24 часа вывод и переводы денег закрыты.' : ''}`],
+      uz_Cyrl: ['✅ Янги қурилма тасдиқланди', `Янги қурилма${meta ? ` (${meta})` : ''} ҳисобингизга уланди.${DEVICE_SEC.TRUST_LIMIT_ENABLED ? ' 24 соат қолдиқни қайтариш ва ўтказмалар ёпиқ.' : ''}`],
+      uz_Latn: ['✅ Yangi qurilma tasdiqlandi', `Yangi qurilma${meta ? ` (${meta})` : ''} hisobingizga ulandi.${DEVICE_SEC.TRUST_LIMIT_ENABLED ? ' 24 soat qoldiqni qaytariş va ötkazmalar yopiq.' : ''}`],
+      ru: ['✅ Новое устройство подтверждено', `Новое устройство${meta ? ` (${meta})` : ''} подключено к аккаунту.${DEVICE_SEC.TRUST_LIMIT_ENABLED ? ' 24 часа возврат остатка и переводы закрыты.' : ''}`],
     },
     // Matn — ega so'zlari (2026-11-28), faqat ma'lumot uchun.
     reinstalled: {

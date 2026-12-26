@@ -190,12 +190,14 @@ check('P14 isPhoneVerified: belgi + tasdiqlangan raqam = hisob raqami; raqam o\'
   assert.strictEqual(pv.isPhoneVerified({}, U), false);
 });
 
-check('P15 xabarlar 3 tilda; pul yechish varianti lotincha «Pul» bilan boshlanadi', () => {
+check('P15 xabarlar 3 tilda; qoldiqni qaytarish varianti lotincha (kirillsiz, «Avval»/«Yetarli» emas)', () => {
   for (const v of ['default', 'withdraw']) {
     const m = pv.messagesFor(v);
     assert.ok(m.uz_Cyrl && m.uz_Latn && m.ru);
   }
-  assert.ok(pv.messagesFor('withdraw').uz_Latn.startsWith('Pul'));
+  const wdLatn = pv.messagesFor('withdraw').uz_Latn;
+  assert.ok(wdLatn.startsWith('Qoldiqni qaytariş'), wdLatn);
+  assert.ok(!/[\u0400-\u04FF]/.test(wdLatn) && !/^(Avval|Yetarli)/.test(wdLatn), wdLatn);
   const fakeFunctions = { https: { HttpsError: class extends Error { constructor(c, m, d) { super(m); this.code = c; this.details = d; } } } };
   const e = pv.notVerifiedError(fakeFunctions, 'withdraw');
   assert.strictEqual(e.code, 'failed-precondition');

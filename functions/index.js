@@ -841,7 +841,7 @@ async function assertNotDeviceTrustLimited(uid) {
     : 0;
   throw new functions.https.HttpsError(
     'failed-precondition',
-    'Yangi qurilma: pul yechish 24 soatga cheklangan. Keyinroq urinib ko\'ring.',
+    'Yangi qurilma: qoldiqni qaytarish 24 soatga cheklangan. Keyinroq urinib ko\'ring.',
     {
       code: 'device_trust_limited',
       untilMs,
@@ -1908,7 +1908,7 @@ function formatOrderReceiptBody(order) {
   if (lines.length === 0) lines.push('• (маҳсулот йўқ)');
   lines.push(`Жами: ${fmt.format(order.total || 0)} сўм`);
   const bal = parseInt(String(order.balanceApplied || 0), 10);
-  if (bal > 0) lines.push(`Кошелёкдан: ${fmt.format(bal)} сўм`);
+  if (bal > 0) lines.push(`Ҳисобдан: ${fmt.format(bal)} сўм`);
   const cashDue = parseInt(String(order.cashDue || 0), 10);
   if (cashDue > 0) lines.push(`Нақд тўлов: ${fmt.format(cashDue)} сўм`);
   const cashPaid = parseInt(String(order.cashPaid || 0), 10);
@@ -4687,7 +4687,7 @@ exports.sellerPlaceSale = functions.https.onCall(async (data, context) => {
   if (walletPaid > 0 && (!customerUid || customerUid.length < 12)) {
     throw new functions.https.HttpsError(
         'invalid-argument',
-        'Hamyon uchun mijoz telefoni kerak',
+        'Hisobdan to\'lash uchun mijoz telefoni kerak',
     );
   }
 
@@ -4782,7 +4782,7 @@ exports.sellerPlaceSale = functions.https.onCall(async (data, context) => {
       if (!customerUid || customerUid.length < 12) {
         throw new functions.https.HttpsError(
             'invalid-argument',
-            'Qaytim/hamyon uchun mijoz telefoni kerak',
+            'Qaytim/hisob uchun mijoz telefoni kerak',
         );
       }
       customerRef = db.collection('users').doc(customerUid);
@@ -4842,7 +4842,7 @@ exports.sellerPlaceSale = functions.https.onCall(async (data, context) => {
       if (walletPaid > 0 && balance < walletPaid) {
         throw new functions.https.HttpsError(
             'failed-precondition',
-            `Hamyon yetarli emas: ${balance} < ${walletPaid}`,
+            `Hisobda yetarli emas: ${balance} < ${walletPaid}`,
         );
       }
       const bonusDelta = changeCredit - walletPaid;
@@ -5226,7 +5226,7 @@ exports.sellerSubmitPickupPayment = functions.https.onCall(async (data, context)
       if (walletPaid > 0 && balance < walletPaid) {
         throw new functions.https.HttpsError(
             'failed-precondition',
-            `Hamyon yetarli emas: ${balance} < ${walletPaid}`,
+            `Hisobda yetarli emas: ${balance} < ${walletPaid}`,
         );
       }
       const bonusDelta = changeCredit - walletPaid;
@@ -6443,11 +6443,11 @@ exports.courierSubmitPayment = functions.https.onCall(async (data, context) => {
   const receiptLines = [];
   receiptLines.push(
     `Буюртма ${orderTotal} сўм — қабул қилинди ва тўланди.${
-      changeCredit > 0 ? ` Қайтим ${changeCredit} сўм кошелёкка.` : ''
+      changeCredit > 0 ? ` Қайтим ${changeCredit} сўм ҳисобга.` : ''
     }`,
   );
   receiptLines.push('Тўлов турлари:');
-  if (walletSum > 0) receiptLines.push(`  💼 Кошелёкдан: ${walletSum} сўм`);
+  if (walletSum > 0) receiptLines.push(`  💼 Ҳисобдан: ${walletSum} сўм`);
   if (cashSum > 0) receiptLines.push(`  💵 Нақд: ${cashSum} сўм`);
   if (cardSum > 0) receiptLines.push(`  💳 Карта: ${cardSum} сўм`);
   if (productLines.length > 0) {
@@ -6464,13 +6464,13 @@ exports.courierSubmitPayment = functions.https.onCall(async (data, context) => {
   receiptLines.push(`Жами тўланди: ${totalSubmitted} сўм`);
   if (walletSum > 0 || changeCredit > 0) {
     const oldBalance = newBalance + walletSum - changeCredit;
-    receiptLines.push('💼 Мижоз кошелёги:');
+    receiptLines.push('💼 Мижоз ҳисоби:');
     receiptLines.push(`  💼 Эски қолдиқ: ${oldBalance} сўм`);
     if (changeCredit > 0) {
       receiptLines.push(`  🔁 Қайтим (+): ${changeCredit} сўм`);
     }
     if (walletSum > 0) {
-      receiptLines.push(`  💼 Кошелёкдан (−): ${walletSum} сўм`);
+      receiptLines.push(`  💼 Ҳисобдан (−): ${walletSum} сўм`);
     }
     receiptLines.push(`  💼 Янги қолдиқ: ${newBalance} сўм`);
   }
@@ -6597,7 +6597,7 @@ async function runConfirmPayoutOp({
     if (isDeviceTrustLimited(userData)) {
       throw new functions.https.HttpsError(
           'failed-precondition',
-          'Yangi qurilma: pul yechish 24 soatga cheklangan.',
+          'Yangi qurilma: qoldiqni qaytarish 24 soatga cheklangan.',
           { code: 'device_trust_limited', messages: deviceSecurity.messagesFor('DEVICE_TRUST_LIMITED') });
     }
     const prev = userData.bonusBalance || 0;
@@ -10492,11 +10492,11 @@ async function collectionAfterCommit({
     receiptLines.push(`💵 Нақд берилди: ${cashGiven} сўм.`);
   }
   if (commit.walletCredit > 0) {
-    receiptLines.push(`💼 Кошелёкка қўшилди: ${commit.walletCredit} сўм.`);
+    receiptLines.push(`💼 Ҳисобга қўшилди: ${commit.walletCredit} сўм.`);
   }
   if (commit.withdrawnFromBalance > 0) {
     receiptLines.push(
-      `💼 Кошелёкдан нақд олинди: ${commit.withdrawnFromBalance} сўм.`,
+      `💼 Ҳисобдан нақд қайтарилди: ${commit.withdrawnFromBalance} сўм.`,
     );
   }
   receiptLines.push(`💼 Янги баланс: ${commit.newBalance} сўм`);
@@ -17170,7 +17170,7 @@ async function postWalletToCashOp({
       if (pc && pc.next < 0) {
         throw new functions.https.HttpsError(
             'failed-precondition',
-            'Hamyon yetarli emas (manfiy taqiqlangan)');
+            'Hisobda yetarli emas (manfiy taqiqlangan)');
       }
     },
     onCommit: (tx) => {
@@ -17820,7 +17820,7 @@ exports.openSettlement = functions.https.onCall(async (data, context) => {
   if (walletBalance < settlementAmount) {
     throw new functions.https.HttpsError(
         'failed-precondition',
-        'Hamyon yetarli emas — qolganini naqd qaytaring yoki Cash Exchange qiling');
+        'Hisobda yetarli emas — qolganini naqd qaytaring yoki Cash Exchange qiling');
   }
 
   const ref = db.collection(settlementLedger.COL_SETTLEMENTS).doc(opId);
@@ -17949,7 +17949,7 @@ exports.confirmSettlement = functions.https.onCall(async (data, context) => {
       if (da && da.next < 0) {
         throw new functions.https.HttpsError(
             'failed-precondition',
-            'Haydovchi hamyoni yetarli emas (manfiy taqiqlangan)');
+            'Haydovchi hisobida yetarli emas (manfiy taqiqlangan)');
       }
     },
     onCommit: (tx, { entryId, pre }) => {
@@ -18110,7 +18110,7 @@ exports.submitDeferredSettlement = functions.https.onCall(async (data, context) 
   if (walletBalance < settlementAmount) {
     throw new functions.https.HttpsError(
         'failed-precondition',
-        'Hamyon yetarli emas — manfiy deferred taqiqlangan');
+        'Hisobda yetarli emas — manfiy deferred taqiqlangan');
   }
 
   const sref = db.collection(settlementLedger.COL_SETTLEMENTS).doc(opId);
@@ -18171,7 +18171,7 @@ exports.submitDeferredSettlement = functions.https.onCall(async (data, context) 
       if (da && da.next < 0) {
         throw new functions.https.HttpsError(
             'failed-precondition',
-            'Hamyon yetarli emas (manfiy taqiqlangan)');
+            'Hisobda yetarli emas (manfiy taqiqlangan)');
       }
     },
     onCommit: (tx, { entryId, balances, pre }) => {

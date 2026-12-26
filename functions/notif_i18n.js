@@ -192,9 +192,9 @@ const MESSAGES = {
   // ── «Етказилмади» — нон/бозор, гилам, сут, йиғиш (эга, 2026-10-31; delivery_failed.js).
   // Матнлар PROPOSED — эга тасдиқлайди. Курьерга якун/давом — юқоридаги умумий калитлар.
   confirm_order_delivery_failed: {
-    uz_Cyrl: { title: 'Курьер буюртмани етказа олмадими?', body: 'Курьер «етказиб бўлмади» деб белгилади. Буюртмани олмаган бўлсангиз, тасдиқланг — ҳамёндан тўлаган бўлсангиз, пул қайтади. Олмоқчи бўлсангиз, «Олмоқчиман» тугмасини босинг.' },
-    uz_Latn: { title: 'Kuryer buyurtmani yetkaza olmadimi?', body: 'Kuryer «yetkazib bölmadi» deb belgiladi. Buyurtmani olmagan bölsangiz, tasdiqlang — hamyondan tölagan bölsangiz, pul qaytadi. Olmoqçi bölsangiz, «Olmoqçiman» tugmasini bosing.' },
-    ru: { title: 'Курьер не смог доставить заказ?', body: 'Курьер отметил, что не смог доставить заказ. Если вы его не получили, подтвердите — оплата с кошелька, если была, вернётся. Если хотите получить заказ, нажмите «Хочу получить».' },
+    uz_Cyrl: { title: 'Курьер буюртмани етказа олмадими?', body: 'Курьер «етказиб бўлмади» деб белгилади. Буюртмани олмаган бўлсангиз, тасдиқланг — ҳисобдан тўлаган бўлсангиз, пул қайтади. Олмоқчи бўлсангиз, «Олмоқчиман» тугмасини босинг.' },
+    uz_Latn: { title: 'Kuryer buyurtmani yetkaza olmadimi?', body: 'Kuryer «yetkazib bölmadi» deb belgiladi. Buyurtmani olmagan bölsangiz, tasdiqlang — hisobdan tölagan bölsangiz, pul qaytadi. Olmoqçi bölsangiz, «Olmoqçiman» tugmasini bosing.' },
+    ru: { title: 'Курьер не смог доставить заказ?', body: 'Курьер отметил, что не смог доставить заказ. Если вы его не получили, подтвердите — оплата с баланса, если была, вернётся. Если хотите получить заказ, нажмите «Хочу получить».' },
   },
   confirm_carpet_pickup_failed: {
     uz_Cyrl: { title: 'Курьер гиламни ола олмадими?', body: 'Курьер «гиламни олиб бўлмади» деб белгилади. Тўғри бўлса, тасдиқланг — гилам кейинроқ олиб кетилади. Ҳозир бермоқчи бўлсангиз, «Ҳозир бераман» тугмасини босинг.' },
@@ -222,9 +222,9 @@ const MESSAGES = {
     ru: { title: 'Нужно решение по заданию курьера', body: 'Курьер отметил, что не смог выполнить задание, а клиент не ответил. Решите: «Не доставлено» или «Продолжить».' },
   },
   customer_order_delivery_failed_refund: {
-    uz_Cyrl: { title: 'Буюртма етказилмади — пул қайтарилди', body: 'Буюртма бекор қилинди. Ҳамёндан тўланган {amount} сўм ҳисобингизга қайтарилди.' },
-    uz_Latn: { title: 'Buyurtma yetkazilmadi — pul qaytarildi', body: 'Buyurtma bekor qilindi. Hamyondan tölangan {amount} söm hisobingizga qaytarildi.' },
-    ru: { title: 'Заказ не доставлен — деньги возвращены', body: 'Заказ отменён. Оплаченные с кошелька {amount} сум возвращены на ваш счёт.' },
+    uz_Cyrl: { title: 'Буюртма етказилмади — пул қайтарилди', body: 'Буюртма бекор қилинди. Ҳисобингиздан тўланган {amount} сўм қайтарилди.' },
+    uz_Latn: { title: 'Buyurtma yetkazilmadi — pul qaytarildi', body: 'Buyurtma bekor qilindi. Hisobingizdan tölangan {amount} söm qaytarildi.' },
+    ru: { title: 'Заказ не доставлен — деньги возвращены', body: 'Заказ отменён. Оплаченные с баланса {amount} сум возвращены на баланс.' },
   },
   customer_pickup_failed_final: {
     uz_Cyrl: { title: 'Курьер олиб кета олмади', body: 'Буюртмангиз қайта навбатга қўйилди — курьер қайта келади.' },
@@ -383,14 +383,14 @@ const MESSAGES = {
 
   // ── Улгуржи: харидор қарзини ҳамёндан тўлади (`payWholesaleBuyerDebt`, эга 2026-11-15, A вариант). Матн PROPOSED.
   ws_debt_paid_buyer: {
-    uz_Cyrl: { title: 'Қарз тўланди', body: '{product}: {amount} сўм қарз AVA ҳамёнингиздан тўланди. Қарз ёпилди.' },
-    uz_Latn: { title: 'Qarz tölandi', body: '{product}: {amount} söm qarz AVA hamyoningizdan tölandi. Qarz yopildi.' },
-    ru: { title: 'Долг оплачен', body: '{product}: долг {amount} сум оплачен из вашего кошелька AVA. Долг закрыт.' },
+    uz_Cyrl: { title: 'Қарз тўланди', body: '{product}: {amount} сўм қарз AVA ҳисобингиздан тўланди. Қарз ёпилди.' },
+    uz_Latn: { title: 'Qarz tölandi', body: '{product}: {amount} söm qarz AVA hisobingizdan tölandi. Qarz yopildi.' },
+    ru: { title: 'Долг оплачен', body: '{product}: долг {amount} сум оплачен с вашего баланса AVA. Долг закрыт.' },
   },
   ws_debt_paid_admin: {
-    uz_Cyrl: { title: 'Улгуржи: харидор қарзини тўлади', body: 'Буюртма {orderId}: харидор {amount} сўм қарзни ҳамёндан тўлади.' },
-    uz_Latn: { title: 'Ulgurji: xaridor qarzini töladi', body: 'Buyurtma {orderId}: xaridor {amount} söm qarzni hamyondan töladi.' },
-    ru: { title: 'Оптовый рынок: покупатель оплатил долг', body: 'Заказ {orderId}: покупатель оплатил долг {amount} сум из кошелька.' },
+    uz_Cyrl: { title: 'Улгуржи: харидор қарзини тўлади', body: 'Буюртма {orderId}: харидор {amount} сўм қарзни ҳисобдан тўлади.' },
+    uz_Latn: { title: 'Ulgurji: xaridor qarzini töladi', body: 'Buyurtma {orderId}: xaridor {amount} söm qarzni hisobdan töladi.' },
+    ru: { title: 'Оптовый рынок: покупатель оплатил долг', body: 'Заказ {orderId}: покупатель оплатил долг {amount} сум с баланса.' },
   },
 };
 

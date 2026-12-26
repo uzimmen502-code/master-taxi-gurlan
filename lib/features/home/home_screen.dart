@@ -472,6 +472,8 @@ class _HomeViewState extends State<_HomeView> {
       // «Кун имконияти» 2–7-кун (эга 2026-12-19): илова аллақачон биладиган ҳолатлар — янги ўқиш йўқ.
       hasShop: _shop.any,
       isDriver: _driverRoles.isDriver,
+      // Робот хабарлари аудиторияси (эга 2026-12-26): роллар ҲАҚИҚАТАН ўқилган бўлсагина; акс ҳолда номаълум.
+      driverKinds: _driverRoles.known ? {..._driverRoles.types} : null,
     );
   }
 
@@ -491,8 +493,15 @@ class _HomeViewState extends State<_HomeView> {
         aiChatOpen: AssistantChatGate.open,
       );
 
+  /// Иш панели амали (`work`) → танлов ва модул; номаълум тур — маҳаллий такси (аввалгидек).
+  static (WorkChoice, String) _workTarget(String id) => switch (id) {
+        'intercity' => (WorkChoice.intercity, 'intercity'),
+        'marshrut' => (WorkChoice.marshrut, 'marshrut'),
+        _ => (WorkChoice.local, 'local_taxi'),
+      };
+
   /// Таклиф шу ҳудудда кўрсатиладими: «＋» банди яширин ёки вебда ишламайди — йўқ; Иш панели тури — модул кўринмаса
-  /// йўқ; навигатор нишони — модули кўринмаса йўқ.
+  /// йўқ; навигатор нишони — модули кўринмаса йўқ; бош саҳифа карточкаси йўли — карточканинг ўзи кўринмаса йўқ.
   bool _digestAvailable(AvaDigestAction a) {
     switch (a.kind) {
       case 'create':
@@ -502,10 +511,27 @@ class _HomeViewState extends State<_HomeView> {
         return !gates.hidden.contains(action) && gates.locked[action] != AvaRowLock.appOnly;
       case 'work':
         if (a.id == 'hub') return const ['intercity', 'local_taxi', 'marshrut'].any(ServiceConfigHolder.isVisible);
-        return ServiceConfigHolder.isVisible(a.id == 'intercity' ? 'intercity' : 'local_taxi');
+        return ServiceConfigHolder.isVisible(_workTarget(a.id).$2);
       case 'screen':
-        return a.id != 'sell' || ServiceConfigHolder.isVisible('cheap_products_home');
+        return switch (a.id) {
+          'sell' => ServiceConfigHolder.isVisible('cheap_products_home'),
+          // Робот хабарлари (эга 2026-12-26): бош саҳифа карточкасининг ЎЗ кўриниш қоидаси (нусха эмас) — танишув:
+          // модул ВА ёш 18..50; пул ўтказмалари: камида битта `pay_*`; поезд / авиа: ўз модули.
+          'dating' || 'pay' => homeAdsServicesCardIds(
+              isVisible: HomeModuleGate.showInGrid,
+              viewerBirthDate: _user?.birthDate ?? '',
+              restaurantsAllowed: _restaurantsAllowed,
+            ).contains(a.id),
+          'railway' => homeTransportCardIds(HomeModuleGate.showInGrid).contains('railway_tickets'),
+          'air' => homeTransportCardIds(HomeModuleGate.showInGrid).contains('air_tickets'),
+          _ => true,
+        };
       case 'nav':
+        // Суғурта (робот хабари): карточка билан бир шарт — модул ВА сервер босқичи ([_insuranceVisible]).
+        if (a.id == 'car_insurance.home') {
+          return homeTransportCardIds(HomeModuleGate.showInGrid, insuranceAvailable: _insuranceVisible)
+              .contains('car_insurance');
+        }
         final module = switch (a.id) {
           'vacancies.home' => 'jobs',
           'wholesale.home' => 'wholesale_market',
@@ -537,8 +563,7 @@ class _HomeViewState extends State<_HomeView> {
           await _runCreateAction(AvaCreateAction.driver, _createGates(), hasPhone: hasPhone);
           return;
         }
-        final choice = a.id == 'intercity' ? WorkChoice.intercity : WorkChoice.local;
-        final module = choice == WorkChoice.intercity ? 'intercity' : 'local_taxi';
+        final (choice, module) = _workTarget(a.id);
         if (!HomeModuleGate.canOpen(module)) {
           HomeModuleGate.onTapBlocked(context, module);
           return;
@@ -573,6 +598,15 @@ class _HomeViewState extends State<_HomeView> {
             await _openGated('business_map', const BusinessMapScreen());
           case 'factories':
             await _openGated('business_map', const FactoriesScreen());
+          // Робот хабарлари (эга 2026-12-26): бош саҳифа карточкаларининг ЎЗ амаллари (дарвоза, телефон, ёш — ўша ерда)
+          case 'dating':
+            await _openDating();
+          case 'pay':
+            await _openPayTransfers(_catalogById());
+          case 'railway':
+            await _travelTickets.railway(context);
+          case 'air':
+            await _travelTickets.air(context);
           // «Кун имконияти» 2–7-кун (эга 2026-12-19): қидирув қатори, тур ③ амали, якундаги йўналиш танлови.
           // Қидирув ва танлов — бош саҳифанинг ўзида (тўлиқ «Бугун AVA'да» экранидан чақирилса — аввал бош саҳифага).
           case 'search':

@@ -14,6 +14,7 @@ import 'package:ava_gurlan/features/assistant/guide/ava_guide.dart';
 import 'package:ava_gurlan/features/assistant/tips/ava_tips.dart';
 import 'package:ava_gurlan/features/assistant/tips/ava_usage.dart';
 import 'package:ava_gurlan/features/assistant/tour/ava_tour_model.dart' show AvaTourPersona;
+import 'package:ava_gurlan/features/home/widgets/ava_business_sheet.dart' show AvaCreateAction;
 import 'package:ava_gurlan/models/service_module_config.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,13 +32,15 @@ final _acted = <AvaBubbleMessage>[];
 final _shown = <String>[];
 var _t0 = DateTime(2000);
 
-const _a = AvaTipSpec('a', AvaDigestAction.nav('realty.home'));
-const _b = AvaTipSpec('b', AvaDigestAction.nav('vacancies.home'), {AvaTourPersona.job});
-const _c = AvaTipSpec('c', AvaDigestAction.nav('wholesale.home'), {AvaTourPersona.save});
-const _d = AvaTipSpec('d', AvaDigestAction.screen('business_map'));
+// Бўлим хабарлари (ҳар бири ўз гуруҳи) — навбатнинг асосий қоидалари. Эга рўйхати (55 хабар, гуруҳлар, аудитория)
+// — `ava_tips_list_2026_12_26_test.dart`.
+const _a = AvaTipSpec.section('a', AvaDigestAction.nav('realty.home'));
+const _b = AvaTipSpec.section('b', AvaDigestAction.nav('vacancies.home'), {AvaTourPersona.job});
+const _c = AvaTipSpec.section('c', AvaDigestAction.nav('wholesale.home'), {AvaTourPersona.save});
+const _d = AvaTipSpec.section('d', AvaDigestAction.screen('business_map'));
 const _cat = [_a, _b, _c, _d];
 
-List<String> _ids(List<AvaTipSpec> l) => [for (final t in l) t.section];
+List<String> _ids(List<AvaTipSpec> l) => [for (final t in l) t.group];
 
 List<String> _queue({
   Map<String, AvaSectionUse> usage = const {},
@@ -221,7 +224,7 @@ void main() {
     });
 
     test('шу ҳудудда очилмайдиган бўлим — йўқ', () {
-      expect(_queue(available: (t) => t.section != 'b'), ['a', 'c', 'd']);
+      expect(_queue(available: (t) => t.group != 'b'), ['a', 'c', 'd']);
       expect(_queue(available: (_) => false), isEmpty);
     });
 
@@ -247,39 +250,52 @@ void main() {
     Map<String, dynamic> lang(String code) =>
         jsonDecode(File('assets/lang/$code.json').readAsStringSync()) as Map<String, dynamic>;
 
-    test('ҳар хабар: бўлим мавжуд, сарлавҳа матни 3 тилда бор, id такрорланмайди', () {
+    test('ҳар хабар: матн калити 3 тилда бор; бўлими (бўлса) мавжуд; id такрорланмайди', () {
       final langs = {for (final c in const ['uz_Cyrl', 'uz_Latn', 'ru']) c: lang(c)};
       final ids = <String>{};
       for (final t in kAvaTips) {
         expect(ids.add(t.id), isTrue, reason: 'такрор: ${t.id}');
-        final s = kAvaGuideSections[t.section];
-        expect(s, isNotNull, reason: 'бўлим йўқ: ${t.section}');
-        expect(s!.titleKey, isNotEmpty, reason: 'сарлавҳа калити йўқ: ${t.section}');
+        final section = t.section;
+        if (section != null) expect(kAvaGuideSections[section], isNotNull, reason: 'бўлим йўқ: $section');
+        // Бўлим хабари (рўйхатда йўқ) — бўлими шарт: матни унинг таништирув сарлавҳаси.
+        if (t.no.isEmpty) expect(section, isNotNull, reason: t.id);
+        final key = avaTipTextKey(t);
+        expect(key, isNotEmpty, reason: 'матн калити йўқ: ${t.id}');
         for (final e in langs.entries) {
-          final v = e.value[s.titleKey];
-          expect(v is String && v.trim().isNotEmpty, isTrue, reason: '${e.key}: ${s.titleKey}');
+          final v = e.value[key];
+          expect(v is String && v.trim().isNotEmpty, isTrue, reason: '${e.key}: $key');
         }
       }
       expect(kAvaTips, isNotEmpty);
     });
 
-    test('ҳар амал — МАВЖУД йўл: навигатор нишони (параметрлари тўғри) ёки бош саҳифа йўли', () {
+    test('ҳар амал — МАВЖУД йўл: навигатор нишони (параметрлари тўғри), «＋» банди, Иш панели ёки бош саҳифа йўли', () {
       final home = File('lib/features/home/home_screen.dart').readAsStringSync();
       for (final t in kAvaTips) {
         final a = t.action;
-        if (a.kind == 'nav') {
-          final spec = avaNavSpecOf(a.id);
-          expect(spec, isNotNull, reason: 'навигатор нишони йўқ: ${a.id}');
-          expect(avaTargetParamsValid(spec!, AvaTarget(a.id, a.params)), isTrue, reason: 'параметр: ${a.id}');
-        } else {
-          expect(a.kind, 'screen', reason: t.id);
-          expect(home.contains("case '${a.id}':"), isTrue, reason: 'бош саҳифа йўли йўқ: ${a.id}');
+        switch (a.kind) {
+          case 'nav':
+            final spec = avaNavSpecOf(a.id);
+            expect(spec, isNotNull, reason: 'навигатор нишони йўқ: ${a.id}');
+            expect(avaTargetParamsValid(spec!, AvaTarget(a.id, a.params)), isTrue, reason: 'параметр: ${a.id}');
+          case 'create':
+            expect(AvaCreateAction.values.map((x) => x.name), contains(a.id), reason: '«＋» банди йўқ: ${a.id}');
+          case 'work':
+            // Иш панели турлари — бош саҳифа `_workTarget` (номаълум тур маҳаллий таксига тушади — шунинг учун қулф).
+            expect(const ['intercity', 'local', 'marshrut'], contains(a.id), reason: t.id);
+          case 'screen':
+            expect(home.contains("case '${a.id}':"), isTrue, reason: 'бош саҳифа йўли йўқ: ${a.id}');
+          default:
+            fail('номаълум амал тури: ${a.kind} (${t.id})');
         }
       }
+      expect(home.contains("'marshrut' => (WorkChoice.marshrut, 'marshrut'),"), isTrue);
+      expect(home.contains("'intercity' => (WorkChoice.intercity, 'intercity'),"), isTrue);
+      expect(home.contains("_ => (WorkChoice.local, 'local_taxi'),"), isTrue);
     });
 
     test('мос келиш: бўлим модули шу ҳудудда очиқ бўлсагина', () {
-      const realty = AvaTipSpec(AvaGuideSections.realty, AvaDigestAction.nav('realty.home'));
+      const realty = AvaTipSpec.section(AvaGuideSections.realty, AvaDigestAction.nav('realty.home'));
       ServiceConfigHolder.setForTest(defaults: const ServiceModuleConfig({'realty': ModuleStatus.enabled}));
       expect(avaTipAvailable(realty), isTrue);
       // Созламада йўқ модул — яширин (`enforce` ўчиқ тест ҳолатида созланган модул ҳар доим очиқ).
@@ -330,6 +346,24 @@ void main() {
       final now = DateTime.utc(2026, 12, 26, 6);
       await store.shown(kAvaTips.first.id, now);
       expect(await store.load(), {kAvaTips.first.id: avaTashkentDay(now)});
+    });
+
+    test('рўйхат хабарлари (tip:nNN) ва қолган бўлим хабарлари белгиси сақланади; олиб ташланган бўлим id — тозаланади',
+        () async {
+      // `tip:supermarket` — аввалги каталог id'си (энди рўйхатнинг 1–3-хабарлари): тозаланади.
+      SharedPreferences.setMockInitialValues(
+          {AvaTipStore.kKey: '{"tip:n55":5,"tip:mixed":6,"tip:wallet":7,"tip:supermarket":8,"tip:realty":9}'});
+      const store = AvaTipStore();
+      final now = DateTime.utc(2026, 12, 26, 6);
+      await store.shown('tip:n01', now);
+      await store.shown('tip:n37', now);
+      expect(await store.load(), {
+        'tip:n55': 5,
+        'tip:mixed': 6,
+        'tip:wallet': 7,
+        'tip:n01': avaTashkentDay(now),
+        'tip:n37': avaTashkentDay(now),
+      });
     });
 
     testWidgets('бўлимга кириш ([AvaGuideHub.enter]) — ҳисобга ёзади (ягона ёзувчи)', (tester) async {
@@ -383,7 +417,7 @@ void main() {
           persona: () async => persona,
           available: (_) => true,
           now: () => DateTime.utc(2026, 12, 26, 6),
-          titleKey: (s) => s == 'd' ? '' : 'key_$s',
+          textKey: (t) => t.group == 'd' ? '' : 'key_${t.group}',
           catalog: _cat,
         );
 
@@ -415,15 +449,30 @@ void main() {
           defaults: const ServiceModuleConfig({'realty': ModuleStatus.enabled, 'gold_market': ModuleStatus.enabled}));
       final now = DateTime.now();
       var list = await AvaTipSources.production.load('uz_Cyrl');
-      final ids = [for (final m in list) m.targetId];
-      expect(ids, containsAll([AvaGuideSections.realty, AvaGuideSections.gold]));
-      expect(ids.contains(AvaGuideSections.supermarket), isFalse, reason: 'шу ҳудудда ёпиқ модул');
+      // [AvaBubbleMessage.targetId] — гуруҳ; ҳар гуруҳдан биттадан (рўйхатдаги биринчиси).
+      final groups = [for (final m in list) m.targetId];
+      expect(groups, containsAll(['realty', 'gold']));
+      expect(groups.toSet().length, groups.length, reason: 'бир очилишда ҳар гуруҳдан кўпи билан битта');
+      expect(groups.contains('supermarket'), isFalse, reason: 'шу ҳудудда ёпиқ модул');
+      final ids = [for (final m in list) m.id];
+      expect(ids, containsAll(['tip:n16', 'tip:n18']));
+      // Бош саҳифа уланмаган: унинг йўллари (танишув, пул ўтказмалари, поезд, авиа, ҳайдовчи) ва суғурта таклиф
+      // қилинмайди.
+      for (final m in list) {
+        expect(m.action!.kind, 'nav', reason: m.id);
+        expect(m.action!.id, isNot('car_insurance.home'));
+      }
       await const AvaUsageStore().opened(AvaGuideSections.realty, now);
-      await list.firstWhere((m) => m.targetId == AvaGuideSections.gold).onShown!();
+      await list.firstWhere((m) => m.id == 'tip:n18').onShown!();
       list = await AvaTipSources.production.load('uz_Cyrl');
-      final after = [for (final m in list) m.targetId];
-      expect(after.contains(AvaGuideSections.realty), isFalse, reason: 'очилган бўлим');
-      expect(after.contains(AvaGuideSections.gold), isFalse, reason: 'ҳозиргина кўрсатилган');
+      var after = [for (final m in list) m.id];
+      expect(after.where((id) => id == 'tip:n16' || id == 'tip:n17'), isEmpty, reason: 'очилган бўлим');
+      expect(after.contains('tip:n18'), isFalse, reason: 'ҳозиргина кўрсатилган');
+      expect(after.contains('tip:n19'), isTrue, reason: 'кейинги очилишда — шу гуруҳнинг навбатдаги хабари');
+      await list.firstWhere((m) => m.id == 'tip:n19').onShown!();
+      list = await AvaTipSources.production.load('uz_Cyrl');
+      after = [for (final m in list) m.id];
+      expect(after.where((id) => id == 'tip:n18' || id == 'tip:n19'), isEmpty, reason: 'гуруҳ хабарлари тугади');
     });
   });
 

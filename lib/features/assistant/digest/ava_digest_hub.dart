@@ -21,6 +21,9 @@ import 'ava_digest_view.dart';
 
 /// Кўрувчи (бош саҳифа беради — [AvaDigestHub.viewer]): телефон (рақамлар; меҳмон — ''), исм, профил; онлайн дўкони
 /// борми ва ҳайдовчими (2–7-кун «Кун имконияти» тартиби, [avaDayTipSequence]; илова биладиган ҳолатдан, янги ўқишсиз).
+/// [driverKinds] — ҳайдовчилик турлари (`DriverRoles.types`: `intercity` / `local` / `marshrut`) — робот хабарлари
+/// аудиторияси (эга 2026-12-26); `null` — НОМАЪЛУМ (роллар ҳали юкланмаган ёки ўқилмаган): ундан «ҳайдовчи эмас»
+/// деган хулоса чиқарилмайди.
 @immutable
 class AvaDigestViewer {
   const AvaDigestViewer({
@@ -29,6 +32,7 @@ class AvaDigestViewer {
     this.profile = const AvaDigestProfile(),
     this.hasShop = false,
     this.isDriver = false,
+    this.driverKinds,
   });
   static const guest = AvaDigestViewer();
 
@@ -37,6 +41,7 @@ class AvaDigestViewer {
   final AvaDigestProfile profile;
   final bool hasShop;
   final bool isDriver;
+  final Set<String>? driverKinds;
 
   bool get registered => phone.length >= 9;
 }

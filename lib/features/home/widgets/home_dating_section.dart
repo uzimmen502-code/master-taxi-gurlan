@@ -23,11 +23,11 @@ const int kDatingMaxViewerAge = 50;
 ///
 /// Эга қарори: туғилган сана тўлдирилмаган бўлса ҳам КЎРСАТИЛМАЙДИ —
 /// ёши номаълум фойдаланувчига 18+ мазмун чиқармаймиз. 2026-11-29: 18..50 (иккала чет киради).
-bool datingSectionVisibleFor(String birthDate) {
-  final age = ageFromBirthDate(birthDate);
-  if (age == null) return false;
-  return age >= kDatingMinViewerAge && age <= kDatingMaxViewerAge;
-}
+bool datingSectionVisibleFor(String birthDate) => datingAgeAllowed(ageFromBirthDate(birthDate));
+
+/// Ёш чегараси (18..50, иккала чет киради; номаълум ёш — йўқ) — [datingSectionVisibleFor] ва робот хабарлари
+/// (`tips/ava_tips.dart`, эга 2026-12-26) учун БИР қоида.
+bool datingAgeAllowed(int? age) => age != null && age >= kDatingMinViewerAge && age <= kDatingMaxViewerAge;
 
 /// Танишувга кириш ҳолати (эга 2026-11-29).
 enum DatingViewerAccess {

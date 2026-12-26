@@ -83,6 +83,10 @@ const kAvaTipShow = Duration(seconds: 5);
 /// Гап тугагач навбатдаги сакрашгача оралиқ (навбатда хабар кутаётган бўлса).
 const kAvaNextGap = Duration(milliseconds: 400);
 
+/// Имконият хабари балонида қатор чеклови амалда йўқ (эга рўйхати 2026-12-26 — матн тўлиқ кўринади; жуда катта
+/// шрифтда ортиғи карточка ичида айланади).
+const kAvaTipMaxLines = 40;
+
 /// Бош экран кўрингандан биринчи хабаргача (эга 2026-12-26: «экран биринчи очилишида 2 сониядан кейин»); сакраш шу
 /// вақт ичида.
 const kAvaFirstMessageAfter = Duration(seconds: 2);
@@ -1990,6 +1994,39 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
               ),
             );
           }
+          final tip = b.message;
+          if (tip != null && tip.kind == AvaBubbleMessageKind.tip) {
+            // Имконият хабари (эга рўйхати 2026-12-26 — матнлар узун: тор экранда 4 қаторга сиғмай кесиларди). Матн
+            // ТЎЛИҚ кўринади; жой — хавфсиз оралиқ ичида ([_TipBalloonLayout]): робот экраннинг пастки ярмида бўлса гап
+            // юқорига ўсади (салом ва йўриқнома каби), шу томонга сиғмаса сурилади — экрандан чиқмайди, кесилмайди.
+            final safeTop = mq.padding.top + 8;
+            final safeBottom = mq.padding.bottom + 8;
+            final up = rest + kAvaBubbleSize / 2 > size.height / 2;
+            return Positioned(
+              key: const ValueKey('ava_bubble_balloon_slot'),
+              top: safeTop,
+              bottom: safeBottom,
+              left: right ? 0 : outLeft + kAvaBubbleSize + 6,
+              right: right ? size.width - outLeft + 6 : 0,
+              child: CustomSingleChildLayout(
+                delegate: _TipBalloonLayout(robotTop: rest - safeTop, up: up, alignRight: right),
+                child: FadeTransition(
+                  opacity: _fade,
+                  child: AvaBubbleBalloon(
+                    text: tip.text(context),
+                    maxLines: kAvaTipMaxLines,
+                    // Хавфсиз оралиқдан ҳам баланд бўлса (жуда катта шрифт) — ортиғи карточка ичида айланади.
+                    maxHeight: math.max(0.0, size.height - safeTop - safeBottom),
+                    action: context.tr('ava_msg_view'),
+                    onTap: () => unawaited(_onBalloonTap()),
+                    tailOnRight: right,
+                    tailAtBottom: up,
+                    maxWidth: math.min(kAvaBalloonMaxWidth, room),
+                  ),
+                ),
+              ),
+            );
+          }
           return Positioned(
             key: const ValueKey('ava_bubble_balloon_slot'),
             // Патрулда гап пайтида робот жойида туради — гап ўша жойда.
@@ -2000,8 +2037,6 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
               opacity: _fade,
               child: AvaBubbleBalloon(
                 text: b.message?.text(context) ?? context.tr(b.greetingKey!),
-                // Имконият хабари — бўлим таништирувининг савол-сарлавҳаси (узунроқ бўлиши мумкин).
-                maxLines: b.message?.kind == AvaBubbleMessageKind.tip ? 4 : 2,
                 action: b.message != null ? context.tr('ava_msg_view') : null,
                 onTap: () => unawaited(_onBalloonTap()),
                 tailOnRight: right,
@@ -2012,6 +2047,33 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
         }),
     ];
   }
+}
+
+/// Имконият хабари балони жойи (эга 2026-12-26). Слот — экраннинг хавфсиз оралиғи, робот ёнида. Одатда гап робот
+/// ёнида: пастга — робот тепасидан 6 px пастда; юқорига ([up]) — пастки чети робот пасти билан тенг. Шу томонга
+/// сиғмаса — оралиқ ичида сурилади (экрандан чиқмайди). [robotTop] — робот тепа чети, слот координатасида.
+class _TipBalloonLayout extends SingleChildLayoutDelegate {
+  const _TipBalloonLayout({required this.robotTop, required this.up, required this.alignRight});
+
+  final double robotTop;
+  final bool up;
+
+  /// Робот ўнгда — гап слотнинг ўнг четига (роботга) тақалади.
+  final bool alignRight;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) => constraints.loosen();
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final want = up ? robotTop + kAvaBubbleSize - childSize.height : robotTop + 6;
+    final maxTop = math.max(0.0, size.height - childSize.height);
+    return Offset(alignRight ? size.width - childSize.width : 0.0, want.clamp(0.0, maxTop).toDouble());
+  }
+
+  @override
+  bool shouldRelayout(_TipBalloonLayout oldDelegate) =>
+      oldDelegate.robotTop != robotTop || oldDelegate.up != up || oldDelegate.alignRight != alignRight;
 }
 
 /// Кунинг биринчи саломидаги робот амаллари (эга 2026-12-23, «ўрта йўл»): бир қаторда 5 белги — сотиш, олиш, эълон,

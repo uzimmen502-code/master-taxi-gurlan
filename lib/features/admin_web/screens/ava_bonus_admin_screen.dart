@@ -5,9 +5,11 @@ import '../../../core/utils/formatters.dart';
 import '../../car_insurance/car_insurance_service.dart';
 import '../services/admin_family_bonus_service.dart';
 import '../services/admin_incentives_service.dart';
+import '../services/admin_invite_bonus_service.dart';
 import '../utils/finance_approval_result.dart' show financeLangKey;
 import 'ava_family_bonus_panel.dart';
 import 'ava_family_bonus_report_tab.dart';
+import 'ava_invite_bonus_panel.dart';
 import 'car_insurance_admin_screen.dart';
 import 'holiday_admin_screen.dart';
 import 'incentive_programs_admin_screen.dart';
@@ -19,11 +21,16 @@ import 'incentive_programs_admin_screen.dart';
 /// аввал берилган бонусларни кўриш/бекор қилиш учун қолади («Эски: …»).
 /// Эга 2026-12-25: иккинчи варақ — «Ҳисоботлар» (энг кўп олганлар, кунлик жадвал, шубҳали ҳолатлар); қатор босилса
 /// «Эски: дастурлар» варағидаги «Фойдаланувчи» қидируви шу рақам билан очилади.
+/// Эга 2026-12-26: учинчи варақ — «Таклиф бонуси» (шахсий ҳавола орқали келган янги фойдаланувчи учун бонус; сумма,
+/// чегара ва бюджетларни админ киритади) — эски варақлардан олдин.
 class AvaBonusAdminScreen extends StatefulWidget {
-  const AvaBonusAdminScreen({super.key, this.familyBonusService, this.programsBuilder});
+  const AvaBonusAdminScreen({super.key, this.familyBonusService, this.inviteBonusService, this.programsBuilder});
 
   /// Тестда фейк; сукут — [AdminFamilyBonusService].
   final AdminFamilyBonusService? familyBonusService;
+
+  /// Тестда фейк; сукут — [AdminInviteBonusService].
+  final AdminInviteBonusService? inviteBonusService;
 
   /// Фақат тест учун: «Эски: дастурлар» варағи ўрнига (у Firestore оқимларини тўғридан-тўғри очади).
   @visibleForTesting
@@ -34,7 +41,7 @@ class AvaBonusAdminScreen extends StatefulWidget {
 }
 
 /// «Эски: дастурлар» варағининг тартиб рақами (варақлар рўйхати билан бирга ўзгаради).
-const _kProgramsTab = 2;
+const _kProgramsTab = 3;
 
 class _AvaBonusAdminScreenState extends State<AvaBonusAdminScreen> {
   final _lookup = IncentiveUserLookupController();
@@ -47,7 +54,7 @@ class _AvaBonusAdminScreenState extends State<AvaBonusAdminScreen> {
 
   @override
   Widget build(BuildContext context) => DefaultTabController(
-        length: 6,
+        length: 7,
         child: Builder(
           builder: (tabs) => Scaffold(
             appBar: const _Bar(),
@@ -60,6 +67,7 @@ class _AvaBonusAdminScreenState extends State<AvaBonusAdminScreen> {
                   DefaultTabController.of(tabs).animateTo(_kProgramsTab);
                 },
               ),
+              AvaInviteBonusPanel(service: widget.inviteBonusService),
               widget.programsBuilder?.call(_lookup) ??
                   IncentiveProgramsAdminScreen(lookup: _lookup, familyBonusService: widget.familyBonusService),
               const FamilyBonusAdminPanel(),
@@ -87,6 +95,7 @@ class _Bar extends StatelessWidget implements PreferredSizeWidget {
       bottom: TabBar(isScrollable: true, tabs: [
         Tab(key: const ValueKey('ava_bonus_tab_family_bonus'), text: t('title')),
         Tab(key: const ValueKey('ava_bonus_tab_reports'), text: t('tabReports')),
+        Tab(key: const ValueKey('ava_bonus_tab_invite_bonus'), text: inviteBonusText(lang, 'title')),
         Tab(key: const ValueKey('ava_bonus_tab_programs'), text: old('oldTabPrograms')),
         Tab(key: const ValueKey('ava_bonus_tab_family'), text: old('oldTabRelatives')),
         Tab(key: const ValueKey('ava_bonus_tab_car'), text: old('oldTabCar')),

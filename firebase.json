@@ -46,6 +46,10 @@
           "function": "treeInvitePage"
         },
         {
+          "source": "/r/**",
+          "function": "inviteBonusPage"
+        },
+        {
           "source": "**",
           "destination": "/index.html"
         }

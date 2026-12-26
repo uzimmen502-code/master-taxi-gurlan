@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
-import '../../../core/utils/telegram_link_code.dart' show launchExternalUrl;
+import '../../../core/utils/telegram_link_code.dart' show launchExternalUrl, telegramShareUrl;
 import '../data/family_api.dart';
 import '../data/family_view.dart';
 import '../l10n/kinship_l10n.dart';
@@ -11,8 +11,7 @@ import 'family_errors.dart';
 import 'family_widgets.dart';
 
 /// t.me/share ҳаволаси (сервер фақат `url` беради, матнни клиент йиғади — index.js sendTreeLinkInvite).
-String familyTelegramShareUrl(String inviteUrl, String text) =>
-    'https://t.me/share/url?url=${Uri.encodeComponent(inviteUrl)}&text=${Uri.encodeComponent(text)}';
+String familyTelegramShareUrl(String inviteUrl, String text) => telegramShareUrl(inviteUrl, text);
 
 /// «AVA'га таклиф қилиш» (эга 12-24): Telegram ҳаволаси ёки AVA push (рақам бўйича). Бонус ёзуви фақат
 /// [kFamilyBonusCodes] қариндошликда. Таклиф қилувчининг рақами тасдиқланмаган бўлса — сервер `PHONE_NOT_VERIFIED`

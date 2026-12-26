@@ -121,6 +121,42 @@ class AvaFunctions {
     }
   }
 
+  // ── «Таклиф бонуси» callable'лари (эга 2026-12-26) — us-central1, Европа нусхаси ЙЎҚ ──
+  // Сервер: functions/invite_bonus.js — `functions.https.onCall` (минтақа берилмаган → us-central1) ва
+  // functions/home_callables_eu.js рўйхатида йўқ. Шунинг учун [homeCallables] га ҚЎШИЛМАЙДИ: акс ҳолда ҳар чақирув
+  // аввал мавжуд бўлмаган `<ном>Eu` га бориб `not-found` оларди (ортиқча тармоқ айланиши) ва икки рўйхат тести бузиларди.
+
+  /// Америка (us-central1) нусхасидаги, телефон токени ШАРТ callable'лар (сервер `PHONE_REQUIRED` → `unauthenticated`).
+  /// Чақирув ФАҚАТ [callUsPhoneOnly] орқали.
+  static const usPhoneOnlyCallables = <String>{
+    'getMyInviteLink',
+    'claimInvite',
+  };
+
+  /// Аноним сессияда ўтказиб юборилган [usPhoneOnlyCallables] чақируви — сервер жавоби билан бир хил ички код.
+  static const phoneRequiredCode = 'PHONE_REQUIRED';
+
+  /// [usPhoneOnlyCallables]: Auth тайёрлигини кутади ([AuthReady.wait]) → us-central1 `<ном>`. Аноним (телефонсиз)
+  /// сессия — тармоққа чиқилмайди, сервер берадиган ўша `unauthenticated` (details.code [phoneRequiredCode],
+  /// message [anonSkippedMessage]) ташланади. [functions] — тестдаги сохта нусха.
+  static Future<HttpsCallableResult<T>> callUsPhoneOnly<T>(
+    String name, [
+    Object? data,
+    FirebaseFunctions? functions,
+  ]) async {
+    assert(usPhoneOnlyCallables.contains(name), 'callUsPhoneOnly: $name рўйхатда йўқ');
+    await AuthReady.wait();
+    if (debugIsAnonymousSession()) {
+      debugPrint('[AvaFunctions] US_CALLABLE_SKIPPED_ANON $name');
+      throw FirebaseFunctionsException(
+        code: 'unauthenticated',
+        message: anonSkippedMessage,
+        details: const <String, dynamic>{'code': phoneRequiredCode},
+      );
+    }
+    return (functions ?? debugDefaultInstance()).httpsCallable(name).call<T>(data);
+  }
+
   @visibleForTesting
   static void resetForTest() {
     debugInstanceFor = _instanceFor;

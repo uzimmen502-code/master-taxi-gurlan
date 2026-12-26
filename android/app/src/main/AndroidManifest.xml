@@ -87,6 +87,11 @@
                     android:scheme="https"
                     android:host="master-taxi-gurlan.web.app"
                     android:pathPrefix="/i/"/>
+                <!-- «Таклиф бонуси» (эга 2026-12-26): /r/<code> → илова; фақат кодни сақлайди (PendingInviteCode). -->
+                <data
+                    android:scheme="https"
+                    android:host="master-taxi-gurlan.web.app"
+                    android:pathPrefix="/r/"/>
             </intent-filter>
 
         </activity>

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
+import '../../../core/utils/formatters.dart';
 import '../../assistant/guide/ava_guide.dart' show AvaGuideSections, AvaGuideTriggers, avaGuideTip;
 import 'home_lite_cards.dart';
 import 'home_travel_tickets.dart';
@@ -22,6 +23,8 @@ class HomeAdsServicesActions {
     required this.openAirTickets,
     this.insuranceCard,
     this.relativesProgress,
+    this.inviteBonusAmount,
+    this.openInviteShare,
   });
 
   /// Профилдаги мавжуд таҳрир экрани (туғилган кун санаси): `birth_date` ва `dating_birth`.
@@ -44,6 +47,12 @@ class HomeAdsServicesActions {
 
   /// «Яқинларингиз…» изоҳидаги бонус ҳисоби (`relativesBonusProgress`); `null` — оддий изоҳ.
   final ({int n, int goal, int left})? relativesProgress;
+
+  /// «Дўстларни таклиф қилинг» карточкасидаги бонус суммаси (сервердан, бутун сон); `null` — карточка йўқ.
+  final int? inviteBonusAmount;
+
+  /// «Telegram'да улашиш» варағи; `null` — карточка йўқ.
+  final VoidCallback? openInviteShare;
 }
 
 /// [homeAdsServicesCardIds] тартибидаги карточкалар. Ҳар ID ЎЗ карточкасини қуради (ID бир хил); номаълум ID ёки маълумоти
@@ -130,6 +139,8 @@ HomeLiteCardData? _card(BuildContext context, String id, HomeAdsServicesActions 
           fit: HomeLiteImageFit.cover,
           onTap: a.openRelativesAdd,
         ),
+      // «Дўстларни таклиф қилинг» (эга 2026-12-26): фақат бонус шу фойдаланувчи учун ёқилган ва сумма маълум бўлса.
+      'invite_bonus' => _inviteBonusCard(context, a),
       // Эга 2026-11-29: сана йўқ — танишув ўрнида «18+, кўриш учун санангизни киритинг» (→ профил).
       'dating_birth' => HomeLiteCardData(
           id: 'dating_birth',
@@ -175,3 +186,18 @@ HomeLiteCardData? _card(BuildContext context, String id, HomeAdsServicesActions 
         ),
       _ => null,
     };
+
+/// Сумма ёки амал йўқ — карточка ЙЎҚ (бонус ҳақида ҳеч нарса кўрсатилмайди).
+HomeLiteCardData? _inviteBonusCard(BuildContext context, HomeAdsServicesActions a) {
+  final amount = a.inviteBonusAmount;
+  final open = a.openInviteShare;
+  if (amount == null || amount <= 0 || open == null) return null;
+  return HomeLiteCardData(
+    id: 'invite_bonus',
+    title: context.tr('invb_home_title'),
+    caption: context.tr('invb_home_caption').replaceAll('{amount}', formatPrice(amount)),
+    icon: Icons.send_rounded,
+    fit: HomeLiteImageFit.contain,
+    onTap: open,
+  );
+}

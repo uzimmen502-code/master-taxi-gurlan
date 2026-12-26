@@ -85,6 +85,8 @@ import 'core/widgets/app_version_gate_view.dart';
 import 'core/utils/firestore_crash_guard.dart';
 import 'services/deferred_settlement_queue.dart';
 import 'utils/locale_utils.dart';
+import 'features/invite_bonus/data/invite_link_cache.dart';
+import 'features/invite_bonus/data/pending_invite_code.dart';
 import 'features/my_shop/install_referrer_link.dart';
 import 'features/my_shop/pending_shop_link.dart';
 import 'features/relatives/data/pending_tree_invite.dart';
@@ -111,6 +113,8 @@ void main() async {
     final appLinks = AppLinks().uriLinkStream.asBroadcastStream();
     PendingShopLink.listenAppLinks(appLinks);
     PendingTreeInvite.listenAppLinks(appLinks);
+    // «Таклиф бонуси» ҳаволаси `/r/<code>` (эга 2026-12-26) — шу оқимдан; фақат кодни қурилмада сақлайди.
+    PendingInviteCode.listenAppLinks(appLinks);
   }
   // Firestore veb SDK "Unexpected state" bug'idan avto-tiklash (faqat web).
   installFirestoreCrashGuard();
@@ -191,6 +195,8 @@ Future<_AppBoot> _bootstrap(SharedPreferences prefs) async {
       // Minimal versiya darvozasi — kesh'dan (tarmoqsiz, tez). Tarmoq
       // yangilanishi splash tugagach (`_deferredMobileBootstrap`).
       AppVersionGate.loadCacheOnly(),
+      // «Таклиф бонуси» ҳолати (профил қатори, бош саҳифа карточкаси) — охирги сервер жавоби, тармоқсиз (эга 2026-12-26).
+      InviteLinkCache.load(),
     ]);
 
     await Firebase.initializeApp(

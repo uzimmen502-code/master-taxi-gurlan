@@ -9092,5 +9092,21 @@
   "ava_msg_family": "Oilaviy xabarlar: {n} ta yangi",
   "birth_notice_title": "Muhim eslatma!",
   "birth_notice_body": "Tuğilgan kun sanasini töğri kiritiş — oila şajarasini töğri şakllantiriş, qarindoşlar bilan boğlaniş, oilaviy tadbirlardan xabardor böliş hamda Ilova bonuslari va imtiyozlaridan töliq foydalaniş şartidir.",
-  "birth_notice_request": "Iltimos, tuğilgan kuningiz, oyingiz va yilingizni aniq körsating."
+  "birth_notice_request": "Iltimos, tuğilgan kuningiz, oyingiz va yilingizni aniq körsating.",
+  "invb_row_title": "Telegram'da ulaşiş",
+  "invb_row_sub_on": "Havolangiz orqali kelgan har bir yangi foydalanuvçi uçun {amount} söm bonus",
+  "invb_row_sub_off": "AVA'ni döstlaringiz va guruhlaringizga yuboring",
+  "invb_sheet_title_on": "Döstlarni taklif qiling — bonus oling",
+  "invb_sheet_title_off": "AVA'ni döstlaringizga yuboring",
+  "invb_sheet_body_off": "Havolani Telegram'dagi döstlaringiz va guruhlaringizga yuboring.",
+  "invb_conditions": "Bonus yangi odam havolangiz orqali AVA'ni örnatib, röyxatdan ötgaç va raqamini Telegram orqali tasdiqlagaç beriladi. Ilgari AVA'dan foydalangan raqam yoki telefon uçun bonus berilmaydi.",
+  "invb_conditions_max": "Eng köpi {max} ta taklif uçun.",
+  "invb_conditions_self": "Bonus oliş uçun öz raqamingiz ham Telegram orqali tasdiqlangan bölişi kerak.",
+  "invb_invited_count": "Siz taklif qilganlar: {n}",
+  "invb_copy_link": "Havolani nusxalaş",
+  "invb_link_copied": "Havola nusxalandi",
+  "invb_load_error": "Havolani yuklab bölmadi. Internetni tekşirib, qayta urinib köring.",
+  "invb_retry": "Qayta uriniş",
+  "invb_home_title": "Döstlarni taklif qiling",
+  "invb_home_caption": "Har bir yangi foydalanuvçi uçun {amount} söm bonus"
 }

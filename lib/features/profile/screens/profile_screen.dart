@@ -22,6 +22,7 @@ import '../../../repositories/driver_repository.dart';
 import '../../../repositories/user_repository.dart';
 import '../../../services/location_service.dart';
 import '../../seller/screens/seller_pos_screen.dart';
+import '../../invite_bonus/widgets/invite_share_row.dart';
 import '../../onboarding/screens/onboarding_screen.dart';
 import '../../ops_report/ops_cost_report_entry.dart';
 import '../../qr_login/data/qr_login_api.dart';
@@ -406,6 +407,9 @@ class _ProfileViewState extends State<_ProfileView> {
                     }
                   },
                 ),
+                // «Telegram'да улашиш» (эга 2026-12-26): шахсий таклиф ҳаволаси — доимий қатор, «Иловани улашиш»дан кейин.
+                // Бонус ёзуви фақат сервер шу фойдаланувчи учун ёққанда (қурилма кешидан; тармоқ чақируви йўқ).
+                InviteShareRow(phone: c.phone),
                 // «Байрам эслатмалари» (эга 2026-11-26) — ўчириб қўйиш мумкин.
                 const HolidayRemindersToggle(),
                 // «AI ёрдамчи пуфакчаси» (эга 2026-12-13): «Ўчириш»дан кейин шу ердан қайта ёқилади.

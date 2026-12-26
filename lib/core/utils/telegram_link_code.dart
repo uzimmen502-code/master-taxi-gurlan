@@ -62,6 +62,11 @@ Future<bool> launchExternalUrl(String? url) async {
   }
 }
 
+/// Telegram «улашиш» ойнаси ҳаволаси: `https://t.me/share/url?url=<ҳавола>&text=<матн>` (иккаласи URL-кодланади).
+/// Умумий: шажара таклифи (`familyTelegramShareUrl`) ва «Telegram'да улашиш» (таклиф ҳаволаси, эга 2026-12-26).
+String telegramShareUrl(String url, String text) =>
+    'https://t.me/share/url?url=${Uri.encodeComponent(url)}&text=${Uri.encodeComponent(text)}';
+
 /// Avval [TelegramLinkCode.deepLink], ochilmasa bot sahifasi. [openUrl] — test uchun.
 Future<bool> openTelegramLink(
   TelegramLinkCode link, {

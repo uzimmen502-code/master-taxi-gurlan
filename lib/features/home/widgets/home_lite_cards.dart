@@ -317,7 +317,10 @@ const kHomeAdsServicesCardModules = <String, List<String>>{
 /// репетиторлар (`tutors`, эга 2026-11-28) · Почта жўнатиш (`logistics`) · Пул ўтказмалари (камида битта
 /// `pay_*`) · «Туғилган кунингизни киритинг» (`birth_date`, [birthDatePromptVisible] — [birthDatePromptVisibleFor]) ·
 /// «Яқинларингиз туғилган кунини қўшинг» (`relatives_bday`, [holidayVisible] ВА [relativesPromptVisible] —
-/// `relativesPromptVisible`: ≥ `kRelativesPromptHideAt` (5) туғилган кун бўлса яширин).
+/// `relativesPromptVisible`: ≥ `kRelativesPromptHideAt` (5) туғилган кун бўлса яширин) ·
+/// «Дўстларни таклиф қилинг» (`invite_bonus`, эга 2026-12-26; [inviteBonusVisible] — сервер шу фойдаланувчи учун
+/// таклиф бонусини ёққан ва сумма маълум: `InviteLinkCache`; меҳмон ёки ўчиқ — йўқ). Бўлим охирида — бошқа
+/// карточкалар ўрни ўзгармайди.
 ///
 /// «Байрам / ҳафталик харид саватчаси» бу бўлимда ЙЎҚ — «Бозорлар»га кўчди ([HomeMarketsBlock.basketCard]).
 /// «Машинангизни суғурталанг», «Поезд чипталари», «Авиа чипталари» бу бўлимда ЙЎҚ — эга 2026-12-19 (тур v2 8-банд):
@@ -330,6 +333,7 @@ List<String> homeAdsServicesCardIds({
   bool relativesPromptVisible = false,
   bool birthDatePromptVisible = false,
   bool datingBirthHintVisible = false,
+  bool inviteBonusVisible = false,
 }) =>
     [
       if (isVisible('dating') && datingSectionVisibleFor(viewerBirthDate)) 'dating',
@@ -344,6 +348,7 @@ List<String> homeAdsServicesCardIds({
       if (visiblePayModules(isVisible).isNotEmpty) 'pay',
       if (birthDatePromptVisible) 'birth_date',
       if (holidayVisible && relativesPromptVisible) 'relatives_bday',
+      if (inviteBonusVisible) 'invite_bonus',
     ];
 
 /// «Суғурта» карточкаси ҳуки (эга 2026-11-28) → `car_insurance_home_section.dart` ([carInsuranceHomeCard]).

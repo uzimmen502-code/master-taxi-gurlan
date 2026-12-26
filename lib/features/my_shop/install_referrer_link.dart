@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../invite_bonus/data/pending_invite_code.dart';
 import '../relatives/data/pending_tree_invite.dart';
 import 'pending_shop_link.dart';
 
@@ -41,8 +42,12 @@ class InstallReferrerLink {
       }
       final referrer = await (read ?? _readPlatform)().timeout(timeout);
       // Шажара таклифи (`ava_inv=<token>`, S2) ҳам шу бир марталик ўқишдан — алоҳида механизм йўқ.
-      final captured =
+      final opened =
           PendingShopLink.captureInstallReferrer(referrer) || PendingTreeInvite.captureInstallReferrer(referrer);
+      // «Таклиф бонуси» коди (`ava_ref=<code>`, эга 2026-12-26) ҳам шу бир марталик ўқишдан: экран очилмайди, код фақат
+      // қурилмада сақланади (`PendingInviteCode`) — телефон сессияси пайдо бўлгач серверга юборилади.
+      final invite = await PendingInviteCode.captureInstallReferrer(referrer, prefs: prefs);
+      final captured = opened || invite;
       _log(captured ? 'captured' : (referrer == null ? 'no_referrer' : 'ignored'), sw);
     } on TimeoutException {
       _log('timeout', sw);

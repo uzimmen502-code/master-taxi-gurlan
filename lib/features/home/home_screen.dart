@@ -123,6 +123,10 @@ import 'widgets/wallet_card.dart';
 import '../realty/screens/realty_detail_screen.dart';
 import '../realty/screens/realty_screen.dart';
 import '../my_shop/pending_shop_link.dart';
+import '../invite_bonus/data/invite_claim.dart';
+import '../invite_bonus/data/invite_link_cache.dart';
+import '../invite_bonus/data/pending_invite_code.dart';
+import '../invite_bonus/widgets/invite_share_sheet.dart';
 import '../relatives/data/pending_tree_invite.dart';
 import '../tv_market/models/tv_shop.dart';
 import '../tv_market/repositories/tv_shop_repository.dart';
@@ -341,6 +345,10 @@ class _HomeViewState extends State<_HomeView> {
     PendingShopLink.arrivals.addListener(_onShopLinkArrived);
     // Шажара таклифи (`/i/<token>`, Install Referrer `ava_inv`) — «Ҳа, бу менман» экрани (S2).
     PendingTreeInvite.arrivals.addListener(_onTreeInviteArrived);
+    // «Таклиф бонуси» (эга 2026-12-26): кеш янгиланса карточка қайта чизилади; илова очиқ турганда таклиф коди келса
+    // (`/r/<code>`) — серверга юборилади (экран очилмайди).
+    InviteLinkCache.current.addListener(_onInviteLinkChanged);
+    PendingInviteCode.arrivals.addListener(_onInviteCodeArrived);
     // Тур (эга 2026-12-17): одамчалар тур пайтида тўхтайди; «Иловани таништир» сўрови ([AvaTourHub.request]).
     _searchResultsOpen.addListener(_syncCrowdPaused);
     _tourActive.addListener(_syncCrowdPaused);
@@ -367,6 +375,8 @@ class _HomeViewState extends State<_HomeView> {
       // қайта текширилади (bug 2026-11-30: суғурта карточкаси рақам бўш пайтда «ёпиқ» деб қолиб кетарди).
       _homePhone = c.phone;
       _homeCtrl = c..addListener(_onHomeControllerChanged);
+      // «Таклиф бонуси»: сақланган таклиф коди (бўлса) ва ўз ҳаволам ҳолати — кутдирмайди, хато кўрсатилмайди.
+      _syncInviteBonus(c.phone);
       unawaited(IntercityDriverResume.tryResumeOnAppLaunch(context));
       unawaited(_checkLocationSuggestion());
       unawaited(_locationAsk = _askLocationOnce());
@@ -1104,6 +1114,8 @@ class _HomeViewState extends State<_HomeView> {
     }
     PendingShopLink.arrivals.removeListener(_onShopLinkArrived);
     PendingTreeInvite.arrivals.removeListener(_onTreeInviteArrived);
+    InviteLinkCache.current.removeListener(_onInviteLinkChanged);
+    PendingInviteCode.arrivals.removeListener(_onInviteCodeArrived);
     _homeCtrl?.removeListener(_onHomeControllerChanged);
     super.dispose();
   }
@@ -2229,6 +2241,32 @@ class _HomeViewState extends State<_HomeView> {
     unawaited(_refreshDriverRoles());
     unawaited(_refreshShopPresence());
     unawaited(_resolveAiChatGate());
+    // Телефон сессияси пайдо бўлди — сақланган таклиф коди энди юборилади, ўз ҳаволам ҳолати олинади.
+    _syncInviteBonus(phone);
+  }
+
+  /// «Таклиф бонуси» (эга 2026-12-26). Икки иш, иккаласи ҳам кутдирмайди ва хато кўрсатмайди:
+  /// 1) сақланган таклиф коди (Install Referrer `ava_ref` / App Link `/r/<code>`) → `claimInvite` — бир илова
+  ///    очилишида кўпи билан бир уриниш, меҳмонда чақирув йўқ ([InviteClaimRunner]);
+  /// 2) ўз ҳаволам ва бонус ҳолати — кеш 24 соатдан эски бўлсагина ([InviteLinkCache.refreshIfStale]).
+  void _syncInviteBonus(String phone) {
+    unawaited(InviteClaimRunner.run(phone: phone));
+    unawaited(InviteLinkCache.refreshIfStale(phone: phone));
+  }
+
+  void _onInviteCodeArrived() {
+    if (mounted) unawaited(InviteClaimRunner.run(phone: _homeCtrl?.phone ?? _homePhone));
+  }
+
+  void _onInviteLinkChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// Бош саҳифа карточкаси учун бонус суммаси: сервер шу фойдаланувчи учун ёққан ва кеш янги бўлса; акс ҳолда `null`
+  /// (меҳмон, ўчиқ, эскирган кеш — карточка йўқ).
+  int? _inviteBonusAmount() {
+    final state = InviteLinkCache.visibleFor(context.read<HomeController>().phone);
+    return (state != null && state.bonusOn) ? state.amount : null;
   }
 
   Future<void> _resolveInsuranceCard({bool refresh = false}) async {
@@ -2259,6 +2297,7 @@ class _HomeViewState extends State<_HomeView> {
       relativesPromptVisible: _holidayState.showRelativesPrompt,
       birthDatePromptVisible: birthMissing,
       datingBirthHintVisible: birthMissing,
+      inviteBonusVisible: _inviteBonusAmount() != null,
     );
     // Карточкалар — `home_ads_services_cards.dart` (эга 2026-12-14: номаълум ID — карточка йўқ; тест қулфлайди).
     return buildHomeAdsServicesCards(context, ids: ids, a: _adsServicesActions(user));
@@ -2304,6 +2343,12 @@ class _HomeViewState extends State<_HomeView> {
         bonusActive: _holidayState.bonusActive,
         birthdaysCount: _holidayState.birthdays,
       ),
+      inviteBonusAmount: _inviteBonusAmount(),
+      openInviteShare: () => unawaited(showInviteShareSheet(
+        context,
+        phone: context.read<HomeController>().phone,
+        onNeedPhone: () => needPhoneForAction(context),
+      )),
     );
   }
 

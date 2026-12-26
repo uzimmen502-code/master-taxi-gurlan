@@ -33,12 +33,12 @@ void main() {
   test('сақланган ҳолат кейинги очилишда дарҳол (шу туманда); бошқа туманда — ишлатилмайди', () async {
     await GeoContext.setActive(gurlan, GeoAreaSource.manual);
     await HomeCardHints.saveSm(true);
-    await HomeCardHints.saveBasket(const HomeHolidayState(holiday: true, birthdays: 2, bonusActive: true));
+    await HomeCardHints.saveBasket(const HomeHolidayState(holiday: true, bonusActive: true));
     HomeCardHints.resetForTest(); // «илова қайта очилди»
     await HomeCardHints.load();
     expect(HomeCardHints.smAllowed, isTrue);
     final b = HomeCardHints.basket!;
-    expect([b.holiday, b.birthdays, b.bonusActive], [true, 2, true]);
+    expect([b.holiday, b.bonusActive], [true, true]);
     await GeoContext.setActive(chilonzor, GeoAreaSource.manual);
     expect(HomeCardHints.smAllowed, isFalse, reason: 'бошқа туман — сервер жавобини кутади');
     expect(HomeCardHints.basket, isNull);

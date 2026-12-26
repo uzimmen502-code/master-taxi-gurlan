@@ -45,7 +45,8 @@ class HomeCardHints {
       final b = (p.getString(_kBasket) ?? '').split('|');
       if (b.length == 4) {
         _basketDistrict = b[0];
-        _basket = HomeHolidayState(holiday: b[1] == '1', birthdays: int.tryParse(b[2]) ?? 0, bonusActive: b[3] == '1');
+        // b[2] — аввалги «қариндошлар туғилган куни сони» (эга 2026-12-26: шартли карточка олиб ташланди) — ўқилмайди.
+        _basket = HomeHolidayState(holiday: b[1] == '1', bonusActive: b[3] == '1');
       }
       for (final k in const [adsBanner, adsTicker]) {
         final s = p.getString(_adsKey(k));
@@ -114,10 +115,10 @@ class HomeCardHints {
     final d = _district;
     if (d.isEmpty) return;
     _basketDistrict = d;
-    _basket = HomeHolidayState(holiday: s.holiday, birthdays: s.birthdays, bonusActive: s.bonusActive);
+    _basket = HomeHolidayState(holiday: s.holiday, bonusActive: s.bonusActive);
     try {
       await (await SharedPreferences.getInstance())
-          .setString(_kBasket, '$d|${s.holiday ? 1 : 0}|${s.birthdays}|${s.bonusActive ? 1 : 0}');
+          .setString(_kBasket, '$d|${s.holiday ? 1 : 0}|0|${s.bonusActive ? 1 : 0}'); // 3-қисм — эски формат ўрни (0)
     } catch (_) {}
   }
 

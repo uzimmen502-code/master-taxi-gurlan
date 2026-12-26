@@ -31,7 +31,7 @@ HomeAdsServicesActions _actions(
       openUserInfo: () => calls.add('user_info'),
       openVacancies: () => calls.add('vacancies'),
       openTutors: () => calls.add('tutors'),
-      openRelativesAdd: () => calls.add('relatives'),
+      openFamily: () => calls.add('family'),
       openDating: () => calls.add('dating'),
       openAds: () => calls.add('ads'),
       openLogistics: () => calls.add('logistics'),
@@ -123,8 +123,6 @@ void main() {
           isVisible: (_) => true,
           viewerBirthDate: _adult,
           restaurantsAllowed: true,
-          holidayVisible: true,
-          relativesPromptVisible: true,
           birthDatePromptVisible: true,
         ),
         // Кўчган транспорт карточкалари (эга 2026-12-19) — ўша қурувчи ва амаллар.
@@ -144,12 +142,13 @@ void main() {
       })));
 
       expect(allIds.toSet(),
-          containsAll([...kHomeAdsServicesCardModules.keys, ...kHomeTransportMovedCardIds, 'dating_birth', 'birth_date', 'relatives_bday']));
+          containsAll([...kHomeAdsServicesCardModules.keys, ...kHomeTransportMovedCardIds, 'dating_birth', 'birth_date']));
       expect(cards.map((e) => e.id).toList(), allIds, reason: 'ҳар ID — ўз карточкаси, тартиб ўзгармайди');
       expect(unknown, isEmpty, reason: 'аввал номаълум ID «Кафе-ресторанлар» бўлиб чиқарди');
       expect(noInsurance, isEmpty);
 
       const action = {
+        'family': 'family',
         'dating': 'dating',
         'dating_birth': 'user_info',
         'ads': 'ads',
@@ -162,7 +161,6 @@ void main() {
         'logistics': 'logistics',
         'pay': 'pay',
         'birth_date': 'user_info',
-        'relatives_bday': 'relatives',
       };
       for (final card in cards) {
         calls.clear();

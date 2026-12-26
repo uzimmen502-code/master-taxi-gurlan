@@ -30,18 +30,18 @@ void main() {
   });
 
   group('«Эълон ва хизматлар» тартиби', () {
-    // Эга 2026-11-28: «Пул ўтказмалари»дан кейин, «Яқинларингиз…»дан олдин (аввал бўлим бошида эди).
-    test('кўринса — Пул ўтказмаларидан кейин, Яқинлар карточкасидан олдин', () {
+    // Эга 2026-11-28: «Пул ўтказмалари»дан кейин. Эга 2026-12-26: шартли «Яқинларингиз…» карточкаси йўқ — оила
+    // бўлими бўлим бошидаги доимий `family` карточкаси; «Туғилган кун» энди охирги.
+    test('кўринса — Пул ўтказмаларидан кейин, бўлим охирида', () {
       final ids = homeAdsServicesCardIds(
         isVisible: _all,
         viewerBirthDate: '',
         restaurantsAllowed: false,
-        holidayVisible: true,
-        relativesPromptVisible: true,
         birthDatePromptVisible: true,
       );
       expect(ids.indexOf('birth_date'), ids.indexOf('pay') + 1);
-      expect(ids.last, 'relatives_bday');
+      expect(ids.last, 'birth_date');
+      expect(ids.first, 'family');
       expect(ids.where((e) => e == 'birth_date').length, 1);
       expect(ids.contains('holiday'), isFalse);
     });

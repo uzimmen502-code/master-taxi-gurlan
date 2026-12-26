@@ -47,42 +47,44 @@ void main() {
   group('«Эълон ва хизматлар» — тартиб ва дарвозалар', () {
     // Эга тартиби 2026-11-28.
     // Эга 2026-12-19 (тур v2 8-банд): Суғурта, Поезд, Авиа — «Транспорт ва логистика»га кўчди.
-    test('ҳаммаси очиқ, ёш 30 — Танишув · Янги эълонлар · Кафе · Вакансиялар · Ўқув марказлари · Почта · Пул', () {
+    // Эга 2026-12-26: «Яқинларим — Оила шажараси» (`family`) — бўлимнинг биринчи карточкаси, доим.
+    test('ҳаммаси очиқ, ёш 30 — Яқинларим · Танишув · Янги эълонлар · Кафе · Вакансиялар · Ўқув марказлари · Почта · Пул', () {
       expect(
         homeAdsServicesCardIds(isVisible: _all, viewerBirthDate: _birthDateForAge(30), restaurantsAllowed: true),
-        ['dating', 'ads', 'restaurants', 'vacancies', 'tutors', 'logistics', 'pay'],
+        ['family', 'dating', 'ads', 'restaurants', 'vacancies', 'tutors', 'logistics', 'pay'],
       );
     });
 
-    test('тўлиқ тартиб (эга 2026-11-28, 2026-12-19): … Ўқув марказлари · Почта · Пул · Туғилган кун · Яқинлар; саватча, суғурта, поезд, авиа йўқ', () {
+    test('тўлиқ тартиб (эга 2026-11-28, 2026-12-19, 2026-12-26): Яқинларим · … · Почта · Пул · Туғилган кун; саватча, суғурта, поезд, авиа йўқ', () {
       expect(
         homeAdsServicesCardIds(
           isVisible: _all,
           viewerBirthDate: _birthDateForAge(30),
           restaurantsAllowed: true,
-          holidayVisible: true,
-          relativesPromptVisible: true,
           birthDatePromptVisible: true,
         ),
-        ['dating', 'ads', 'restaurants', 'vacancies', 'tutors', 'logistics', 'pay', 'birth_date', 'relatives_bday'],
+        ['family', 'dating', 'ads', 'restaurants', 'vacancies', 'tutors', 'logistics', 'pay', 'birth_date'],
       );
     });
 
-    test('дарвозалар: Вакансиялар — jobs; Яқинлар — саватча ВА таклиф; Суғурта бу бўлимда йўқ', () {
-      List<String> ids({bool h = false, bool r = false, bool Function(String)? v}) =>
+    // Эга 2026-12-26 («барчага доимий кўринсин»): «Яқинларим» карточкасининг ЯГОНА шарти — админдаги `circles`
+    // дарвозаси. Аввалги шартлар (байрам саватчаси очиқ ВА туғилган кунли яқинлар < 5) йўқ — параметрларнинг ўзи йўқ.
+    test('дарвозалар: Вакансиялар — jobs; Яқинларим — фақат circles (саватча/сана шартисиз, доим биринчи); Суғурта бу бўлимда йўқ', () {
+      List<String> ids({bool Function(String)? v}) =>
           homeAdsServicesCardIds(
             isVisible: v ?? _all,
             viewerBirthDate: '',
             restaurantsAllowed: false,
-            holidayVisible: h,
-            relativesPromptVisible: r,
           );
       expect(ids(v: (id) => id != 'jobs').contains('vacancies'), isFalse);
       expect(ids().contains('vacancies'), isTrue);
-      expect(ids(h: true).contains('relatives_bday'), isFalse);
-      expect(ids(r: true).contains('relatives_bday'), isFalse);
-      expect(ids(h: true, r: true).contains('relatives_bday'), isTrue);
-      expect(ids(h: true, r: true).contains('holiday'), isFalse, reason: 'саватча «Бозорлар»га кўчди');
+      expect(ids().first, 'family', reason: 'бўлимнинг биринчи карточкаси');
+      expect(ids(v: (id) => id == 'circles'), ['family'], reason: 'бошқа ҳеч нарса очиқ бўлмаса ҳам — кўринади');
+      expect(ids(v: (id) => id != 'circles').contains('family'), isFalse, reason: 'админ ёпса — йўқ');
+      expect(ids().contains('relatives_bday'), isFalse, reason: 'шартли карточка олиб ташланди');
+      expect(kHomeAdsServicesCardModules['family'], ['circles']);
+      expect(kHomeAdsServicesCardTitleKeys['family'], 'home_module_relatives');
+      expect(ids().contains('holiday'), isFalse, reason: 'саватча «Бозорлар»га кўчди');
       // Эга 2026-12-19: суғурта, поезд, авиа — «Транспорт ва логистика»да (бу ерда модул очиқ бўлса ҳам йўқ).
       for (final moved in kHomeTransportMovedCardIds) {
         expect(ids().contains(moved), isFalse, reason: moved);
@@ -145,7 +147,8 @@ void main() {
         viewerBirthDate: '',
         restaurantsAllowed: false,
       );
-      expect(ids, ['tutors', 'pay']); // tutors — ўз дарвозаси; поезд, авиа — 2026-12-19 дан «Транспорт»да
+      // tutors — ўз дарвозаси; поезд, авиа — 2026-12-19 дан «Транспорт»да; family — 2026-12-26 дан бўлим бошида.
+      expect(ids, ['family', 'tutors', 'pay']);
     });
   });
 

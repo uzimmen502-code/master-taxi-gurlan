@@ -263,15 +263,18 @@ void main() {
     expect(isServicePhoto('assets/images/services/service_pay_paynet.png'), isFalse);
   });
 
-  test('«Яқинларингиз туғилган кунини қўшинг» карточкаси — эга расми, cover', () {
+  // Эга 2026-12-26: шартли «Яқинларингиз туғилган кунини қўшинг» ўрнига доимий «Яқинларим — Оила шажараси» (`family`).
+  test('«Яқинларим — Оила шажараси» карточкаси — эга расми, cover; оила экранини очади (форма эмас)', () {
     // Эга 2026-12-14: «Эълон ва хизматлар» карточкалари `home_ads_services_cards.dart` да; амал `home_screen.dart` да уланади.
     final src = File('lib/features/home/widgets/home_ads_services_cards.dart').readAsStringSync();
-    final i = src.indexOf("id: 'relatives_bday'");
+    final i = src.indexOf("id: 'family'");
     expect(i, greaterThan(0));
-    final card = src.substring(i, src.indexOf('onTap: a.openRelativesAdd', i));
+    final card = src.substring(i, src.indexOf('onTap: a.openFamily', i));
     expect(card.contains('imagePath: kHomeRelativesCardImage'), isTrue);
     expect(card.contains('fit: HomeLiteImageFit.cover'), isTrue);
-    expect(File('lib/features/home/home_screen.dart').readAsStringSync().contains('openRelativesAdd: _openRelativesAdd,'),
-        isTrue);
+    final home = File('lib/features/home/home_screen.dart').readAsStringSync();
+    expect(home.contains('openFamily: _openFamily,'), isTrue);
+    expect(home.contains("Future<void> _openFamily() => _openGated('circles', const RelativesScreen());"), isTrue);
+    expect(src.contains("'relatives_bday'"), isFalse, reason: 'шартли карточка қолмаган');
   });
 }

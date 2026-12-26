@@ -213,7 +213,12 @@ PreferredSizeWidget familyAppBar(BuildContext context, String title, {List<Widge
       elevation: 0,
       shape: const Border(bottom: BorderSide(color: AvaLight.line)),
       title: subtitle == null
-          ? Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w500))
+          // Эга 2026-12-26: сарлавҳа «Яқинларим — Оила шажараси» узун — тор экранда кесилмасин, сиғмаса кичраяди.
+          ? FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(title, maxLines: 1, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w500)),
+            )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,

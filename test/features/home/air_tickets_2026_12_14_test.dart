@@ -32,7 +32,7 @@ HomeAdsServicesActions _actions({VoidCallback? air}) => HomeAdsServicesActions(
       openUserInfo: () {},
       openVacancies: () {},
       openTutors: () {},
-      openRelativesAdd: () {},
+      openFamily: () {},
       openDating: () {},
       openAds: () {},
       openLogistics: () {},

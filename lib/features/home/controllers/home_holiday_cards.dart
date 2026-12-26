@@ -1,17 +1,16 @@
 import 'package:flutter/foundation.dart';
 
-import '../../../core/utils/formatters.dart';
-import '../../../repositories/relatives_repository.dart';
 import '../../supermarket/data/holiday_repository.dart';
 import '../../supermarket/domain/sm_holiday.dart';
 
-/// Бош саҳифадаги «Байрам саватчаси» ва «Яқинларингиз туғилган кунини қўшинг» карточкалари ҳолати
-/// (эга 2026-11-26). Кўриниш қоидалари — `sm_holiday.dart` (тоза, тестланади).
+/// Бош саҳифадаги «Байрам саватчаси» карточкаси ҳолати (эга 2026-11-26). Кўриниш қоидалари — `sm_holiday.dart`
+/// (тоза, тестланади). «Яқинларингиз туғилган кунини қўшинг» шартли карточкаси олиб ташланди (эга 2026-12-26:
+/// оила бўлими «барчага доимий кўринсин» → шартсиз `family` карточкаси, `home_lite_cards.dart`) — шу билан ҳар бош
+/// экран очилишидаги қариндошлар санаш ўқиши (`relatives/{uid}/people`, ≤ 6 ҳужжат) ҳам йўқ.
 @immutable
 class HomeHolidayState {
   const HomeHolidayState({
     this.holiday = false,
-    this.birthdays = kRelativesPromptHideAt,
     this.bonusActive = false,
     this.market,
   });
@@ -21,32 +20,26 @@ class HomeHolidayState {
   /// Байрам саватчаси очиқми (супермаркет рухсати + сервер каталоги).
   final bool holiday;
 
-  /// Туғилган куни киритилган қариндошлар (≤ [kRelativesPromptHideAt]); номаълум — шу чегара (карточка чиқмайди).
-  final int birthdays;
-
   /// «Яқинлар» бонус дастури фаол ва шу фойдаланувчига тегишли (сервер `NOT_ENOUGH_RELATIVES` жавоби).
   final bool bonusActive;
 
   /// Бозор мақсадли фаол байрам (Қурбон ҳайит → Мол бозори) — супермаркет рухсатига БОҒЛИҚ ЭМАС (эга 2026-11-28).
-  /// [holiday] (саватча) ва «Яқинлар» карточкасига таъсир қилмайди.
+  /// [holiday] (саватча)га таъсир қилмайди.
   final HolidayOccasion? market;
-
-  bool get showRelativesPrompt => relativesPromptVisible(holidayAvailable: holiday, birthdaysCount: birthdays);
 
   @override
   bool operator ==(Object other) =>
       other is HomeHolidayState &&
       other.holiday == holiday &&
-      other.birthdays == birthdays &&
       other.bonusActive == bonusActive &&
       other.market?.id == market?.id &&
       other.market?.target?.market == market?.target?.market;
 
   @override
-  int get hashCode => Object.hash(holiday, birthdays, bonusActive, market?.id, market?.target?.market);
+  int get hashCode => Object.hash(holiday, bonusActive, market?.id, market?.target?.market);
 
   HomeHolidayState withMarket(HolidayOccasion? m) =>
-      HomeHolidayState(holiday: holiday, birthdays: birthdays, bonusActive: bonusActive, market: m);
+      HomeHolidayState(holiday: holiday, bonusActive: bonusActive, market: m);
 }
 
 /// Ҳолатни йиғади. Тармоқ хатоси — карточка кўрсатилмайди (хавфсиз томон).
@@ -58,20 +51,17 @@ class HomeHolidayState {
 class HomeHolidayCards {
   HomeHolidayCards({
     Future<bool> Function()? holidayCheck,
-    Future<int> Function(String userId)? countBirthdays,
     Future<HolidayOccasion?> Function()? marketCheck,
   })  : _holidayCheck = holidayCheck,
-        _count = countBirthdays,
         _marketCheck = marketCheck;
 
   final Future<bool> Function()? _holidayCheck;
   final Future<HolidayOccasion?> Function()? _marketCheck;
-  final Future<int> Function(String userId)? _count;
 
   /// Саватча ([_basket], супермаркет рухсати керак) ва бозор мақсадли байрам (рухсатсиз) — алоҳида; бирининг хатоси
   /// иккинчисини яширмайди.
-  Future<HomeHolidayState> resolve({required bool smOpenable, required String phone}) async {
-    final basket = await _basket(smOpenable: smOpenable, phone: phone);
+  Future<HomeHolidayState> resolve({required bool smOpenable}) async {
+    final basket = await _basket(smOpenable: smOpenable);
     HolidayOccasion? market;
     try {
       market = await (_marketCheck?.call() ?? holidayMarketAvailable());
@@ -81,15 +71,10 @@ class HomeHolidayCards {
     return basket.withMarket(market);
   }
 
-  Future<HomeHolidayState> _basket({required bool smOpenable, required String phone}) async {
+  Future<HomeHolidayState> _basket({required bool smOpenable}) async {
     try {
       final ok = await (_holidayCheck?.call() ?? holidayAvailable(smOpenable: smOpenable));
-      if (!ok) return HomeHolidayState.none;
-      final uid = canonicalPhoneId(phone);
-      if (uid.length < 12) return const HomeHolidayState(holiday: true);
-      final n = await (_count?.call(uid) ?? RelativesRepository().countBirthdays(uid, cap: kRelativesPromptHideAt));
-      // Карточка 5 гача умумий матн билан (бонус прогресси йўқ — дастур ёпилган, юқорига қаранг).
-      return HomeHolidayState(holiday: true, birthdays: n);
+      return ok ? const HomeHolidayState(holiday: true) : HomeHolidayState.none;
     } catch (e) {
       debugPrint('[Home] HOLIDAY_CARDS_FAILED: $e');
       return HomeHolidayState.none;

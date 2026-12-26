@@ -52,7 +52,8 @@ Future<List<ServiceSpotlightItem>> _catalog(WidgetTester t, HomeServiceActions a
 
 void main() {
   group('(а) бош саҳифа: dating_birth изоҳ карточкаси', () {
-    test('сана йўқ — танишув ўрнида (биринчи) dating_birth, dating йўқ', () {
+    // Эга 2026-12-26: бўлим бошида доимий «Яқинларим — Оила шажараси» (`family`); танишув (ёки изоҳи) — ундан кейин.
+    test('сана йўқ — танишув ўрнида (Яқинларимдан кейин) dating_birth, dating йўқ', () {
       final ids = homeAdsServicesCardIds(
         isVisible: _all,
         viewerBirthDate: '',
@@ -60,7 +61,7 @@ void main() {
         birthDatePromptVisible: true,
         datingBirthHintVisible: true,
       );
-      expect(ids.first, 'dating_birth');
+      expect(ids.take(2).toList(), ['family', 'dating_birth']);
       expect(ids.contains('dating'), isFalse);
       // Умумий «Туғилган кунингизни киритинг» карточкаси ўз жойида қолади.
       expect(ids.contains('birth_date'), isTrue);
@@ -71,7 +72,7 @@ void main() {
         viewerBirthDate: _birthForAge(30),
         restaurantsAllowed: false,
       );
-      expect(ids.first, 'dating');
+      expect(ids.take(2).toList(), ['family', 'dating']);
       expect(ids.contains('dating_birth'), isFalse);
     });
     test('17 ёки 51 ёш — на dating, на изоҳ (ёш ошкор этилмайди)', () {

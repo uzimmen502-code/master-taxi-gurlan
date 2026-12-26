@@ -289,6 +289,7 @@ const kHomeTransportSectionTitleKey = 'home_lite_section_transport';
 /// `car_insurance_home_section.dart`) ва админ «Ҳудудлар ва хизматлар» рўйхати ШУ жадвални ишлатади (эга 2026-12-06).
 /// Модулга боғланмаган карточкалар (туғилган кун изоҳлари) бу ерда йўқ — улар сарлавҳасини ўзи беради.
 const kHomeAdsServicesCardTitleKeys = <String, String>{
+  'family': 'home_module_relatives',
   'dating': 'dating_short_label',
   'ads': 'home_section_ads',
   'restaurants': 'home_lite_restaurants_title',
@@ -302,6 +303,7 @@ const kHomeAdsServicesCardTitleKeys = <String, String>{
 /// `restaurants` — `resolveRestaurantsAccess` (модул очиқ ёки INTERNAL синовчи). Суғурта, поезд ва авиа — 2026-12-19 дан
 /// «Транспорт ва логистика»да ([homeTransportCardIds]).
 const kHomeAdsServicesCardModules = <String, List<String>>{
+  'family': ['circles'],
   'dating': ['dating'],
   'ads': ['jobs'],
   'restaurants': ['restaurants'],
@@ -312,12 +314,12 @@ const kHomeAdsServicesCardModules = <String, List<String>>{
 };
 
 /// «Эълон ва хизматлар» бўлими карточкалари — эга тартиби (2026-11-28), шу ТАРТИБДА:
+/// «Яқинларим — Оила шажараси» (`family`, модул `circles`; эга 2026-12-26: «барчага доимий кўринсин» — ягона шарт
+/// админ дарвозаси; аввалги шартли `relatives_bday` карточкаси ўрнига) ·
 /// Танишув (`dating` + ёш 18..50; сана йўқ — `dating_birth` изоҳи) · Янги эълонлар (`jobs`) · Кафе-ресторанлар (ўз дарвозаси, [restaurantsAllowed]) ·
 /// Вакансиялар (`vacancies`, [homeVacanciesCardVisible]; аввал алоҳида бўлим эди) · Ўқув марказлари ва
 /// репетиторлар (`tutors`, эга 2026-11-28) · Почта жўнатиш (`logistics`) · Пул ўтказмалари (камида битта
-/// `pay_*`) · «Туғилган кунингизни киритинг» (`birth_date`, [birthDatePromptVisible] — [birthDatePromptVisibleFor]) ·
-/// «Яқинларингиз туғилган кунини қўшинг» (`relatives_bday`, [holidayVisible] ВА [relativesPromptVisible] —
-/// `relativesPromptVisible`: ≥ `kRelativesPromptHideAt` (5) туғилган кун бўлса яширин).
+/// `pay_*`) · «Туғилган кунингизни киритинг» (`birth_date`, [birthDatePromptVisible] — [birthDatePromptVisibleFor]).
 ///
 /// «Байрам / ҳафталик харид саватчаси» бу бўлимда ЙЎҚ — «Бозорлар»га кўчди ([HomeMarketsBlock.basketCard]).
 /// «Машинангизни суғурталанг», «Поезд чипталари», «Авиа чипталари» бу бўлимда ЙЎҚ — эга 2026-12-19 (тур v2 8-банд):
@@ -326,12 +328,12 @@ List<String> homeAdsServicesCardIds({
   required bool Function(String moduleId) isVisible,
   required String viewerBirthDate,
   required bool restaurantsAllowed,
-  bool holidayVisible = false,
-  bool relativesPromptVisible = false,
   bool birthDatePromptVisible = false,
   bool datingBirthHintVisible = false,
 }) =>
     [
+      // Эга 2026-12-26: оила бўлими — бўлимнинг биринчи карточкаси, ҳаммага ва доим (фақат админ дарвозаси).
+      if (isVisible('circles')) 'family',
       if (isVisible('dating') && datingSectionVisibleFor(viewerBirthDate)) 'dating',
       // Эга 2026-11-29: сана йўқ — танишув жимгина яширилмайди, шу ўринда «18+, санангизни киритинг» изоҳи.
       // [datingBirthHintVisible] = [birthDatePromptVisibleFor] (сана бўш) — 'dating' билан бирга чиқмайди.
@@ -343,7 +345,6 @@ List<String> homeAdsServicesCardIds({
       if (isVisible('logistics')) 'logistics',
       if (visiblePayModules(isVisible).isNotEmpty) 'pay',
       if (birthDatePromptVisible) 'birth_date',
-      if (holidayVisible && relativesPromptVisible) 'relatives_bday',
     ];
 
 /// «Суғурта» карточкаси ҳуки (эга 2026-11-28) → `car_insurance_home_section.dart` ([carInsuranceHomeCard]).
@@ -395,8 +396,8 @@ const kHomeTransportCardTitleKeys = <String, String>{
 /// `yuk_intercity` карточкаси расми (эга расми, 2026-11-27; 400×276 webp). Алмашса — янги ном (`_v2`), hosting кэши туфайли.
 const kHomeYukIntercityCardImage = 'assets/images/home/card_yuk_intercity_v1.webp';
 
-/// «Яқинларингиз туғилган кунини қўшинг» (`relatives_bday`) карточкаси расми — эга расми (2026-11-27;
-/// 400×267 webp). «Барча хизматлар»даги «Менинг яқинларим» (`circles`) доираси ҳам шу сурат.
+/// «Яқинларим — Оила шажараси» (`family`) карточкаси расми — эга расми (2026-11-27; 400×267 webp).
+/// «Барча хизматлар»даги шу бўлим (`circles`) доираси ҳам шу сурат.
 const kHomeRelativesCardImage = 'assets/images/services/service_relatives_v2.webp';
 
 /// «Транспорт ва логистика» карточкалари ([kHomeTransportCardOrder] тартибида): модул кўринса. Суғурта — сервер

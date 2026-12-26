@@ -168,7 +168,6 @@ import '../supermarket/data/sm_basket_birthdays.dart' show loadSmBasketBirthdays
 import '../supermarket/domain/sm_basket.dart' show smBasketBirthdayMode;
 import '../supermarket/domain/sm_holiday.dart' show smTashkentDate;
 import '../supermarket/screens/sm_holiday_screen.dart' show openHolidayMarketTarget;
-import '../supermarket/domain/sm_holiday.dart' show relativesBonusProgress;
 import 'controllers/home_card_hints.dart';
 import 'controllers/home_holiday_cards.dart';
 import '../markets/data/market_taxonomy_repository.dart';
@@ -2126,7 +2125,6 @@ class _HomeViewState extends State<_HomeView> {
     try {
       final s = await _holidayCards.resolve(
         smOpenable: ServiceConfigHolder.isOpenable('supermarket'),
-        phone: context.read<HomeController>().phone,
       );
       unawaited(HomeCardHints.saveBasket(s));
       if (mounted && s != _holidayState) setState(() => _holidayState = s);
@@ -2142,13 +2140,8 @@ class _HomeViewState extends State<_HomeView> {
     }
   }
 
-  /// «Яқинларингиз…» → мавжуд қариндош қўшиш формаси; қайтгач карточка қайта ҳисобланади.
-  Future<void> _openRelativesAdd() async {
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => const RelativesScreen(openAddForm: true),
-    ));
-    if (mounted) unawaited(_resolveHolidayCards());
-  }
+  /// «Яқинларим — Оила шажараси» карточкаси (эга 2026-12-26) → оила экрани; дарвоза — админдаги `circles`.
+  Future<void> _openFamily() => _openGated('circles', const RelativesScreen());
 
   Future<void> _resolveRestaurantsCard() async {
     if (_restaurantsResolving) return;
@@ -2255,8 +2248,6 @@ class _HomeViewState extends State<_HomeView> {
       isVisible: HomeModuleGate.showInGrid,
       viewerBirthDate: user?.birthDate ?? '',
       restaurantsAllowed: _restaurantsAllowed,
-      holidayVisible: _holidayState.holiday,
-      relativesPromptVisible: _holidayState.showRelativesPrompt,
       birthDatePromptVisible: birthMissing,
       datingBirthHintVisible: birthMissing,
     );
@@ -2290,7 +2281,7 @@ class _HomeViewState extends State<_HomeView> {
           onNeedPhone: () => needPhoneForAction(context),
         );
       },
-      openRelativesAdd: _openRelativesAdd,
+      openFamily: _openFamily,
       openDating: _openDating,
       openAds: () => _openGated('jobs', const JobsScreen(kind: AdKind.ad)),
       openLogistics: catalog['logistics']!.onTap,
@@ -2300,10 +2291,6 @@ class _HomeViewState extends State<_HomeView> {
       openRailwayTickets: () => _travelTickets.railway(context),
       openAirTickets: () => _travelTickets.air(context),
       insuranceCard: _insuranceCard(),
-      relativesProgress: relativesBonusProgress(
-        bonusActive: _holidayState.bonusActive,
-        birthdaysCount: _holidayState.birthdays,
-      ),
     );
   }
 

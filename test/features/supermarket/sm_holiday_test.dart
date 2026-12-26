@@ -294,16 +294,10 @@ void main() {
       expect(await holidayAvailable(smOpenable: false, api: empty), isFalse);
     });
 
-    // Эга 2026-11-28: карточка 5 тагача (аввал 3); бонус мақсади 3 ўзгармади.
-    test('қариндошлар картаси: 4 — кўринади, 5 — яширин, байрам ёпиқ — яширин; прогресс фақат бонус фаолда', () {
-      expect(kRelativesPromptHideAt, 5);
+    // Эга 2026-12-26: шартли «Яқинларингиз…» карточкаси ва унинг «5 та сана» чегараси олиб ташланди (оила бўлими —
+    // доимий `family` карточкаси); бонус мақсади 3 ўзгармади.
+    test('қариндошлар бонуси: прогресс фақат бонус фаолда', () {
       expect(kRelativesBirthdayGoal, 3);
-      expect(relativesPromptVisible(holidayAvailable: true, birthdaysCount: 2), isTrue);
-      expect(relativesPromptVisible(holidayAvailable: true, birthdaysCount: 3), isTrue);
-      expect(relativesPromptVisible(holidayAvailable: true, birthdaysCount: 4), isTrue);
-      expect(relativesPromptVisible(holidayAvailable: true, birthdaysCount: 5), isFalse);
-      expect(relativesPromptVisible(holidayAvailable: true, birthdaysCount: 6), isFalse);
-      expect(relativesPromptVisible(holidayAvailable: false, birthdaysCount: 0), isFalse);
       expect(relativesBonusProgress(bonusActive: false, birthdaysCount: 2), isNull);
       final p = relativesBonusProgress(bonusActive: true, birthdaysCount: 2)!;
       expect([p.n, p.goal, p.left], [2, 3, 1]);
@@ -318,49 +312,33 @@ void main() {
       expect(relativesBonusFromClaim(null).active, isFalse);
     });
 
-    test('«Эълон ва хизматлар» тартиби (эга 2026-11-28): саватча йўқ («Бозорлар»да), қариндошлар — охирида, фақат байрам бўлса', () {
-      List<String> ids({bool h = false, bool r = false}) => homeAdsServicesCardIds(
-            isVisible: (id) => id == 'jobs',
-            viewerBirthDate: '',
-            restaurantsAllowed: false,
-            holidayVisible: h,
-            relativesPromptVisible: r,
-          );
-      expect(ids(), ['ads', 'vacancies']);
-      expect(ids(h: true, r: true), ['ads', 'vacancies', 'relatives_bday']);
-      expect(ids(h: true), ['ads', 'vacancies']);
-      expect(ids(r: true), ['ads', 'vacancies']);
+    test('«Эълон ва хизматлар» тартиби (эга 2026-11-28, 2026-12-26): саватча йўқ («Бозорлар»да); оила — байрамга боғлиқ эмас, бўлим бошида', () {
+      List<String> ids(bool Function(String) v) =>
+          homeAdsServicesCardIds(isVisible: v, viewerBirthDate: '', restaurantsAllowed: false);
+      expect(ids((id) => id == 'jobs'), ['ads', 'vacancies']);
+      expect(ids((id) => id == 'jobs' || id == 'circles'), ['family', 'ads', 'vacancies']);
     });
 
-    test('HomeHolidayCards: 3..4 — карточка бор; 5 — карточка йўқ', () async {
-      for (final n in [3, 4]) {
-        final s = await HomeHolidayCards(holidayCheck: () async => true, countBirthdays: (_) async => n)
-            .resolve(smOpenable: true, phone: '998901234567');
-        expect([s.showRelativesPrompt, s.bonusActive], [true, false], reason: '$n');
-      }
-      final s5 = await HomeHolidayCards(holidayCheck: () async => true, countBirthdays: (_) async => 5)
-          .resolve(smOpenable: true, phone: '998901234567');
-      expect(s5.showRelativesPrompt, isFalse);
-      expect(HomeHolidayState.none.showRelativesPrompt, isFalse);
-      expect(const HomeHolidayState(holiday: true).showRelativesPrompt, isFalse, reason: 'номаълум сон — карточка йўқ');
+    // Эга 2026-12-26: ҳолатда қариндошлар сони йўқ — бош экран очилишида `relatives/{uid}/people` санаш ўқиши ҳам йўқ.
+    test('HomeHolidayCards: саватча очиқ — holiday; қариндошлар саналмайди (ўқиш йўқ)', () async {
+      final s = await HomeHolidayCards(holidayCheck: () async => true).resolve(smOpenable: true);
+      expect(s, const HomeHolidayState(holiday: true));
+      expect(s.bonusActive, isFalse);
+      final src = File('lib/features/home/controllers/home_holiday_cards.dart').readAsStringSync();
+      expect(src.contains('RelativesRepository'), isFalse, reason: 'бош экран очилишида relatives ўқиши йўқ');
+      expect(src.contains('countBirthdays'), isFalse);
     });
 
     // Аудит H5 (2026-12-07): «3 қариндош → бонус» серверда ёпилган (`claimRelativesBonus` → PROGRAM_REPLACED) —
-    // бош саҳифа уни ЧАҚИРМАЙДИ, прогресс йўқ (bonusActive доим false), карточка эса аввалгидек.
-    test('HomeHolidayCards: байрам ёпиқ — ҳеч нарса; ≥5 — карточка йўқ; <3 — карточка бор, бонус сўралмайди', () async {
-      final closed = HomeHolidayCards(holidayCheck: () async => false, countBirthdays: (_) async => 0);
-      expect(await closed.resolve(smOpenable: true, phone: '998901234567'), HomeHolidayState.none);
-      final full = HomeHolidayCards(holidayCheck: () async => true, countBirthdays: (_) async => 5);
-      final s3 = await full.resolve(smOpenable: true, phone: '998901234567');
-      expect([s3.holiday, s3.showRelativesPrompt], [true, false]);
-      for (final n in [0, 2]) {
-        final s = await HomeHolidayCards(holidayCheck: () async => true, countBirthdays: (_) async => n)
-            .resolve(smOpenable: true, phone: '+998 90 123 45 67');
-        expect([s.showRelativesPrompt, s.bonusActive, s.birthdays], [true, false, n], reason: '$n');
-        expect(relativesBonusProgress(bonusActive: s.bonusActive, birthdaysCount: s.birthdays), isNull);
-      }
+    // бош саҳифа уни ЧАҚИРМАЙДИ, прогресс йўқ (bonusActive доим false).
+    test('HomeHolidayCards: байрам ёпиқ — ҳеч нарса; очиқ — саватча, бонус сўралмайди; хато — ҳеч нарса', () async {
+      final closed = HomeHolidayCards(holidayCheck: () async => false);
+      expect(await closed.resolve(smOpenable: true), HomeHolidayState.none);
+      final open = await HomeHolidayCards(holidayCheck: () async => true).resolve(smOpenable: true);
+      expect([open.holiday, open.bonusActive], [true, false]);
+      expect(relativesBonusProgress(bonusActive: open.bonusActive, birthdaysCount: 2), isNull);
       final err = HomeHolidayCards(holidayCheck: () async => throw Exception('x'));
-      expect(await err.resolve(smOpenable: true, phone: '998901234567'), HomeHolidayState.none);
+      expect(await err.resolve(smOpenable: true), HomeHolidayState.none);
     });
 
     test('H5: home_holiday_cards бонус callable\'ини чақирмайди (сервер дастури ёпилган)', () {
@@ -401,23 +379,22 @@ void main() {
         expect(api.loads, 1);
       });
 
-      test('HomeHolidayCards: саватча ёпиқ + бозор байрами — фақат бозор карточкаси; қариндошлар йўқ; хато ажралган', () async {
+      test('HomeHolidayCards: саватча ёпиқ + бозор байрами — фақат бозор карточкаси; хато ажралган', () async {
         final q = occ('qurbon_hayit', target: market);
         final s = await HomeHolidayCards(holidayCheck: () async => false, marketCheck: () async => q)
-            .resolve(smOpenable: false, phone: '998901234567');
-        expect([s.holiday, s.showRelativesPrompt, s.market?.id], [false, false, 'qurbon_hayit']);
+            .resolve(smOpenable: false);
+        expect([s.holiday, s.market?.id], [false, 'qurbon_hayit']);
         expect(s == HomeHolidayState.none, isFalse);
         final both = await HomeHolidayCards(
           holidayCheck: () async => true,
-          countBirthdays: (_) async => 5,
           marketCheck: () async => q,
-        ).resolve(smOpenable: true, phone: '998901234567');
+        ).resolve(smOpenable: true);
         expect([both.holiday, both.market?.id], [true, 'qurbon_hayit']);
         final basketErr = await HomeHolidayCards(holidayCheck: () async => throw Exception('x'), marketCheck: () async => q)
-            .resolve(smOpenable: true, phone: '998901234567');
+            .resolve(smOpenable: true);
         expect([basketErr.holiday, basketErr.market?.id], [false, 'qurbon_hayit']);
         final marketErr = await HomeHolidayCards(holidayCheck: () async => false, marketCheck: () async => throw Exception('y'))
-            .resolve(smOpenable: true, phone: '998901234567');
+            .resolve(smOpenable: true);
         expect(marketErr, HomeHolidayState.none);
       });
 

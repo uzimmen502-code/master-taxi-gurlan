@@ -12,7 +12,7 @@ class HomeAdsServicesActions {
     required this.openUserInfo,
     required this.openVacancies,
     required this.openTutors,
-    required this.openRelativesAdd,
+    required this.openFamily,
     required this.openDating,
     required this.openAds,
     required this.openLogistics,
@@ -21,14 +21,15 @@ class HomeAdsServicesActions {
     required this.openRailwayTickets,
     required this.openAirTickets,
     this.insuranceCard,
-    this.relativesProgress,
   });
 
   /// Профилдаги мавжуд таҳрир экрани (туғилган кун санаси): `birth_date` ва `dating_birth`.
   final VoidCallback openUserInfo;
   final VoidCallback openVacancies;
   final VoidCallback openTutors;
-  final VoidCallback openRelativesAdd;
+
+  /// «Яқинларим — Оила шажараси» карточкаси (эга 2026-12-26) → оила экрани (`RelativesScreen`).
+  final VoidCallback openFamily;
   final VoidCallback openDating;
   final VoidCallback openAds;
   final VoidCallback openLogistics;
@@ -41,9 +42,6 @@ class HomeAdsServicesActions {
 
   /// «Суғурта» карточкаси ([homeInsuranceCard]); `null` — карточка йўқ.
   final HomeLiteCardData? insuranceCard;
-
-  /// «Яқинларингиз…» изоҳидаги бонус ҳисоби (`relativesBonusProgress`); `null` — оддий изоҳ.
-  final ({int n, int goal, int left})? relativesProgress;
 }
 
 /// [homeAdsServicesCardIds] тартибидаги карточкалар. Ҳар ID ЎЗ карточкасини қуради (ID бир хил); номаълум ID ёки маълумоти
@@ -113,22 +111,17 @@ HomeLiteCardData? _card(BuildContext context, String id, HomeAdsServicesActions 
           fit: HomeLiteImageFit.cover,
           onTap: a.openAirTickets,
         ),
-      'relatives_bday' => HomeLiteCardData(
-          id: 'relatives_bday',
-          title: context.tr('hb_rel_home_title'),
-          caption: switch (a.relativesProgress) {
-            null => context.tr('hb_rel_home_caption'),
-            final p => context
-                .tr('hb_rel_progress')
-                .replaceAll('{n}', '${p.n}')
-                .replaceAll('{goal}', '${p.goal}')
-                .replaceAll('{left}', '${p.left}'),
-          },
-          icon: Icons.cake_rounded,
+      // «Яқинларим — Оила шажараси» (эга 2026-12-26: «барчага доимий кўринсин»): шартсиз карточка — аввалги
+      // «Яқинларингиз туғилган кунини қўшинг» (саватча очиқ ВА < 5 сана шарти) ўрнига.
+      'family' => HomeLiteCardData(
+          id: 'family',
+          title: context.tr(kHomeAdsServicesCardTitleKeys['family']!),
+          caption: context.tr('home_lite_family_caption'),
+          icon: Icons.family_restroom_rounded,
           // Эга расми (2026-11-27): оила сурати — карточка расм ўрнини тўлиқ қоплайди.
           imagePath: kHomeRelativesCardImage,
           fit: HomeLiteImageFit.cover,
-          onTap: a.openRelativesAdd,
+          onTap: a.openFamily,
         ),
       // Эга 2026-11-29: сана йўқ — танишув ўрнида «18+, кўриш учун санангизни киритинг» (→ профил).
       'dating_birth' => HomeLiteCardData(

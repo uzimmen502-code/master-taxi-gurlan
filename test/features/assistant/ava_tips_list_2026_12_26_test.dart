@@ -1136,7 +1136,12 @@ void main() {
     });
 
     test('бўлими бор хабар — бўлим модули ёпиқ ҳудудда йўқ (бош саҳифа «ҳа» деса ҳам)', () {
-      ServiceConfigHolder.setForTest(defaults: const ServiceModuleConfig({'realty': ModuleStatus.enabled}));
+      // `car_insurance` созламада бўлмаса ОЧИҚ ҳисобланади (`kModulesOpenWhenUnset`) — ёпиқ ҳудуд аниқ `hidden` билан
+      // берилади; `enforce: true` — ҳолатлар ҳақиқатан қўлланади (усиз созламадаги ҳар модул «очиқ» саналади).
+      ServiceConfigHolder.setForTest(
+        defaults: const ServiceModuleConfig({'realty': ModuleStatus.enabled, 'car_insurance': ModuleStatus.hidden}),
+        enforce: true,
+      );
       AvaDigestHub.available = (_) => true;
       expect(avaTipAvailable(_spec('tip:n16')), isTrue);
       expect(avaTipAvailable(_spec('tip:n37')), isFalse, reason: '`intercity` модули ёпиқ');

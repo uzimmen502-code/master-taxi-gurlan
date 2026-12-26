@@ -24,7 +24,8 @@ import '../../supermarket/screens/supermarket_home_screen.dart' show openSuperma
 import '../../supermarket/supermarket_controller.dart' show smBuyerRegionOf, smOfferInBuyerRegion;
 import '../../supermarket/widgets/sm_waitlist.dart' show SmWaitlistService;
 import '../../supermarket/widgets/sm_widgets.dart' show smPricePerUnit;
-import '../digest/ava_digest_model.dart' show AvaFamilyItem;
+import '../digest/ava_digest_hub.dart' show runAvaDigestAction;
+import '../digest/ava_digest_model.dart' show AvaDigestAction, AvaFamilyItem;
 import '../digest/ava_digest_repository.dart' show AvaDigestRepository;
 import 'ava_price_tools.dart' show AvaPriceNamesCache, avaPriceGroupLabel;
 import 'ava_quick_sheet.dart' show avaRegionNamesLoad;
@@ -50,6 +51,10 @@ enum AvaBubbleMessageKind {
 
   /// e) Ҳафталик сават эслатмаси вақти келди (`users/{uid}/sm_lists/weekly_basket.remindNextAt <= ҳозир`).
   basket,
+
+  /// f) Илова имконияти (эга 2026-12-26): ҳали очилмаган ёки унутилган бўлим — қурилмадаги ҳисобдан
+  /// (`tips/ava_tips.dart`; сервер чақируви ЙЎҚ). Энг паст устунлик; ФАҚАТ бош экранда кўрсатилади.
+  tip,
 }
 
 /// Хабар босилганда очиладиган жой.
@@ -68,6 +73,10 @@ enum AvaBubbleMessageTarget {
 
   /// «Қариндошларим» бош экрани (туғилган кун банди).
   relatives,
+
+  /// [AvaBubbleMessage.action] — мавжуд амал йўли ([runAvaDigestAction]: навигатор ёки бош саҳифа йўллари;
+  /// дарвоза ва телефон текшируви ўша ерда).
+  action,
 }
 
 /// Битта хабар: матн кўрсатиш пайтида фойдаланувчи тилида ясалади ([text]); [id] — сессияда такрорламаслик калити.
@@ -79,6 +88,8 @@ class AvaBubbleMessage {
     required this.text,
     this.targetId = '',
     this.onActed,
+    this.action,
+    this.onShown,
   });
 
   final AvaBubbleMessageKind kind;
@@ -91,6 +102,13 @@ class AvaBubbleMessage {
   /// сотувда» — маҳсулот қурилмадаги кутиш рўйхатидан олиб ташланади (эга 2026-12-14, #3: босилгани кейинги
   /// очилишларда қайта чиқмасин; босилмагани — аввалгидек қайта чиқиши мумкин).
   final Future<void> Function()? onActed;
+
+  /// [AvaBubbleMessageTarget.action] учун амал; бошқа нишонларда `null`.
+  final AvaDigestAction? action;
+
+  /// Хабар балони КЎРСАТИЛГАНДА бир марта чақирилади (масалан, имконият хабари «кўрсатилди» деб қурилмага
+  /// белгиланади — қайта чиқмаслиги учун); `null` — йўқ. Хато — фақат логда.
+  final Future<void> Function()? onShown;
 
   @override
   String toString() => 'AvaBubbleMessage($id)';
@@ -639,5 +657,9 @@ Future<void> avaRunBubbleMessage(
     case AvaBubbleMessageTarget.relatives:
       if (!ServiceConfigHolder.isOpenable('circles')) return;
       await nav.push(MaterialPageRoute<void>(builder: (_) => const RelativesScreen()));
+    case AvaBubbleMessageTarget.action:
+      final a = m.action;
+      if (a == null || !nav.mounted) return;
+      await runAvaDigestAction(nav.context, a);
   }
 }

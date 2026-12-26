@@ -13,6 +13,7 @@ import '../../supermarket/domain/sm_holiday.dart' show smTashkentDate;
 import '../digest/ava_digest_hub.dart' show openAvaDigestScreen;
 import '../digest/ava_digest_repository.dart' show AvaDigestRepository;
 import '../guide/ava_guide.dart';
+import '../tips/ava_tips.dart' show AvaTipSources;
 import '../robot/ava_helper_screen.dart' show AvaHelperScreen, kRobotModeIcons;
 import '../robot/robot_resolver.dart' show RobotMode, kRobotModeLabelKeys;
 import 'ava_bubble_balloon.dart';
@@ -73,6 +74,18 @@ const kAvaPeekTilt = math.pi / 4;
 
 /// Гап кўринадиган вақт (кейин хиралашиб йўқолади).
 const kAvaBalloonShow = Duration(seconds: 6);
+
+/// Имконият хабари ([AvaBubbleMessageKind.tip]) балони шунча туради. Эга 2026-12-26: бош экранда «ҳар 6 сонияда 1 та
+/// хабар» — кетма-кет хабарлар оралиғи (бошидан бошигача): 5 с гап + [kAvaBalloonFade] 0,15 с + [kAvaNextGap] 0,4 с +
+/// [kAvaHopDuration] 0,45 с сакраш = 6 с.
+const kAvaTipShow = Duration(seconds: 5);
+
+/// Гап тугагач навбатдаги сакрашгача оралиқ (навбатда хабар кутаётган бўлса).
+const kAvaNextGap = Duration(milliseconds: 400);
+
+/// Бош экран кўрингандан биринчи хабаргача (эга 2026-12-26: «экран биринчи очилишида 2 сониядан кейин»); сакраш шу
+/// вақт ичида.
+const kAvaFirstMessageAfter = Duration(seconds: 2);
 
 /// Тугмали совуқ очилиш саломи ([avaHelloHasActions]) кўриниш вақти (батч 153 7-банд): савол + 2 тугма.
 const kAvaHelloActionsShow = Duration(seconds: 10);
@@ -203,6 +216,8 @@ class AvaBubbleOverlay extends StatefulWidget {
     this.controller,
     this.open,
     this.messages,
+    this.tips,
+    this.firstMessageAfter = kAvaFirstMessageAfter,
     this.onMessage,
     this.hopEvery = const Duration(seconds: 7),
     this.reopenAfter = kAvaReopenAfter,
@@ -239,6 +254,13 @@ class AvaBubbleOverlay extends StatefulWidget {
 
   /// Хабарлар юкловчиси (сукут — [AvaBubbleMessageSources.production]).
   final AvaBubbleMessagesLoader? messages;
+
+  /// Имконият хабарлари юкловчиси (эга 2026-12-26; сукут — [AvaTipSources.production]: фақат қурилмадаги ҳисоб,
+  /// тармоқ йўқ). Навбатда маълумот хабарларидан КЕЙИН туради; ФАҚАТ бош экранда кўрсатилади.
+  final AvaBubbleMessagesLoader? tips;
+
+  /// Бош экран кўрингандан биринчи хабаргача ([kAvaFirstMessageAfter]).
+  final Duration firstMessageAfter;
 
   /// Хабар босилганда (сукут — [avaRunBubbleMessage]).
   final AvaBubbleMessageRun? onMessage;
@@ -337,6 +359,16 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
 
   /// Сакраш вақти келди, лекин гап кўриниб турибди / сурилмоқда — гап тугагач сакрайди.
   bool _cycleDeferred = false;
+
+  /// Шу очилишда биринчи хабар ҳали берилмади (эга 2026-12-26): бош экран кўрингач [AvaBubbleOverlay.firstMessageAfter]
+  /// дан кейин — [_firstTimer]; вақти келди, лекин навбат ҳали юкланмаган / робот мўралаяпти — [_firstDue].
+  bool _firstPending = false;
+  bool _firstDue = false;
+  Timer? _firstTimer;
+
+  /// Бош экранда гап тугади ва навбатдаги хабар [kAvaNextGap] дан кейин — шу қисқа оралиқда юриш қайта бошланмайди
+  /// (акс ҳолда робот ҳар хабар орасида бир зум юриб, яна тўхтарди).
+  bool _nextSoon = false;
 
   /// Сакрашда айланиш бор (жойига қайтиш сакрашида — йўқ).
   bool _hopSpin = true;
@@ -479,6 +511,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     _snapTimer?.cancel();
     _returnTimer?.cancel();
     _wanderTimer?.cancel();
+    _firstTimer?.cancel();
     _tickerNotifier?.removeListener(_onTickerMode);
     _c.removeListener(_onController);
     ServiceConfigHolder.revision.removeListener(_c.refresh);
@@ -577,6 +610,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     _cycle?.cancel();
     _returnTimer?.cancel();
     _cycleDeferred = false;
+    _nextSoon = false;
     if (_hop.isAnimating) _hop.stop();
     _hop.value = 0;
     if (_peek.isAnimating) _peek.value = _pose == _Pose.peek ? 1 : 0;
@@ -604,23 +638,35 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     }
     _hideBalloon(animate: false);
     _queue.clear();
+    _firstPending = true;
+    _firstDue = false;
+    _firstTimer?.cancel();
+    _firstTimer = null;
     final gen = ++_loadGen;
     // Янгилик белгиси (эга 2026-12-20): дайжест кэшидаги туман янгиликлари сони — янги Firestore ўқиши ЙЎҚ.
     unawaited(_loadNews(gen));
     final load = widget.messages ?? AvaBubbleMessageSources.production.load;
+    final loadTips = widget.tips ?? AvaTipSources.production.load;
     final lang = context.contentLang;
     unawaited(() async {
-      var list = const <AvaBubbleMessage>[];
-      try {
-        list = await load(lang);
-      } catch (e) {
-        debugPrint('[AvaBubble] MSG_LOAD_FAILED: $e');
+      Future<List<AvaBubbleMessage>> safe(AvaBubbleMessagesLoader f, String code) async {
+        try {
+          return await f(lang);
+        } catch (e) {
+          debugPrint('[AvaBubble] $code: $e');
+          return const [];
+        }
       }
+
+      // Иккаласи бирга: маълумот хабарлари (мавжуд манбалар) ва имконият хабарлари (фақат қурилма, тармоқсиз).
+      final r = await Future.wait([safe(load, 'MSG_LOAD_FAILED'), safe(loadTips, 'TIP_LOAD_FAILED')]);
       if (!mounted || gen != _loadGen) return;
       _queue
         ..clear()
-        ..addAll(list.where((m) => !AvaBubbleSession.acted(m.id)));
+        ..addAll([...r[0], ...r[1]].where((m) => !AvaBubbleSession.acted(m.id)));
       _emit('messages:${_queue.length}');
+      // Биринчи хабар вақти аллақачон келган бўлса (навбат кеч юкланди) — ҳозир.
+      _tryFirst();
       // Хабарлар келгунча робот мўралашга ўтган бўлса — ўзи қайтгач, сакраш даврида кўрсатилади.
     }());
   }
@@ -660,12 +706,74 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
   /// Сакрашдан кейин — навбатдаги хабар (бўлса; совуқ очилиш саломи — биринчи). Ўзича мўраламайди (эга 2026-12-14:
   /// фақат айлантирилганда).
   void _afterHop() {
-    if (!mounted || !_running || _pose != _Pose.out || _drag != null) return;
+    final soon = _nextSoon;
+    _nextSoon = false;
+    if (!mounted) return;
+    if (!_running || _pose != _Pose.out || _drag != null) {
+      if (soon) _syncPatrol();
+      return;
+    }
     if (_tryHello()) return;
     // Бўлим йўриқномаси (фойдаланувчи ҳаракатига жавоб) — маълумот хабарларидан олдин.
     if (_tryGuide()) return;
     final m = _nextMessage();
-    if (m != null) _showBalloon(_Balloon.message(m));
+    if (m != null) {
+      _showBalloon(_Balloon.message(m));
+    } else if (soon) {
+      // Кутилган хабар йўқ бўлиб чиқди (бошқа экранга ўтилди) — юриш давом этади.
+      _syncPatrol();
+    }
+  }
+
+  // ─── Бош экран: биринчи хабар ва «ҳар 6 сонияда» (эга 2026-12-26) ─────────────────────────────
+
+  /// Биринчи хабар таймери: бош экран кўриниб турса — [AvaBubbleOverlay.firstMessageAfter] дан кейин (сакраш шу вақт
+  /// ичида); бош экрандан кетилса — тўхтайди, қайтганда қайтадан саналади.
+  void _syncFirst() {
+    if (!_firstPending || !_running || !_c.patrolHere) {
+      _firstTimer?.cancel();
+      _firstTimer = null;
+      _firstDue = false;
+      return;
+    }
+    if (_firstDue) {
+      _tryFirst();
+      return;
+    }
+    if (_firstTimer != null) return;
+    final d = widget.firstMessageAfter - (_reduceMotion ? Duration.zero : kAvaHopDuration);
+    _firstTimer = Timer(d.isNegative ? Duration.zero : d, () {
+      _firstTimer = null;
+      if (!mounted) return;
+      _firstDue = true;
+      _tryFirst();
+    });
+  }
+
+  /// Вақти келган биринчи хабар: кўрсатадиган нарса бўлса — дарҳол сакраш даври (хабар [_afterHop] да). Навбат
+  /// ҳали юкланмаган ёки робот мўралаяпти — кейинги ҳолат ўзгаришида / навбат юклангач қайта уринади.
+  void _tryFirst() {
+    if (!_firstPending || !_firstDue || !mounted) return;
+    if (!_running || _pose != _Pose.out || !_c.patrolHere) return;
+    if (!_hasNextMessage && AvaBubbleHello.pending.value == null) return;
+    if (_drag != null || _balloon != null || _snapping || _hop.isAnimating || _laugh.isAnimating) {
+      // Робот банд (четдан чиқиб келиш сакраши, кулги, суриш, бошқа гап) — бўшагач қайта уринади; акс ҳолда
+      // [_onCycle] сакрашни кечиктириб, навбатдаги даврни режалаштирмай қоларди.
+      _firstTimer ??= Timer(const Duration(milliseconds: 200), () {
+        _firstTimer = null;
+        if (mounted) _tryFirst();
+      });
+      return;
+    }
+    _firstPending = false;
+    _firstDue = false;
+    _scheduleCycle(Duration.zero);
+  }
+
+  /// Шу экранда кўрсатиладиган хабар навбатда борми (имконият хабарлари — фақат бош экранда).
+  bool get _hasNextMessage {
+    final home = _c.patrolHere;
+    return _queue.any((m) => !AvaBubbleSession.acted(m.id) && (home || m.kind != AvaBubbleMessageKind.tip));
   }
 
   void _onHello() {
@@ -819,9 +927,19 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
   }
 
   AvaBubbleMessage? _nextMessage() {
-    while (_queue.isNotEmpty) {
-      final m = _queue.removeAt(0);
-      if (!AvaBubbleSession.acted(m.id)) return m;
+    final home = _c.patrolHere;
+    for (var i = 0; i < _queue.length;) {
+      final m = _queue[i];
+      if (AvaBubbleSession.acted(m.id)) {
+        _queue.removeAt(i);
+        continue;
+      }
+      // Имконият хабарлари — ФАҚАТ бош экранда (эга 2026-12-26); бошқа экранда навбатда кутади.
+      if (m.kind == AvaBubbleMessageKind.tip && !home) {
+        i++;
+        continue;
+      }
+      return _queue.removeAt(i);
     }
     return null;
   }
@@ -865,6 +983,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
   /// Пуфакчага тегилди (ёки робот ўзи қайтди) — кейинги сакраш [AvaBubbleOverlay.hopEvery] дан кейин.
   void _interaction() {
     _cycleDeferred = false;
+    _nextSoon = false;
     _scheduleCycle();
   }
 
@@ -872,6 +991,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     if (_pose == _Pose.peek || !_shown) return;
     _cycle?.cancel();
     _cycleDeferred = false;
+    _nextSoon = false;
     _hideBalloon(requeue: true, animate: false);
     if (_hop.isAnimating) _hop.stop();
     _hop.value = 0;
@@ -951,6 +1071,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
       _pose == _Pose.out &&
       _drag == null &&
       _balloon == null &&
+      !_nextSoon &&
       !_snapping &&
       _c.patrolHere;
 
@@ -1001,6 +1122,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
   /// жойи контроллерга ёзилади (фақат хотирада: бошқа экранларда ва турда ҳам шу жойда).
   void _syncPatrol() {
     if (!mounted) return;
+    _syncFirst();
     if (_shown && _running && _size != null && !_c.patrolHere) _awayFromHome = true;
     final move = _patrolMoving;
     if (move == _wanderActive) return;
@@ -1186,8 +1308,18 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     _balloonTimer?.cancel();
     _update(() => _balloon = b);
     final m = b.message;
-    if (m != null) debugPrint('[AvaBubble] message shown kind=${m.kind.name}');
+    if (m != null) {
+      debugPrint('[AvaBubble] message shown kind=${m.kind.name}');
+      unawaited(_runShown(m));
+    }
     final h = b.hello;
+    // Шу очилишдаги биринчи хабар берилди (қайси йўл билан бўлса ҳам) — биринчи хабар таймери керак эмас.
+    if (m != null || h != null) {
+      _firstPending = false;
+      _firstDue = false;
+      _firstTimer?.cancel();
+      _firstTimer = null;
+    }
     if (h != null) debugPrint('[AvaBubble] hello shown key=${avaHelloKey(h.at)} kind=${h.kind.name} news=${h.news > 0}');
     final g = b.guide;
     _emit(g != null
@@ -1206,9 +1338,22 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
       _balloonTimer = d == null ? null : Timer(d, _hideBalloon);
       return;
     }
-    // Тугмали салом — ўқиб, танлашга улгуриш учун узоқроқ ([avaHelloShowFor]).
-    final show = h == null ? kAvaBalloonShow : avaHelloShowFor(h);
+    // Тугмали салом — ўқиб, танлашга улгуриш учун узоқроқ ([avaHelloShowFor]); имконият хабари — [kAvaTipShow].
+    final show = h != null
+        ? avaHelloShowFor(h)
+        : (m?.kind == AvaBubbleMessageKind.tip ? kAvaTipShow : kAvaBalloonShow);
     _balloonTimer = Timer(show, _hideBalloon);
+  }
+
+  /// Хабар кўрсатилди — унинг ўз белгиси ([AvaBubbleMessage.onShown]); хато — фақат логда.
+  Future<void> _runShown(AvaBubbleMessage m) async {
+    final f = m.onShown;
+    if (f == null) return;
+    try {
+      await f();
+    } catch (e) {
+      debugPrint('[AvaBubble] MSG_SHOWN_FAILED kind=${m.kind.name}: $e');
+    }
   }
 
   /// Саломдаги [Кўриш]: туман янгиликлари (дайжест экрани, янгиликлар бўлимига айлантирилган).
@@ -1266,11 +1411,16 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     final g = b.guide;
     void done() {
       if (!mounted || !identical(_balloon, b)) return;
+      // Эга 2026-12-26 («ҳар 6 сонияда 1 та хабар»): бош экранда гап ЎЗИ тугаган ва навбатда хабар бор — навбатдаги
+      // сакраш [kAvaNextGap] дан кейин (одатдаги 7 с даврни кутмайди). Босилган/узилган гапда — аввалгидек.
+      // [_nextSoon] балон олинишидан ОЛДИН ўрнатилади — шу қисқа оралиқда юриш қайта бошланмасин.
+      final next = !requeue && animate && _running && _pose == _Pose.out && _c.patrolHere && _hasNextMessage;
+      if (next) _nextSoon = true;
       _update(() => _balloon = null);
       // Узилган йўриқнома (айлантириш, фон) — навбат бошига (частота қайта ҳисобланмайди).
       if (g != null) _guide.dismissed(g, requeue: requeue);
       _emit('balloon_end');
-      if (_cycleDeferred) _scheduleCycle(const Duration(milliseconds: 400));
+      if (_cycleDeferred || next) _scheduleCycle(kAvaNextGap);
       // Кутаётган йўриқнома (масалан, таништирувнинг кейинги қадами) — дарҳол; узилганда эса кейинги бўш пайтда.
       if (!requeue) _tryGuide();
     }
@@ -1850,6 +2000,8 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
               opacity: _fade,
               child: AvaBubbleBalloon(
                 text: b.message?.text(context) ?? context.tr(b.greetingKey!),
+                // Имконият хабари — бўлим таништирувининг савол-сарлавҳаси (узунроқ бўлиши мумкин).
+                maxLines: b.message?.kind == AvaBubbleMessageKind.tip ? 4 : 2,
                 action: b.message != null ? context.tr('ava_msg_view') : null,
                 onTap: () => unawaited(_onBalloonTap()),
                 tailOnRight: right,

@@ -281,6 +281,7 @@ void main() {
               navigator: () => _navKey.currentState,
               animateRobot: false,
               messages: (_) async => const [],
+              tips: (_) async => const [],
               onEvent: (_) {},
               open: (nav, {required module, scoped = false, subject, openGroup}) async {},
               child: child!,

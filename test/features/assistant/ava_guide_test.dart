@@ -109,6 +109,7 @@ Future<void> _pump(
         navigator: () => _navKey.currentState,
         animateRobot: false,
         messages: (_) async => const [],
+        tips: (_) async => const [],
         onEvent: _events.add,
         open: (nav, {required module, scoped = false, subject, openGroup}) async {},
         child: child!,

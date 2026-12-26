@@ -134,6 +134,7 @@ Future<void> _pumpApp(
         // Сукут — робот ўз тикерисиз (pumpAndSettle тугасин); тебраниш тестлари — ёқиқ.
         animateRobot: animateRobot,
         messages: messages ?? (_) async => const [],
+        tips: (_) async => const [],
         onMessage: (nav, m, openGroup) async => _acted.add(m),
         onEvent: (e) {
           _events.add(e);

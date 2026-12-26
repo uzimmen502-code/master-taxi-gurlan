@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/service_config_holder.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../floating/ava_bubble_controller.dart' show AvaBubbleModules;
+import '../tips/ava_usage.dart';
 
 /// Бўлим ичидаги робот йўриқномаси (эга 2026-12-20, батч 153 G1): «Асосий экрандаги барча бўлимлар ва йўналишлар
 /// бўйича ички таништирув сценарийси бўлиши керак. Робот барча маълумотни бирданига айтмасдан, фойдаланувчининг
@@ -1093,8 +1094,10 @@ class AvaGuideHub {
     AvaGuideStore store = const AvaGuideStore(),
     bool Function(String moduleId)? moduleOpen,
     Map<String, AvaGuideSection> sections = kAvaGuideSections,
+    AvaUsageStore usage = const AvaUsageStore(),
   })  : _now = now ?? DateTime.now,
         _store = store,
+        _usage = usage,
         _moduleOpen = moduleOpen ?? ServiceConfigHolder.isOpenable,
         _sections = sections;
 
@@ -1105,6 +1108,9 @@ class AvaGuideHub {
 
   final DateTime Function() _now;
   final AvaGuideStore _store;
+
+  /// Бўлим очилишлари ҳисоби — фақат қурилмада (эга 2026-12-26; робот имконият хабарлари шундан фойдаланади).
+  final AvaUsageStore _usage;
   final bool Function(String moduleId) _moduleOpen;
   final Map<String, AvaGuideSection> _sections;
 
@@ -1168,6 +1174,8 @@ class AvaGuideHub {
     Map<String, VoidCallback> actions = const {},
     String? moduleId,
   }) async {
+    // Бўлим очилди — қурилмадаги ҳисобга (таништирув таклиф қилинадими-йўқми — фарқи йўқ; номаълум бўлим — йўқ).
+    if (_sections.containsKey(sectionId)) unawaited(_usage.opened(sectionId, _now()));
     final s = sectionFor(sectionId, moduleId: moduleId);
     if (s == null || s.steps.isEmpty) return;
     final route = ModalRoute.of(context);

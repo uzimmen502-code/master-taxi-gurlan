@@ -97,6 +97,7 @@ Future<void> _pump(
         navigator: () => _navKey.currentState,
         animateRobot: false,
         messages: messages ?? (_) async => const [],
+        tips: (_) async => const [],
         onMessage: (nav, m, openGroup) async {},
         onEvent: _events.add,
         hopEvery: hopEvery,

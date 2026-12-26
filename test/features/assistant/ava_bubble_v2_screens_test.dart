@@ -215,6 +215,7 @@ void main() {
             controller: c,
             navigator: () => nav.currentState,
             messages: (_) async => messages,
+            tips: (_) async => const [],
             onMessage: (_, __, ___) async {},
             onEvent: events.add,
             child: child!,

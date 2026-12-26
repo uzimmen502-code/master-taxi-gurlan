@@ -19750,8 +19750,25 @@ exports.onUserProfileReady = functions.runWith(fnCaps.trigger()).firestore
       if (selfId) await syncSelfRelativePerson(uid, selfId, after);
     }
     await familyBonusOnProfileWrite(uid, before, after);
+    await inviteBonusOnProfileWrite(uid, before, after);
     return null;
   });
+
+/**
+ * «Таклиф бонуси» (эга 2026-12-26): фақат «рақам Telegram орқали тасдиқланди» ЎТИШида — шу одамнинг кутаётган таклиф
+ * даъволари қайта кўрилади (invite_bonus.js onPhoneVerified). Грант ТАКЛИФ ҚИЛУВЧИнинг `incentiveBalance`ини ёзади — бу
+ * ўтиш ЭМАС, такрор чақирув/цикл йўқ. Хато профил триггерини ва оилавий бонусни бузмайди (фақат лог). `inviteBonusApi` —
+ * пастда `const` (TDZ): чақирув пайтида олинади.
+ */
+async function inviteBonusOnProfileWrite(uid, before, after) {
+  try {
+    const verified = (d) => phoneVerification.isPhoneVerified(d, uid);
+    if (!verified(before) && verified(after)) await inviteBonusApi.onPhoneVerified(uid);
+  } catch (e) {
+    console.error(JSON.stringify({ module: 'invite_bonus', action: 'onProfileWrite', result: 'error', errorCode: 'INVITE_BONUS_TRIGGER_FAILED',
+      userId: `***${String(uid).slice(-4)}`, msg: String((e && e.message) || e).slice(0, 200) }));
+  }
+}
 
 /**
  * «AVA оилавий бонус» (SPEC §3): фақат ЎТИШларда — (а) профил тайёр бўлди, (б) рақам Telegram орқали тасдиқланди,
@@ -21015,6 +21032,15 @@ exports.saveTreeNode = functions.https.onCall(async (data, context) => {
 // getFamilyView (кеш нусха + fingerprint). `tree_family.js`; ёрдамчилар — `tree_core.js` (treeCore).
 require('./tree_family').attachTreeFamily(exports, {
   functions, db, admin, fnCaps, treeCore, datingCallerUid, canonicalUid, notifyUserInApp,
+  publicBase: AVA_PUBLIC_BASE, playUrl: AVA_PLAY_URL, apkUrl: AVA_APP_DOWNLOAD_PAGE,
+});
+
+// «Таклиф бонуси» (эга 2026-12-26, «1-вариант»): шахсий ҳавола `/r/<code>` орқали келиб рўйхатдан ўтган ҳар бир янги
+// одам учун таклиф қилувчига AVA бонуси. Конфиг — incentive_programs/ava_invite_bonus (сукут OFF; сумма ва чекловларни
+// админ киритади). getMyInviteLink, claimInvite, adminGet/SetInviteBonusConfig, inviteBonusPage. `invite_bonus.js`.
+const inviteBonusApi = require('./invite_bonus').attachInviteBonus(exports, {
+  functions, db, admin, fnCaps, callerPhone, requireCallerRole, notifyUserInApp,
+  isPhoneVerified: phoneVerification.isPhoneVerified,
   publicBase: AVA_PUBLIC_BASE, playUrl: AVA_PLAY_URL, apkUrl: AVA_APP_DOWNLOAD_PAGE,
 });
 

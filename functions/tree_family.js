@@ -1070,9 +1070,15 @@ function attachTreeFamily(exportsObj, deps) {
 
 /// Play URL + Install Referrer `ava_inv=<token>` (shop_links.js `playUrlWithReferrer` намунаси). Токен нотўғри — оддий URL.
 function playUrlWithInvite(playUrl, token) {
+  if (!/^[A-Za-z0-9_-]{32}$/.test(String(token || ''))) return String(playUrl == null ? '' : playUrl).trim();
+  return playUrlWithReferrer(playUrl, `ava_inv=${token}`);
+}
+/// Play URL + Install Referrer (умумий; referrer қиймати URL-кодланади). Бўш URL ёки бўш referrer — оддий URL.
+function playUrlWithReferrer(playUrl, referrer) {
   const base = String(playUrl == null ? '' : playUrl).trim();
-  if (!base || !/^[A-Za-z0-9_-]{32}$/.test(String(token || ''))) return base;
-  return `${base}${base.includes('?') ? '&' : '?'}referrer=${encodeURIComponent(`ava_inv=${token}`)}`;
+  const ref = String(referrer == null ? '' : referrer);
+  if (!base || !ref) return base;
+  return `${base}${base.includes('?') ? '&' : '?'}referrer=${encodeURIComponent(ref)}`;
 }
 
 const INVITE_PAGE_TEXTS = Object.freeze({
@@ -1095,8 +1101,13 @@ const escHtml = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ 
 function buildTreeInvitePageHtml({ ok, inviterFirstName = '', lang = 'uz', appUrl = '', altUrl = '', pageUrl = '' }) {
   const t = INVITE_PAGE_TEXTS[lang] || INVITE_PAGE_TEXTS.uz;
   const name = ok ? String(inviterFirstName || '').slice(0, 40) : '';
-  const title = escHtml(t.title(name));
-  const body = escHtml(ok ? t.body : t.gone);
+  return buildLandingPageHtml({ lang, title: t.title(name), body: ok ? t.body : t.gone, openLabel: t.open, apkLabel: t.apk, appUrl, altUrl, pageUrl });
+}
+
+/// Ҳавола саҳифаси қобиғи (соф; умумий — шажара таклифи ва «таклиф бонуси» /r/<code>): OG preview + Play тугмаси + захира APK.
+function buildLandingPageHtml({ lang = 'uz', title: rawTitle = '', body: rawBody = '', openLabel = '', apkLabel = '', appUrl = '', altUrl = '', pageUrl = '' }) {
+  const title = escHtml(rawTitle);
+  const body = escHtml(rawBody);
   return `<!DOCTYPE html><html lang="${lang === 'ru' ? 'ru' : 'uz'}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
 <title>${title}</title>
@@ -1107,8 +1118,8 @@ function buildTreeInvitePageHtml({ ok, inviterFirstName = '', lang = 'uz', appUr
 h1{font-size:20px;line-height:1.35;margin:0 0 12px}p{font-size:15px;line-height:1.5;margin:0 0 20px;color:#444}
 a.btn{display:block;background:#FFA500;color:#fff;text-decoration:none;font-weight:600;padding:14px;border-radius:12px;margin-bottom:12px}
 a.alt{color:#777;font-size:13px}</style></head><body><div class="card"><h1>${title}</h1><p>${body}</p>
-${appUrl ? `<a class="btn" href="${escHtml(appUrl)}">${escHtml(t.open)}</a>` : ''}${altUrl ? `<a class="alt" href="${escHtml(altUrl)}">${escHtml(t.apk)}</a>` : ''}
+${appUrl ? `<a class="btn" href="${escHtml(appUrl)}">${escHtml(openLabel)}</a>` : ''}${altUrl ? `<a class="alt" href="${escHtml(altUrl)}">${escHtml(apkLabel)}</a>` : ''}
 </div></body></html>`;
 }
 
-module.exports = { attachTreeFamily, buildTreeInvitePageHtml, playUrlWithInvite };
+module.exports = { attachTreeFamily, buildTreeInvitePageHtml, playUrlWithInvite, playUrlWithReferrer, buildLandingPageHtml, INVITE_PAGE_TEXTS };

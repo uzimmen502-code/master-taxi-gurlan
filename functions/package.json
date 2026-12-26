@@ -19,6 +19,7 @@
     "test:family-bonus-cf": "firebase emulators:exec --only firestore,auth --project demo-family-bonus \"node test/family_bonus_cf.test.js\"",
     "test:tree-family-bonus-cf": "firebase emulators:exec --only firestore --project demo-family-bonus-tree \"node test/tree_family_bonus_cf.test.js\"",
     "test:family-bonus-controls-pure": "node test/family_bonus_controls_pure.test.js",
+    "test:invite-bonus": "node test/invite_bonus.test.js",
     "test:family-bonus-controls-cf": "firebase emulators:exec --only firestore,auth --project demo-bonus-controls \"node test/family_bonus_controls_cf.test.js\"",
     "test:tv-clip-output": "node test/tv_clip_output.test.js",
     "test:tv-clip-moderation": "node test/tv_clip_moderation.test.js",

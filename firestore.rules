@@ -2857,6 +2857,21 @@ service cloud.firestore {
       allow get, list: if isAdmin();
       allow write: if false;
     }
+    // ── «Таклиф бонуси» (functions/invite_bonus.js, эга 2026-12-26) ── ўқиш ҳам, ёзиш ҳам ФАҚАТ сервер (callable:
+    // getMyInviteLink, claimInvite, adminGet/SetInviteBonusConfig). Код → эгаси, эгаси → код ва ҳисоблагич, даъволар
+    // (таклиф қилинганнинг рақами, қурилма калити) — мижозга, шу жумладан админ иловасига ҳам ЁПИҚ.
+    match /invite_bonus_codes/{code} {
+      allow get, list: if false;
+      allow write: if false;
+    }
+    match /invite_bonus_owners/{personKey} {
+      allow get, list: if false;
+      allow write: if false;
+    }
+    match /invite_bonus_claims/{personKey} {
+      allow get, list: if false;
+      allow write: if false;
+    }
     // ── Автомобил суғуртаси (functions/car_insurance.js, эга 2026-11-28) ── ёзиш ФАҚАТ callable.
     // Ариза ва рағбат — эгаси (`uid` = ўз рақами; list фақат `where uid == <ўз рақами>`) ёки админ. Бошқа insurance_*
     // (config/тариф/файл токени/индекс/ҳисобот) — қоида йўқ = мижоз учун ёпиқ (агент/админ — callable).

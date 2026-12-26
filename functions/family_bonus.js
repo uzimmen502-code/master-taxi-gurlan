@@ -526,6 +526,47 @@ async function releaseCarPlateClaimsForPerson(db, admin, personKeyRaw) {
   return n;
 }
 
+// ══════════════════════ УМУМИЙ ЁРДАМЧИЛАР (family_bonus + invite_bonus) ══════════════════════
+
+/**
+ * Шахс калити (998…) бўйича users ҳужжати: янги (12 хонали) ёки эски (9 хонали) id. [get] — `(ref) => ref.get()` ёки
+ * транзакцияда `(ref) => t.get(ref)`. → { ref, id, data } | null.
+ */
+async function findUserDocByKey(get, db, key) {
+  for (const id of [key, key.slice(3)]) {
+    const s = await get(db.collection('users').doc(id));
+    if (s.exists) return { ref: s.ref, id: s.id, data: s.data() || {} };
+  }
+  return null;
+}
+/** Рўйхатдан ўтган вақт — Firebase Auth (сервер манбаси; телефондан ўзгармайди). Олиб бўлмаса — null ([onError] — лог). */
+async function authRegisteredMsOfPhone(admin, personKey, onError) {
+  try {
+    const rec = await admin.auth().getUserByPhoneNumber(`+${personKey}`);
+    const t = Date.parse(rec.metadata && rec.metadata.creationTime);
+    return Number.isFinite(t) ? t : null;
+  } catch (e) {
+    if (typeof onError === 'function') onError(e);
+    return null;
+  }
+}
+/**
+ * Қурилма даъвоси (family_links қоидаси; транзакция ичида, ЎҚИШ босқичи): алиас → калит; эски хом даъво ҳам текширилади.
+ * → { code: 'NO_DEVICE' } | { code: 'DEVICE_TAKEN', takenBy, key } | { ref, key } (key — қурилманинг канон калити).
+ */
+async function readDeviceClaimInTx(t, db, personKey, prefix) {
+  const as = await t.get(db.collection('device_aliases').doc(personKey));
+  const ad = as.exists ? (as.data() || {}) : {};
+  const devRef = deviceKeys.refFromStored(ad.deviceFingerprintHash, ad.keyVersion);
+  if (!devRef || !FP_RE.test(devRef.key)) return { code: 'NO_DEVICE' };
+  const ref = db.collection(DEVICE_CLAIMS).doc(`${prefix}_${devRef.key}`);
+  const snaps = [await t.get(ref)];
+  if (devRef.legacy) snaps.push(await t.get(db.collection(DEVICE_CLAIMS).doc(`${prefix}_${String(ad.deviceFingerprintHash).trim().toLowerCase()}`)));
+  const other = snaps.find((s) => s.exists && (s.data() || {}).personKey !== personKey);
+  if (other) return { code: 'DEVICE_TAKEN', takenBy: String((other.data() || {}).personKey || ''), key: devRef.key };
+  return { ref, key: devRef.key };
+}
+
 // ══════════════════════ CLOUD ҚИСМИ ══════════════════════
 
 /**
@@ -549,24 +590,12 @@ function attachFamilyBonus(exportsObj, deps) {
     const s = await cfgRef.get();
     return s.exists ? (s.data() || null) : null;
   }
-  async function userDocByKey(key) {
-    for (const id of [key, key.slice(3)]) {
-      const s = await db.collection('users').doc(id).get();
-      if (s.exists) return { ref: s.ref, id: s.id, data: s.data() || {} };
-    }
-    return null;
-  }
+  const userDocByKey = (key) => findUserDocByKey((ref) => ref.get(), db, key);
   /** Рўйхатдан ўтган вақт — Firebase Auth (сервер манбаси; телефондан ўзгармайди). Олиб бўлмаса — null. */
   async function registeredMsOf(personKey) {
     if (deps.registeredMsOfPhone) return deps.registeredMsOfPhone(personKey);
-    try {
-      const rec = await admin.auth().getUserByPhoneNumber(`+${personKey}`);
-      const t = Date.parse(rec.metadata && rec.metadata.creationTime);
-      return Number.isFinite(t) ? t : null;
-    } catch (e) {
-      log({ action: 'registeredMs', result: 'error', errorCode: (e && e.code) || 'AUTH_LOOKUP_FAILED', userId: tail(personKey) });
-      return null;
-    }
+    return authRegisteredMsOfPhone(admin, personKey, (e) => log({ action: 'registeredMs', result: 'error',
+      errorCode: (e && e.code) || 'AUTH_LOOKUP_FAILED', userId: tail(personKey) }));
   }
   /** Муҳрланган туғилган сана билан фойдаланувчи (incentive_profiles — incentives.js қоидаси). */
   function frozenView(userData, profSnap) {
@@ -583,19 +612,7 @@ function attachFamilyBonus(exportsObj, deps) {
         source: 'family_bonus', dataType: 'family_bonus', screen: kind === 'car' ? 'ava_store' : 'supermarket' });
     } catch (e) { log({ action: 'notify', result: 'error', errorCode: 'NOTIFY_FAILED', kind }); }
   }
-  /** Қурилма даъвоси (family_links қоидаси): алиас → калит; эски хом даъво ҳам текширилади. */
-  async function deviceClaimInTx(t, personKey, prefix) {
-    const as = await t.get(db.collection('device_aliases').doc(personKey));
-    const ad = as.exists ? (as.data() || {}) : {};
-    const devRef = deviceKeys.refFromStored(ad.deviceFingerprintHash, ad.keyVersion);
-    if (!devRef || !FP_RE.test(devRef.key)) return { code: 'NO_DEVICE' };
-    const ref = db.collection(DEVICE_CLAIMS).doc(`${prefix}_${devRef.key}`);
-    const snaps = [await t.get(ref)];
-    if (devRef.legacy) snaps.push(await t.get(db.collection(DEVICE_CLAIMS).doc(`${prefix}_${String(ad.deviceFingerprintHash).trim().toLowerCase()}`)));
-    const other = snaps.find((s) => s.exists && (s.data() || {}).personKey !== personKey);
-    if (other) return { code: 'DEVICE_TAKEN', takenBy: String((other.data() || {}).personKey || '') };
-    return { ref };
-  }
+  const deviceClaimInTx = (t, personKey, prefix) => readDeviceClaimInTx(t, db, personKey, prefix);
   /** Ягона грант ёзиши (транзакция ичида, барча ЎҚИШлардан КЕЙИН). */
   function writeGrantInTx(t, g) {
     const { cfg, rb, grantRef, user, personKey, kind, amount, buckets, extra, actor } = g;
@@ -1373,5 +1390,6 @@ module.exports = {
   FLAGS, FLAG_SIGNALS, RELATIVE_BURST_PER_DAY, FRESH_PAIR_WINDOW_HOURS, REPORT_PARTS, REPORT_TOP_LIMIT, REPORT_DAYS,
   REPORT_FLAGS_LIMIT_DEFAULT, REPORT_FLAGS_LIMIT_MAX,
   spendRulesOf, applySpendRules, orderCapOf, readSpendRules, planWithRules, carBucketOf, personKeyOf, tashkentDayStartMs, errorMessages,
+  findUserDocByKey, authRegisteredMsOfPhone, readDeviceClaimInTx, stable, fill, money, DEVICE_CLAIMS, ADMIN_AUDIT,
   CONFIG_ID, VERSIONS, CAR_PLATES, STAGES, KINDS, RETRIES, FAMILY_BONUS_RETRY_MAX, ALL_RELATIONS, CAR_CATEGORIES, WAIT_CODES, REG_PREFIX, CAR_PREFIX, NOTICE,
 };

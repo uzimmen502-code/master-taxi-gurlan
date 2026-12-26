@@ -54,11 +54,15 @@ const TASHKENT_OFFSET_MS = 5 * 3600 * 1000;
  * Умумий adminUpsertIncentiveProgram / adminSetIncentiveStage уларга ТЕГМАЙДИ: ҳужжатда `kind` бўлса ёки
  * ID шу рўйхатда бўлса — PROGRAM_SPECIAL.
  */
-const SPECIAL_PROGRAM_IDS = Object.freeze(['relatives_birthdays', 'spouse_link', 'relative_link', 'car_insurance_bonus', 'ava_family_bonus']);
+const SPECIAL_PROGRAM_IDS = Object.freeze(['relatives_birthdays', 'spouse_link', 'relative_link', 'car_insurance_bonus', 'ava_family_bonus', 'ava_invite_bonus']);
 /** «AVA оилавий бонус» конфиги (family_bonus.js) — таклиф/claim қилинмайди (сервер ўзи беради). */
 const FAMILY_BONUS_ID = 'ava_family_bonus';
 /** Аёллар 100 000 (эски рўйхат бонуси) — оилавий рўйхат бонуси (ava_reg) билан бир кишига фақат биттаси (L10). */
 const WOMEN_WELCOME_ID = 'women_100k';
+/** «Таклиф бонуси» конфиги (invite_bonus.js, эга 2026-12-26) — грантни фақат сервер беради (claimInvite). */
+const INVITE_BONUS_ID = 'ava_invite_bonus';
+/** Фойдаланувчига таклиф қилинмайдиган ва `claimIncentive` орқали олинмайдиган дастурлар (грант — ўз модулида). */
+const SERVER_GRANTED_PROGRAM_IDS = Object.freeze([FAMILY_BONUS_ID, INVITE_BONUS_ID]);
 
 /**
  * M2 (REVIEW_pre_C, 2026-12-25): оилавий бонус ҳисоблагичлари конфиг ҳужжатида ЭМАС — `incentive_program_counters/
@@ -481,6 +485,25 @@ function validateProgram(input) {
 }
 
 /**
+ * Босқич дарвозаси (соф; ЯГОНА манба — evaluateEligibility ва invite_bonus.js): off → PROGRAM_OFF; internal — фақат
+ * `internalPhones`; pilot — `internalPhones` ёки фойдаланувчи тумани `pilotDistrictIds`да; бошқа қиймат (public) — ҳамма
+ * (аввалги хулқ ўзгармади; номаълум босқични чақирувчи ўзи текширади). → null (рухсат) ёки рад коди.
+ */
+function stageGate(program, user, ctx) {
+  const p = program || {};
+  const u = user || {};
+  const stage = p.stage || 'off';
+  if (stage === 'off') return 'PROGRAM_OFF';
+  const internal = Array.isArray(p.internalPhones) && p.internalPhones.includes((ctx || {}).uid);
+  if (stage === 'internal' && !internal) return 'NOT_IN_STAGE';
+  if (stage === 'pilot' && !internal) {
+    const district = String(u.districtId || '').trim();
+    if (!district || !(p.pilotDistrictIds || []).includes(district)) return 'NOT_IN_STAGE';
+  }
+  return null;
+}
+
+/**
  * Фойдаланувчи дастурга мос келадими (соф функция). Бюджет ва «аллақачон олган» — транзакцияда.
  * ctx: { nowMs, uid, registeredMs (Firebase Auth яратилган вақт — телефондан ўзгармайди) }.
  */
@@ -488,14 +511,8 @@ function evaluateEligibility(program, user, ctx) {
   const p = program || {};
   const u = user || {};
   const a = p.audience || {};
-  const stage = p.stage || 'off';
-  if (stage === 'off') return { ok: false, code: 'PROGRAM_OFF' };
-  const internal = Array.isArray(p.internalPhones) && p.internalPhones.includes(ctx.uid);
-  if (stage === 'internal' && !internal) return { ok: false, code: 'NOT_IN_STAGE' };
-  if (stage === 'pilot' && !internal) {
-    const district = String(u.districtId || '').trim();
-    if (!district || !(p.pilotDistrictIds || []).includes(district)) return { ok: false, code: 'NOT_IN_STAGE' };
-  }
+  const gate = stageGate(p, u, ctx);
+  if (gate) return { ok: false, code: gate };
   const startAtMs = toMs(p.startAt);
   const endAtMs = toMs(p.endAt);
   if (startAtMs != null && ctx.nowMs < startAtMs) return { ok: false, code: 'NOT_STARTED' };
@@ -774,7 +791,7 @@ function attachIncentives(exportsObj, deps) {
     const offers = [];
     for (const [i, d] of progSnap.docs.entries()) {
       const p = d.data();
-      if (d.id === FAMILY_BONUS_ID) continue;
+      if (SERVER_GRANTED_PROGRAM_IDS.includes(d.id)) continue;
       const grantSnap = grantSnaps[i];
       if (grantSnap.exists) {
         const g = grantSnap.data();
@@ -794,7 +811,7 @@ function attachIncentives(exportsObj, deps) {
     const uid = requireUser(context);
     const programId = String((data && data.programId) || '').trim();
     if (!ID_RE.test(programId)) throw fail('invalid-argument', 'PROGRAM_INVALID');
-    if (programId === FAMILY_BONUS_ID) throw fail('failed-precondition', 'PROGRAM_SPECIAL');
+    if (SERVER_GRANTED_PROGRAM_IDS.includes(programId)) throw fail('failed-precondition', 'PROGRAM_SPECIAL');
     const registeredMs = await registeredMsOf(context);
     const grantId = grantIdOf(programId, uid);
     const progRef = db.collection(PROGRAMS).doc(programId);
@@ -1157,6 +1174,7 @@ module.exports = {
   attachIncentives, validateProgram, evaluateEligibility, parseBirthDate, ageAt, hasCarProfile,
   frozenPatch, withFrozen,
   tashkentDayKey, grantIdOf, STAGES, SPECIAL_PROGRAM_IDS, isSpecialProgram,
+  PROGRAMS, GRANTS, LEDGER, DAYS, INVITE_BONUS_ID, SERVER_GRANTED_PROGRAM_IDS, stageGate,
   programCounterIncInTx, readProgramCounters, counterShardOf, PROGRAM_COUNTERS, COUNTER_SHARDS,
   computeIncentivePlan, normCategory, readActiveGrantsInTx, applyIncentiveSpendInTx,
   REGION_BUDGETS, DEFAULT_REGION_BUDGET, MAX_REGION_BUDGET, NO_REGION_KEY, regionKeyOf, regionBudgetOf, regionAllows,
